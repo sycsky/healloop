@@ -1,7 +1,13 @@
 {
-  "name": "agent-devops",
+  "name": "healloop",
   "version": "0.1.0",
   "private": true,
+  "description": "Log-driven auto-fix agent: turns production errors into verified pull requests",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sycsky/healloop.git"
+  },
   "type": "module",
   "engines": {
     "node": ">=22.13"

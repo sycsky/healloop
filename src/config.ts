@@ -5,7 +5,11 @@ import { join } from 'node:path'
 import type { AppConfig } from './types.js'
 
 export function dataDir(): string {
-  return process.env.AGENT_DEVOPS_HOME || join(homedir(), '.agent-devops')
+  const fromEnv = process.env.HEALLOOP_HOME || process.env.AGENT_DEVOPS_HOME
+  if (fromEnv) return fromEnv
+  // 改名前的数据目录若已存在则继续使用
+  const legacy = join(homedir(), '.agent-devops')
+  return existsSync(legacy) ? legacy : join(homedir(), '.healloop')
 }
 
 export function loadConfig(dir: string): AppConfig {
@@ -22,8 +26,8 @@ export function loadConfig(dir: string): AppConfig {
     return cfg
   }
   const cfg: AppConfig = {
-    host: process.env.AGENT_DEVOPS_HOST || '127.0.0.1',
-    port: Number(process.env.AGENT_DEVOPS_PORT || 8787),
+    host: process.env.HEALLOOP_HOST || process.env.AGENT_DEVOPS_HOST || '127.0.0.1',
+    port: Number(process.env.HEALLOOP_PORT || process.env.AGENT_DEVOPS_PORT || 8787),
     adminPassword: randomBytes(6).toString('base64url'),
     secret: randomBytes(32).toString('hex'),
     internalToken: randomBytes(24).toString('hex'),
@@ -34,7 +38,7 @@ export function loadConfig(dir: string): AppConfig {
     }
   }
   writeFileSync(file, JSON.stringify(cfg, null, 2))
-  console.log(`[agent-devops] 首次启动，已生成配置: ${file}`)
-  console.log(`[agent-devops] 管理密码: ${cfg.adminPassword} （也可在 config.json 中修改）`)
+  console.log(`[healloop] 首次启动，已生成配置: ${file}`)
+  console.log(`[healloop] 管理密码: ${cfg.adminPassword} （也可在 config.json 中修改）`)
   return cfg
 }

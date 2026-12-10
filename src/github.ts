@@ -12,7 +12,7 @@ export async function createPR(token: string, gh: { owner: string; repo: string 
       authorization: `Bearer ${token}`,
       accept: 'application/vnd.github+json',
       'content-type': 'application/json',
-      'user-agent': 'agent-devops'
+      'user-agent': 'healloop'
     },
     body: JSON.stringify({ title: opts.title, head: opts.head, base: opts.base, body: opts.body }),
     signal: AbortSignal.timeout(30_000)

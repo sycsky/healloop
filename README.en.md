@@ -1,0 +1,103 @@
+# healloop
+
+[中文](README.md)
+
+A log-driven auto-fix agent. It receives production error logs, decides whether they are worth fixing, has a coding engine change the code, runs your checks, and opens a pull request for you to review.
+
+```
+error log → dedup → triage model → coding engine → guardrails → build/test → commit → PR
+                                        ↑___________ retry on failure ___________|
+```
+
+> The web UI and prompts are currently in Chinese.
+
+## Features
+
+- **Log ingestion**: JSON webhook with batching, field mapping and HMAC verification. Repeated errors are merged within a time window.
+- **Triage**: an OpenAI-compatible model or the Jev decision model chooses fix / skip / escalate. Without one, every incident is escalated and you can start a fix by hand.
+- **Two coding engines**: [OpenCode](https://opencode.ai) or [Claude Code](https://claude.com/claude-code), using your local login or a separate API key.
+- **Guardrails**: diff size limit, protected paths, secret scanning, concurrency and daily run/cost limits, global kill switch.
+- **Verification**: runs build, lint and test commands, and sends failures back to the engine for up to 3 rounds.
+- **Delivery policy**: open a PR (recommended), notify only, or push to the default branch.
+- **Repository skills**: per-repo investigation scripts (query logs or data) offered to the engine. The built-in assistant can write them for you.
+
+## Requirements
+
+- Node.js 22.13+
+- git
+- The `opencode` or `claude` CLI, signed in or with an API key
+- A GitHub personal access token if you want pull requests
+
+## Install and run
+
+```bash
+git clone https://github.com/sycsky/healloop.git
+cd healloop
+npm install
+npm --prefix web install
+npm run build
+npm start
+```
+
+The first start generates a config file and prints the admin password. Open http://127.0.0.1:8787.
+
+## Quick start
+
+1. **Settings (设置)**: pick the coding engine, save, then test the connection. Add the triage model and GitHub token if needed.
+2. **Repositories (仓库)**: add a git URL, bind service names, set the test command.
+3. **Log sources (日志源)**: create one and copy its webhook URL.
+4. Send errors to it:
+
+```bash
+curl -X POST http://127.0.0.1:8787/api/webhook/<token> \
+  -H 'content-type: application/json' \
+  -d '{"service":"order-api","level":"error","message":"TypeError: ...","stack":"..."}'
+```
+
+If the source has a secret, send `X-Signature: sha256=<HMAC-SHA256(secret, body)>`.
+
+To close incidents when a PR is merged, add a GitHub webhook pointing to `<your-url>/api/github/webhook` with the Pull requests event and the same secret as in Settings.
+
+## Configuration
+
+Read only on the **first start**, when `config.json` is generated (edit that file afterwards):
+
+| Variable | Default | Description |
+|---|---|---|
+| `HEALLOOP_HOST` | `127.0.0.1` | Listen address |
+| `HEALLOOP_PORT` | `8787` | Listen port |
+| `OPENCODE_BIN` | `opencode` | OpenCode executable |
+| `OPENCODE_PORT` | `4096` | OpenCode server port |
+
+Read on every start:
+
+| Variable | Default | Description |
+|---|---|---|
+| `HEALLOOP_HOME` | `~/.healloop` | Data directory (config, database, repo cache) |
+| `CLAUDE_BIN` | `claude` | Claude Code executable |
+
+Upgrading from the old name `agent-devops`: an existing `~/.agent-devops` directory and `AGENT_DEVOPS_*` variables keep working.
+
+## Security
+
+Read this before deploying.
+
+- **There is no sandbox.** The coding engine and your verification commands run as the user that runs healloop, with access to everything that user can read, including local credentials and the healloop data directory.
+- **Log content goes into the prompt.** Anyone who can call your webhook can influence the agent (prompt injection). Set an HMAC secret and keep webhook URLs private.
+- **Blocking git write commands is prefix matching**, not a security boundary.
+- **Only connect repositories you trust.** Engine settings in the repo (such as hooks under `.claude/`) and test scripts are executed.
+- Run it in a dedicated VM or container under a low-privilege account, scope the GitHub token to the repositories being fixed, protect the default branch, and use the PR policy.
+- It listens on localhost by default. Put it behind a TLS reverse proxy before exposing it.
+
+## Development
+
+```bash
+npm run dev        # backend with reload + UI at http://127.0.0.1:5173
+npm run typecheck
+```
+
+The assistant's skill-authoring tools do not work in dev mode; use `npm run build && npm start`.
+
+## License
+
+[MIT](LICENSE)

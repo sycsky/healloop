@@ -21,7 +21,7 @@ async function resolve(): Promise<{ repoId: string | null; tools: any[] }> {
   }
 }
 
-const server = new Server({ name: 'agent-devops-tools', version: '0.1.0' }, { capabilities: { tools: {} } })
+const server = new Server({ name: 'healloop-tools', version: '0.1.0' }, { capabilities: { tools: {} } })
 
 server.setRequestHandler(ListToolsRequestSchema, async () => {
   const r = await resolve()

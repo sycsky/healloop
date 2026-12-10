@@ -18,8 +18,8 @@ const app = createApp(cfg)
 startOrchestrator()
 
 serve({ fetch: app.fetch, hostname: cfg.host, port: cfg.port }, info => {
-  console.log(`[agent-devops] 已启动: http://${info.address}:${info.port}`)
-  console.log(`[agent-devops] 数据目录: ${dir}`)
+  console.log(`[healloop] 已启动: http://${info.address}:${info.port}`)
+  console.log(`[healloop] 数据目录: ${dir}`)
 })
 
 for (const sig of ['SIGINT', 'SIGTERM'] as const) {

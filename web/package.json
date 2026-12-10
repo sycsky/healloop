@@ -1,5 +1,5 @@
 {
-  "name": "agent-devops-web",
+  "name": "healloop-web",
   "private": true,
   "type": "module",
   "scripts": {

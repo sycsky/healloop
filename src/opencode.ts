@@ -361,7 +361,7 @@ export async function authorChat(message: string, existingSid?: string | null): 
   const tools = (j.parts ?? []).filter((p: any) => p.type === 'tool').map((p: any) => p.tool)
   return { reply, tools, sid: sid! }
 }
-export const AUTHOR_GUIDE = `你是 agent-devops 运维系统的「技能创作助手」。用户会让你给某个仓库创建调查技能（skill）。
+export const AUTHOR_GUIDE = `你是 healloop 运维系统的「技能创作助手」。用户会让你给某个仓库创建调查技能（skill）。
 skill = 说明文档(doc) + 脚本(script)，修复时以 opencode 原生技能形式提供给 AI（.opencode/skills/<name>/SKILL.md + script.mjs）。
 你拥有 devops-author MCP 工具集：
 - list_repos：列出仓库（id/name/已有技能/env变量名）

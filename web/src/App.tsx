@@ -32,7 +32,7 @@ function Login({ onOk }: { onOk: () => void }) {
   return (
     <div className="login-wrap">
       <div className="login-box">
-        <h1>agent-devops</h1>
+        <h1>healloop</h1>
         <p>自动运维 Agent · 管理密码见数据目录 config.json</p>
         <input type="password" value={password} placeholder="管理密码" autoFocus
           onChange={e => setPassword(e.target.value)} onKeyDown={e => e.key === 'Enter' && submit()} />
@@ -97,7 +97,7 @@ export default function App() {
   return (
     <div className="layout">
       <div className="sidebar">
-        <div className="logo">agent-devops<small>自动运维 Agent</small></div>
+        <div className="logo">healloop<small>自动运维 Agent</small></div>
         <nav className="nav">
           {NAV.map(([path, label]) => (
             <a key={path} href={`#${path}`}

@@ -31,7 +31,7 @@ async function callApi(path: string, body?: unknown): Promise<any> {
   return await res.json()
 }
 
-const server = new Server({ name: 'agent-devops-author', version: '0.1.0' }, { capabilities: { tools: {} } })
+const server = new Server({ name: 'healloop-author', version: '0.1.0' }, { capabilities: { tools: {} } })
 
 server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: inAuthorCtx() ? TOOLS : [] }))
 

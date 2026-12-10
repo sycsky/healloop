@@ -96,8 +96,8 @@ export async function stageAndDiff(wt: string): Promise<{ diff: string; files: s
 
 export async function commit(wt: string, message: string): Promise<void> {
   await git(['-C', wt,
-    '-c', 'user.name=agent-devops',
-    '-c', 'user.email=agent-devops@users.noreply.github.com',
+    '-c', 'user.name=healloop',
+    '-c', 'user.email=healloop@localhost',
     'commit', '-m', message])
 }
 

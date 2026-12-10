@@ -1,0 +1,101 @@
+# healloop
+
+[English](README.en.md)
+
+日志驱动的自动修复 Agent：接收线上错误日志，判断是否值得修，让编码引擎改代码、跑验证，最后开 PR 等你审。
+
+```
+错误日志 → 去重 → 决策模型分诊 → 编码引擎修复 → 护栏检查 → 构建/测试 → 提交 → PR
+                                      ↑______________未通过则返修______________|
+```
+
+## 功能
+
+- **日志接入**：Webhook 推送 JSON，支持批量、字段映射和 HMAC 验签；相同错误在时间窗内自动合并。
+- **分诊**：用 OpenAI 兼容接口的模型或 Jev 决策模型判断「修复 / 跳过 / 转人工」。未配置时全部转人工，可手动触发修复。
+- **两种编码引擎**：[OpenCode](https://opencode.ai) 或 [Claude Code](https://claude.com/claude-code)，可复用本机登录，也可单独配置 key。
+- **护栏**：改动行数上限、禁改路径、密钥扫描、并发与每日次数/成本上限、全局停机开关。
+- **验证与返修**：依次运行构建、Lint、测试命令，失败后把输出交回引擎返修，最多 3 轮。
+- **提交策略**：开 PR（推荐）、仅通知、直推主分支。
+- **仓库技能**：给每个仓库配置排查脚本（查日志、查数据），修复时提供给引擎；也可以在页面里让 AI 帮你写。
+
+## 环境要求
+
+- Node.js 22.13 或更高
+- git
+- `opencode` 或 `claude` 命令行（用哪个装哪个），并已登录或准备好 API Key
+- 自动开 PR 需要 GitHub Personal Access Token
+
+## 安装与启动
+
+```bash
+git clone https://github.com/sycsky/healloop.git
+cd healloop
+npm install
+npm --prefix web install
+npm run build
+npm start
+```
+
+首次启动会生成配置文件，并在终端打印管理密码。打开 http://127.0.0.1:8787 登录。
+
+## 快速上手
+
+1. **设置**：选择编码引擎并「保存设置」，再点「测试连接」。按需填写决策模型和 GitHub Token。
+2. **仓库**：添加 Git 地址，绑定服务名，填写测试命令。
+3. **日志源**：新建日志源，复制 Webhook 地址。
+4. 让线上服务推送错误日志：
+
+```bash
+curl -X POST http://127.0.0.1:8787/api/webhook/<token> \
+  -H 'content-type: application/json' \
+  -d '{"service":"order-api","level":"error","message":"TypeError: ...","stack":"..."}'
+```
+
+日志源配置了密钥时，需带请求头 `X-Signature: sha256=<HMAC-SHA256(密钥, 请求体)>`。
+
+要在 PR 合并后自动关闭事件，请在 GitHub 仓库添加 Webhook：地址 `<你的地址>/api/github/webhook`，事件选 Pull requests，Secret 与设置页一致。
+
+## 配置
+
+以下环境变量只在**首次启动**生成 `config.json` 时读取，之后请直接改该文件：
+
+| 变量 | 默认值 | 说明 |
+|---|---|---|
+| `HEALLOOP_HOST` | `127.0.0.1` | 监听地址 |
+| `HEALLOOP_PORT` | `8787` | 监听端口 |
+| `OPENCODE_BIN` | `opencode` | OpenCode 可执行文件 |
+| `OPENCODE_PORT` | `4096` | OpenCode 服务端口 |
+
+每次启动都读取：
+
+| 变量 | 默认值 | 说明 |
+|---|---|---|
+| `HEALLOOP_HOME` | `~/.healloop` | 数据目录（配置、数据库、仓库缓存） |
+| `CLAUDE_BIN` | `claude` | Claude Code 可执行文件 |
+
+从旧名 `agent-devops` 升级：已有的 `~/.agent-devops` 目录和 `AGENT_DEVOPS_*` 变量继续有效。
+
+## 安全须知
+
+部署前请务必阅读。
+
+- **没有沙箱。** 编码引擎和验证命令以运行 healloop 的系统用户身份执行，能读写该用户能访问的内容，包括本机凭据和 healloop 的数据目录。
+- **日志内容会进入提示词。** 能向 Webhook 发请求的人，就能影响 AI 的行为（提示词注入）。请为日志源配置 HMAC 密钥，不要公开 Webhook 地址。
+- **git 写操作只按命令前缀拦截**，不是安全边界。
+- **只接入你信任的仓库。** 仓库里的引擎配置（如 `.claude/` 下的 hooks）和测试脚本都会被执行。
+- 建议在独立的虚拟机或容器里用低权限账号运行，GitHub Token 只授权需要修复的仓库，主分支开启保护，提交策略用「开 PR」。
+- 默认只监听本机。对外开放时请放在带 TLS 的反向代理之后。
+
+## 开发
+
+```bash
+npm run dev        # 后端热重载 + 前端 http://127.0.0.1:5173
+npm run typecheck
+```
+
+开发模式下 AI 助手的技能创作工具不可用，需要 `npm run build && npm start`。
+
+## License
+
+[MIT](LICENSE)
