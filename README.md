@@ -29,6 +29,13 @@
 ## 安装与启动
 
 ```bash
+npm install -g healloop
+healloop
+```
+
+或从源码运行：
+
+```bash
 git clone https://github.com/sycsky/healloop.git
 cd healloop
 npm install
@@ -95,6 +102,15 @@ npm run typecheck
 ```
 
 开发模式下 AI 助手的技能创作工具不可用，需要 `npm run build && npm start`。
+
+## 发版
+
+```bash
+npm version patch
+git push --follow-tags
+```
+
+推送标签后由 GitHub Actions 发布到 npm。
 
 ## License
 

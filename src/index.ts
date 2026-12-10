@@ -1,3 +1,4 @@
+#!/usr/bin/env -S node --disable-warning=ExperimentalWarning
 import { serve } from '@hono/node-server'
 import { Agent, setGlobalDispatcher } from 'undici'
 import { dataDir, loadConfig } from './config.js'

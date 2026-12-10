@@ -31,6 +31,13 @@ error log → dedup → triage model → coding engine → guardrails → build/
 ## Install and run
 
 ```bash
+npm install -g healloop
+healloop
+```
+
+Or run from source:
+
+```bash
 git clone https://github.com/sycsky/healloop.git
 cd healloop
 npm install
@@ -97,6 +104,15 @@ npm run typecheck
 ```
 
 The assistant's skill-authoring tools do not work in dev mode; use `npm run build && npm start`.
+
+## Releasing
+
+```bash
+npm version patch
+git push --follow-tags
+```
+
+GitHub Actions publishes to npm when the tag is pushed.
 
 ## License
 
