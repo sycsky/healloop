@@ -16,11 +16,10 @@ initDb(dir)
 initGit(dir)
 initEngines(cfg, dir, `http://127.0.0.1:${cfg.port}`)
 const app = createApp(cfg)
-startOrchestrator()
-
 serve({ fetch: app.fetch, hostname: cfg.host, port: cfg.port }, info => {
   console.log(`[healloop] 已启动: http://${info.address}:${info.port}`)
   console.log(`[healloop] 数据目录: ${dir}`)
+  startOrchestrator()
 })
 
 for (const sig of ['SIGINT', 'SIGTERM'] as const) {

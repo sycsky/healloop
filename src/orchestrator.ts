@@ -1,7 +1,7 @@
 import picomatch from 'picomatch'
 import {
   audit, bumpRepoFailure, claimByStatus, eventsForIncident, getIncident, getRepo,
-  getSetting, insertRun, listRepos, updateIncident, updateRun
+  getSetting, insertRun, listIncidents, listRepos, runsForIncident, updateIncident, updateRun
 } from './db.js'
 import { clearRunLog, emitIncident, runLog, runLogBuffer } from './bus.js'
 import * as git from './git.js'
@@ -11,13 +11,33 @@ import { createPR, parseGitHub } from './github.js'
 import { triage, matchRepo } from './triage.js'
 import { materializeSkills } from './skills.js'
 import { now as ts, scanSecrets, tail, uid } from './util.js'
+import { ACTIVE_STATUSES } from './types.js'
 import type { EngineName, Incident, IncidentStatus, Repo, Run } from './types.js'
 
 let active = 0
 let ticking = false
 
 export function startOrchestrator(): void {
+  recoverInterrupted()
   setInterval(() => { void tick() }, 2000)
+}
+
+// 上次进程退出时还在处理中的事件不会再被任何循环领取，启动时收尾
+function recoverInterrupted(): void {
+  // 分诊没有副作用，直接重新分诊
+  for (const inc of claimByStatus('triaging', 'received', -1)) audit(inc.id, 'recovered')
+  // 修复流程可能中断在推送之后，不自动重跑，交给人工确认后重试
+  for (const status of ACTIVE_STATUSES) {
+    for (const inc of listIncidents(status, -1)) {
+      const note = status === 'committing'
+        ? '服务重启，提交/推送过程被中断。重试前请先检查远端分支和 PR'
+        : '服务重启，修复被中断，可点击「手动修复」重试'
+      for (const run of runsForIncident(inc.id)) {
+        if (run.status === 'running') updateRun(run.id, { status: 'failed', error: note, finished_at: ts() })
+      }
+      setStatus(inc.id, 'failed', note)
+    }
+  }
 }
 
 async function tick(): Promise<void> {
