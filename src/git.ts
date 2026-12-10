@@ -1,0 +1,120 @@
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { exec, redact } from './util.js'
+import type { Repo } from './types.js'
+
+let rootDir = ''
+
+export function initGit(dir: string): void {
+  rootDir = dir
+}
+
+export function parseGitHub(url: string): { owner: string; repo: string } | null {
+  const m = url.match(/github\.com[:/]([^/]+)\/([^/.]+?)(?:\.git)?\/?$/)
+  return m ? { owner: m[1], repo: m[2] } : null
+}
+
+export function authedUrl(url: string, token: string): string {
+  if (!token) return url
+  const gh = parseGitHub(url)
+  if (!gh) return url
+  return `https://x-access-token:${token}@github.com/${gh.owner}/${gh.repo}.git`
+}
+
+const cachePath = (repoId: string) => join(rootDir, 'repos', `${repoId}.git`)
+
+async function git(args: string[], cwd?: string, secrets: string[] = []): Promise<string> {
+  const fullArgs = ['-c', 'credential.helper=', '-c', 'credential.interactive=false', ...args]
+  try {
+    const { stdout, stderr } = await exec('git', fullArgs, {
+      cwd,
+      timeout: 180_000,
+      env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never', GCM_PROVIDER: 'generic' }
+    })
+    return redact(stdout + stderr, secrets)
+  } catch (e: any) {
+    throw new Error(redact(`git ${args[0]} 失败: ${e.stderr || e.message}`, secrets))
+  }
+}
+
+export async function ensureCache(repo: Repo, token: string): Promise<string> {
+  const cache = cachePath(repo.id)
+  const url = authedUrl(repo.url, token)
+  if (!existsSync(cache)) {
+    await git(['clone', '--bare', url, cache], undefined, [token])
+  } else {
+    await git(['--git-dir', cache, 'fetch', '--prune', url, '+refs/heads/*:refs/heads/*'], undefined, [token])
+  }
+  return cache
+}
+
+export function worktreePath(repoId: string, incidentId: string): string {
+  return join(rootDir, 'workspaces', repoId, incidentId)
+}
+
+export async function createWorktree(repo: Repo, cache: string, incidentId: string): Promise<{ path: string; branch: string }> {
+  const path = worktreePath(repo.id, incidentId)
+  const branch = `autofix/inc-${incidentId.slice(-12)}`
+  if (existsSync(path)) {
+    await git(['--git-dir', cache, 'worktree', 'remove', '--force', path]).catch(() => {})
+  }
+  await git(['--git-dir', cache, 'branch', '-D', branch]).catch(() => {})
+  await git(['--git-dir', cache, 'worktree', 'add', '-b', branch, path, repo.default_branch])
+  return { path, branch }
+}
+
+export async function removeWorktree(cache: string, path: string): Promise<void> {
+  await git(['--git-dir', cache, 'worktree', 'remove', '--force', path]).catch(() => {})
+}
+
+export function addExclude(cache: string, patterns: string[]): void {
+  const info = join(cache, 'info')
+  mkdirSync(info, { recursive: true })
+  const file = join(info, 'exclude')
+  let cur = existsSync(file) ? readFileSync(file, 'utf8') : ''
+  const lines = cur.split('\n')
+  for (const p of patterns) {
+    if (!lines.includes(p)) cur += (cur === '' || cur.endsWith('\n') ? '' : '\n') + p + '\n'
+  }
+  writeFileSync(file, cur)
+}
+
+export async function stageAndDiff(wt: string): Promise<{ diff: string; files: string[] }> {
+  try {
+    await git(['-C', wt, 'rev-parse', '--verify', 'HEAD'])
+  } catch {
+    throw new Error('worktree 基线丢失（HEAD 无效，可能被 AI 的 git 操作破坏），已中止')
+  }
+  await git(['-C', wt, 'add', '-A'])
+  const files = (await git(['-C', wt, 'diff', '--cached', '--name-only'])).split('\n').map(s => s.trim()).filter(Boolean)
+  if (files.length > 300) {
+    throw new Error(`暂存了 ${files.length} 个文件，疑似 git 索引被破坏（整棵仓库被当新增），已中止`)
+  }
+  const diff = await git(['-C', wt, 'diff', '--cached'])
+  return { diff, files }
+}
+
+export async function commit(wt: string, message: string): Promise<void> {
+  await git(['-C', wt,
+    '-c', 'user.name=agent-devops',
+    '-c', 'user.email=agent-devops@users.noreply.github.com',
+    'commit', '-m', message])
+}
+
+export async function push(wt: string, repo: Repo, token: string, targetBranch: string): Promise<void> {
+  const url = authedUrl(repo.url, token)
+  const isBotBranch = targetBranch.startsWith('autofix/')
+  const args = ['-C', wt, 'push']
+  if (isBotBranch) args.push('--force')
+  args.push(url, `HEAD:refs/heads/${targetBranch}`)
+  await git(args, undefined, [token])
+}
+
+export async function gitVersion(): Promise<string> {
+  try {
+    const { stdout } = await exec('git', ['--version'], { timeout: 10_000 })
+    return stdout.trim()
+  } catch {
+    return ''
+  }
+}

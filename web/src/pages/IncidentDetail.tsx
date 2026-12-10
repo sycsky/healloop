@@ -1,0 +1,129 @@
+import { useEffect, useState } from 'react'
+import { fmtTime, get, post, del, type AuditRow, type EventRow, type Incident, type Run } from '../api.js'
+import { Card, DiffView, StatusBadge } from '../components.js'
+
+interface Detail {
+  incident: Incident
+  events: EventRow[]
+  runs: Run[]
+  audit: AuditRow[]
+  live: Record<string, string[]>
+}
+
+export default function IncidentDetail({ id, tick }: { id: string; tick: number }) {
+  const [data, setData] = useState<Detail | null>(null)
+  const [liveLogs, setLiveLogs] = useState<Record<string, string[]>>({})
+  const [msg, setMsg] = useState('')
+
+  useEffect(() => {
+    get<Detail>(`/api/incidents/${id}`).then(d => {
+      setData(d)
+      setLiveLogs(d.live)
+    }).catch(e => setMsg(String(e)))
+  }, [id, tick])
+
+  useEffect(() => {
+    const fn = (e: Event) => {
+      const entry = (e as CustomEvent).detail as { runId: string; incidentId: string; line: string }
+      if (entry.incidentId !== id) return
+      setLiveLogs(prev => ({ ...prev, [entry.runId]: [...(prev[entry.runId] ?? []), entry.line] }))
+    }
+    window.addEventListener('ad-log', fn)
+    return () => window.removeEventListener('ad-log', fn)
+  }, [id])
+
+  const act = async (action: string) => {
+    try {
+      await post(`/api/incidents/${id}/${action}`)
+      setMsg('操作成功')
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : '操作失败')
+    }
+  }
+
+  const remove = async () => {
+    if (!confirm('删除该事件及其日志/运行记录？不可恢复。')) return
+    await del(`/api/incidents/${id}`)
+    location.hash = '#/incidents'
+  }
+
+  if (!data) return <div className="empty">加载中… {msg}</div>
+  const inc = data.incident
+  const canFix = ['escalated', 'skipped', 'failed', 'notified'].includes(inc.status)
+  const canClose = !['preparing', 'fixing', 'verifying', 'committing', 'triaging', 'resolved'].includes(inc.status)
+
+  return (
+    <div>
+      <div className="detail-head">
+        <a href="#/incidents">← 返回</a>
+        <h2>{inc.title}</h2>
+        <StatusBadge status={inc.status} />
+        {inc.pr_url && <a className="btn" href={inc.pr_url} target="_blank" rel="noreferrer">查看 PR</a>}
+        {canFix && <button className="btn primary" onClick={() => act('fix')}>手动修复</button>}
+        {canClose && <button className="btn" onClick={() => act('skip')}>跳过</button>}
+        {canClose && <button className="btn" onClick={() => act('resolve')}>关闭</button>}
+        <button className="btn danger" onClick={remove}>删除</button>
+      </div>
+      {msg && <div className="ok-text" style={{ marginBottom: 12 }}>{msg}</div>}
+
+      <Card title="基本信息">
+        <div className="kv">
+          <dt>ID</dt><dd className="mono">{inc.id}</dd>
+          <dt>服务</dt><dd>{inc.service}</dd>
+          <dt>指纹</dt><dd className="mono">{inc.fingerprint}</dd>
+          <dt>分支</dt><dd className="mono">{inc.branch || '-'}</dd>
+          <dt>累计事件</dt><dd>{inc.event_count}</dd>
+          <dt>创建</dt><dd className="mono">{fmtTime(inc.created_at)}</dd>
+        </div>
+      </Card>
+
+      {inc.decision && (
+        <Card title="决策模型结论">
+          <div className="kv">
+            <dt>动作</dt><dd>{inc.decision.action}（置信度 {inc.decision.confidence}，{inc.decision.severity}）</dd>
+            <dt>根因假设</dt><dd>{inc.decision.hypothesis || '-'}</dd>
+            <dt>理由</dt><dd>{inc.decision.reason || '-'}</dd>
+            <dt>疑似文件</dt><dd className="mono">{inc.decision.suspected_files.join(', ') || '-'}</dd>
+          </div>
+        </Card>
+      )}
+
+      {data.runs.map(run => (
+        <Card key={run.id} title={`修复运行 ${run.id.slice(-8)}`}
+          extra={<span>{run.status} · tokens {run.tokens} · ${run.cost.toFixed(4)} · {fmtTime(run.started_at)}</span>}>
+          {run.error && <div className="error-text" style={{ marginBottom: 8 }}>{run.error}</div>}
+          <div className="section-sub">实时日志</div>
+          <pre className="pre-box">{(liveLogs[run.id]?.length ? liveLogs[run.id].join('\n') : run.log) || '（无日志）'}</pre>
+          <div className="section-sub">代码改动</div>
+          <DiffView diff={run.diff} />
+          {run.test_output && <>
+            <div className="section-sub">验证输出</div>
+            <pre className="pre-box">{run.test_output}</pre>
+          </>}
+        </Card>
+      ))}
+
+      <Card title={`原始日志（${data.events.length}）`}>
+        {data.events.map(e => (
+          <details key={e.id} style={{ marginBottom: 8 }}>
+            <summary>[{e.level}] {fmtTime(e.received_at)} — {e.message.slice(0, 100)}</summary>
+            <pre className="pre-box" style={{ marginTop: 6 }}>{e.payload}</pre>
+          </details>
+        ))}
+      </Card>
+
+      <Card title="时间线">
+        <ul className="timeline">
+          {data.audit.map(a => {
+            let note = ''
+            try {
+              const d = JSON.parse(a.detail) as { reason?: string; note?: string }
+              note = d.reason || d.note || ''
+            } catch { /* ignore */ }
+            return <li key={a.id}><b>{a.kind}</b> · {fmtTime(a.created_at)}{note ? ` — ${note}` : ''}</li>
+          })}
+        </ul>
+      </Card>
+    </div>
+  )
+}

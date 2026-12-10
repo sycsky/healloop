@@ -1,0 +1,372 @@
+import { Hono } from 'hono'
+import { streamSSE } from 'hono/streaming'
+import { serveStatic } from '@hono/node-server/serve-static'
+import { existsSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { randomBytes } from 'node:crypto'
+import {
+  allSettings, audit, auditForIncident, countEventsToday, costToday, deleteRepo, deleteSource,
+  eventsForIncident, findIncidentByPrUrl, findOpenIncidentByFingerprint, getIncident, getRepo,
+  getSetting, getSourceByToken, insertEvent, insertIncident, insertRepo, insertSource,
+  listIncidents, listRepos, listSources, runsForIncident, setSetting, SETTING_DEFAULTS,
+  statusCounts, updateIncident, updateRepo, updateSource, setRepoEnv, deleteIncident,
+  listChatSessions, getChatSession, createChatSession, updateChatSession, deleteChatSession
+} from './db.js'
+import { authMiddleware, login, logout } from './auth.js'
+import { bus, emitIncident, runLogBuffer } from './bus.js'
+import { dotGet, fingerprint, hmacHex, now, safeEqual, uid } from './util.js'
+import { gitVersion } from './git.js'
+import { engineStatus, restartEngine, testEngine, authorChat } from './engine.js'
+import { llmConfigured } from './llm.js'
+import { jevConfigured } from './jev.js'
+import { verifyGithubSignature } from './github.js'
+import { manualFix, resolveIncident, skipIncident } from './orchestrator.js'
+import { executeTool, repoFromCwd, toolSchemas } from './tools.js'
+import { runSkill } from './skills.js'
+import type { AppConfig, EventRow, Incident, Repo, Source } from './types.js'
+
+const SECRET_KEYS = new Set(['llm_api_key', 'jev_api_key', 'oc_api_key', 'cc_api_key', 'github_token', 'github_webhook_secret'])
+
+function maskedSettings(): Record<string, string> {
+  const all = allSettings()
+  for (const k of SECRET_KEYS) {
+    if (all[k]) all[k] = '***'
+  }
+  return all
+}
+
+export function createApp(cfg: AppConfig): Hono {
+  const app = new Hono()
+  app.use('*', authMiddleware(cfg))
+
+  app.post('/api/login', async c => {
+    const body = await c.req.json().catch(() => ({})) as { password?: string }
+    if (!body.password || !login(c, cfg, body.password)) {
+      return c.json({ error: '密码错误' }, 401)
+    }
+    return c.json({ ok: true })
+  })
+  app.post('/api/logout', c => { logout(c); return c.json({ ok: true }) })
+
+  app.get('/api/health', async c => {
+    const provider = getSetting('decision_provider')
+    return c.json({
+      git: await gitVersion(),
+      engine: await engineStatus(),
+      decisionProvider: provider,
+      llmConfigured: provider === 'jev' ? jevConfigured() : llmConfigured(),
+      killSwitch: getSetting('kill_switch') === '1'
+    })
+  })
+
+  app.get('/api/stats', c => {
+    return c.json({
+      statusCounts: statusCounts(),
+      eventsToday: countEventsToday(),
+      costToday: costToday(),
+      recent: listIncidents(null, 8)
+    })
+  })
+
+  app.get('/api/incidents', c => {
+    const status = c.req.query('status') || null
+    const limit = Math.min(500, Number(c.req.query('limit')) || 100)
+    return c.json(listIncidents(status, limit))
+  })
+
+  app.get('/api/incidents/:id', c => {
+    const inc = getIncident(c.req.param('id'))
+    if (!inc) return c.json({ error: 'not found' }, 404)
+    const runs = runsForIncident(inc.id)
+    const live: Record<string, string[]> = {}
+    for (const r of runs) {
+      const buf = runLogBuffer(r.id)
+      if (buf.length) live[r.id] = buf
+    }
+    return c.json({
+      incident: inc,
+      events: eventsForIncident(inc.id),
+      runs,
+      audit: auditForIncident(inc.id),
+      live
+    })
+  })
+
+  app.post('/api/incidents/:id/fix', c => {
+    return manualFix(c.req.param('id')) ? c.json({ ok: true }) : c.json({ error: '当前状态不可修复或未绑定仓库' }, 400)
+  })
+  app.post('/api/incidents/:id/skip', c => {
+    return skipIncident(c.req.param('id')) ? c.json({ ok: true }) : c.json({ error: '当前状态不可跳过' }, 400)
+  })
+  app.post('/api/incidents/:id/resolve', c => {
+    return resolveIncident(c.req.param('id')) ? c.json({ ok: true }) : c.json({ error: '当前状态不可关闭' }, 400)
+  })
+  app.delete('/api/incidents/:id', c => {
+    const id = c.req.param('id')
+    if (!getIncident(id)) return c.json({ error: 'not found' }, 404)
+    deleteIncident(id)
+    return c.json({ ok: true })
+  })
+
+  app.get('/api/repos', c => c.json(listRepos()))
+  app.post('/api/repos', async c => {
+    const b = await c.req.json().catch(() => ({})) as Partial<Repo>
+    if (!b.name?.trim() || !b.url?.trim()) return c.json({ error: 'name 和 url 必填' }, 400)
+    if (b.policy && !['notify', 'pr', 'direct'].includes(b.policy)) return c.json({ error: 'policy 非法' }, 400)
+    const repo: Repo = {
+      id: uid('repo'), name: b.name.trim(), url: b.url.trim(),
+      default_branch: b.default_branch?.trim() || 'main',
+      services: Array.isArray(b.services) ? b.services.map(String) : [],
+      test_cmd: b.test_cmd ?? '', lint_cmd: b.lint_cmd ?? '', build_cmd: b.build_cmd ?? '',
+      policy: b.policy ?? 'pr',
+      deny_paths: Array.isArray(b.deny_paths) ? b.deny_paths.map(String) : [],
+      tools: Array.isArray(b.tools) ? b.tools : [],
+      skills: Array.isArray(b.skills) ? b.skills : [],
+      env: b.env && typeof b.env === 'object' ? b.env : {},
+      max_daily_fixes: Number(b.max_daily_fixes) > 0 ? Number(b.max_daily_fixes) : 5,
+      enabled: b.enabled === 0 ? 0 : 1,
+      consecutive_fails: 0, last_failed_at: null, created_at: now()
+    }
+    insertRepo(repo)
+    return c.json(repo)
+  })
+  app.put('/api/repos/:id', async c => {
+    const id = c.req.param('id')
+    if (!getRepo(id)) return c.json({ error: 'not found' }, 404)
+    const b = await c.req.json().catch(() => ({})) as Partial<Repo>
+    if (b.policy && !['notify', 'pr', 'direct'].includes(b.policy)) return c.json({ error: 'policy 非法' }, 400)
+    updateRepo(id, b)
+    return c.json(getRepo(id))
+  })
+  app.delete('/api/repos/:id', c => { deleteRepo(c.req.param('id')); return c.json({ ok: true }) })
+
+  app.get('/api/sources', c => c.json(listSources()))
+  app.post('/api/sources', async c => {
+    const b = await c.req.json().catch(() => ({})) as Partial<Source>
+    if (!b.name?.trim()) return c.json({ error: 'name 必填' }, 400)
+    const s: Source = {
+      id: uid('src'), name: b.name.trim(),
+      token: randomBytes(16).toString('hex'),
+      secret: b.secret ?? '',
+      mapping: b.mapping && typeof b.mapping === 'object' ? b.mapping : {},
+      repo_id: b.repo_id || null,
+      enabled: 1, created_at: now()
+    }
+    insertSource(s)
+    return c.json(s)
+  })
+  app.put('/api/sources/:id', async c => {
+    const b = await c.req.json().catch(() => ({})) as Partial<Source>
+    updateSource(c.req.param('id'), {
+      ...(b.name !== undefined ? { name: b.name } : {}),
+      ...(b.secret !== undefined ? { secret: b.secret } : {}),
+      ...(b.mapping !== undefined ? { mapping: b.mapping } : {}),
+      ...(b.repo_id !== undefined ? { repo_id: b.repo_id || null } : {}),
+      ...(b.enabled !== undefined ? { enabled: b.enabled ? 1 : 0 } : {})
+    })
+    return c.json({ ok: true })
+  })
+  app.post('/api/sources/:id/rotate', c => {
+    updateSource(c.req.param('id'), { token: randomBytes(16).toString('hex') })
+    return c.json({ ok: true })
+  })
+  app.delete('/api/sources/:id', c => { deleteSource(c.req.param('id')); return c.json({ ok: true }) })
+
+  app.get('/api/settings', c => c.json(maskedSettings()))
+  app.post('/api/engine/restart', async c => {
+    try {
+      await restartEngine()
+      return c.json({ ok: true, running: (await engineStatus()).running })
+    } catch (e) {
+      return c.json({ error: e instanceof Error ? e.message : String(e) }, 500)
+    }
+  })
+  app.post('/api/engine/test', async c => {
+    return c.json(await testEngine())
+  })
+
+  app.get('/api/tools/resolve', c => {
+    const cwd = c.req.query('cwd') ?? ''
+    const repo = repoFromCwd(cwd)
+    if (!repo) return c.json({ repoId: null, tools: [] })
+    return c.json({ repoId: repo.id, tools: toolSchemas(repo.tools) })
+  })
+  app.post('/api/tools/call', async c => {
+    const b = await c.req.json().catch(() => ({})) as { repoId?: string; name?: string; arguments?: any }
+    const repo = b.repoId ? getRepo(b.repoId) : null
+    if (!repo || !b.name) return c.json({ ok: false, output: '仓库或工具名缺失' }, 400)
+    return c.json(await executeTool(repo, b.name, b.arguments ?? {}))
+  })
+
+  app.get('/api/author/repos', c => c.json(listRepos().map(r => ({
+    id: r.id, name: r.name, services: r.services,
+    skills: r.skills.map(s => ({ name: s.name, description: s.description })),
+    envKeys: Object.keys(r.env)
+  }))))
+  app.get('/api/author/env', c => {
+    const repo = getRepo(c.req.query('repoId') ?? '')
+    return c.json({ keys: repo ? Object.keys(repo.env) : [] })
+  })
+  app.post('/api/author/env', async c => {
+    const b = await c.req.json().catch(() => ({})) as { repoId?: string; key?: string; value?: string }
+    const repo = b.repoId ? getRepo(b.repoId) : null
+    if (!repo || !b.key) return c.json({ error: '仓库或 key 缺失' }, 400)
+    setRepoEnv(repo.id, { ...repo.env, [b.key]: b.value ?? '' })
+    return c.json({ ok: true })
+  })
+  app.post('/api/author/register', async c => {
+    const b = await c.req.json().catch(() => ({})) as { repoId?: string; name?: string; description?: string; doc?: string; script?: string }
+    const repo = b.repoId ? getRepo(b.repoId) : null
+    if (!repo || !b.name || !b.script) return c.json({ error: 'repoId/name/script 必填' }, 400)
+    if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(b.name)) return c.json({ error: '技能名只能用字母/数字/下划线' }, 400)
+    const skill = { name: b.name, description: b.description ?? '', doc: b.doc ?? '', script: b.script }
+    const skills = [...repo.skills.filter(s => s.name !== b.name), skill]
+    updateRepo(repo.id, { skills })
+    return c.json({ ok: true, skill: { name: skill.name } })
+  })
+  app.post('/api/author/test', async c => {
+    const b = await c.req.json().catch(() => ({})) as { repoId?: string; name?: string; arguments?: any }
+    const repo = b.repoId ? getRepo(b.repoId) : null
+    const skill = repo?.skills.find(s => s.name === b.name)
+    if (!repo || !skill) return c.json({ ok: false, output: '仓库或技能不存在' }, 400)
+    return c.json(await runSkill(repo, skill, b.arguments ?? {}))
+  })
+
+  app.get('/api/chat/sessions', c => c.json(listChatSessions()))
+  app.get('/api/chat/sessions/:id', c => {
+    const s = getChatSession(c.req.param('id'))
+    return s ? c.json(s) : c.json({ error: 'not found' }, 404)
+  })
+  app.post('/api/chat/sessions', async c => {
+    const b = await c.req.json().catch(() => ({})) as { title?: string }
+    return c.json(createChatSession(b.title?.trim() || '新会话'))
+  })
+  app.delete('/api/chat/sessions/:id', c => { deleteChatSession(c.req.param('id')); return c.json({ ok: true }) })
+  app.post('/api/chat', async c => {
+    const b = await c.req.json().catch(() => ({})) as { sessionId?: string; message?: string }
+    if (!b.message?.trim()) return c.json({ error: '消息为空' }, 400)
+    let session = b.sessionId ? getChatSession(b.sessionId) : null
+    if (!session) session = createChatSession(b.message.slice(0, 30))
+    const userMsg = { role: 'user', text: b.message, ts: now() }
+    try {
+      const r = await authorChat(b.message, session.opencode_sid)
+      const messages = [...session.messages, userMsg, { role: 'assistant', text: r.reply, tools: r.tools, ts: now() }]
+      updateChatSession(session.id, { opencode_sid: r.sid, messages, title: session.messages.length ? session.title : b.message.slice(0, 30) })
+      return c.json({ reply: r.reply, tools: r.tools, sessionId: session.id })
+    } catch (e) {
+      updateChatSession(session.id, { messages: [...session.messages, userMsg] })
+      return c.json({ error: e instanceof Error ? e.message : String(e), sessionId: session.id }, 500)
+    }
+  })
+  app.put('/api/settings', async c => {
+    const b = await c.req.json().catch(() => ({})) as Record<string, string>
+    for (const [k, v] of Object.entries(b)) {
+      if (!(k in SETTING_DEFAULTS) || typeof v !== 'string' || v === '***') continue
+      setSetting(k, k === 'kill_switch' ? (v === '1' ? '1' : '0') : v)
+    }
+    return c.json(maskedSettings())
+  })
+
+  app.get('/api/stream', c => {
+    return streamSSE(c, async stream => {
+      const onIncident = (inc: Incident) => { void stream.writeSSE({ event: 'incident', data: JSON.stringify(inc) }) }
+      const onLog = (entry: unknown) => { void stream.writeSSE({ event: 'run-log', data: JSON.stringify(entry) }) }
+      const onHealth = () => { void stream.writeSSE({ event: 'health', data: '{}' }) }
+      bus.on('incident', onIncident)
+      bus.on('run-log', onLog)
+      bus.on('health', onHealth)
+      const ping = setInterval(() => { void stream.writeSSE({ event: 'ping', data: '' }) }, 15_000)
+      stream.onAbort(() => {
+        clearInterval(ping)
+        bus.off('incident', onIncident)
+        bus.off('run-log', onLog)
+        bus.off('health', onHealth)
+      })
+      await stream.writeSSE({ event: 'hello', data: '{}' })
+      await new Promise(() => {})
+    })
+  })
+
+  const ingestOne = (source: Source, payload: any): { incidentId: string; deduped: boolean } => {
+    const m = { service: 'service', message: 'message', level: 'level', stack: 'stack', ...source.mapping }
+    const service = String(dotGet(payload, m.service) ?? 'unknown')
+    const message = String(dotGet(payload, m.message) ?? JSON.stringify(payload).slice(0, 500))
+    const level = String(dotGet(payload, m.level) ?? 'error')
+    const stack = String(dotGet(payload, m.stack) ?? '')
+    const fp = fingerprint(service, message, stack)
+    const windowSec = Number(getSetting('dedup_window_sec')) || 300
+    const existing = findOpenIncidentByFingerprint(fp, windowSec)
+    const eventId = uid('evt')
+    if (existing) {
+      insertEvent({
+        id: eventId, source_id: source.id, incident_id: existing.id, fingerprint: fp,
+        service, level, message, payload: JSON.stringify(payload), received_at: now()
+      })
+      updateIncident(existing.id, { event_count: existing.event_count + 1, updated_at: now() })
+      audit(existing.id, 'event_merged', { eventId })
+      const fresh = getIncident(existing.id)
+      if (fresh) emitIncident(fresh)
+      return { incidentId: existing.id, deduped: true }
+    }
+    const inc: Incident = {
+      id: uid('inc'), fingerprint: fp, service, repo_id: source.repo_id || null,
+      title: message.slice(0, 120), status: 'received', severity: '', decision: null,
+      event_count: 1, pr_url: '', branch: '', created_at: now(), updated_at: now()
+    }
+    insertIncident(inc)
+    insertEvent({
+      id: eventId, source_id: source.id, incident_id: inc.id, fingerprint: fp,
+      service, level, message, payload: JSON.stringify(payload), received_at: now()
+    })
+    audit(inc.id, 'received', { source: source.name })
+    emitIncident(inc)
+    return { incidentId: inc.id, deduped: false }
+  }
+
+  app.post('/api/webhook/:token', async c => {
+    const source = getSourceByToken(c.req.param('token'))
+    if (!source || !source.enabled) return c.json({ error: 'unknown source' }, 404)
+    const raw = await c.req.text()
+    if (source.secret) {
+      const sig = (c.req.header('x-signature') ?? '').replace(/^sha256=/, '')
+      if (!safeEqual(sig, hmacHex(source.secret, raw))) return c.json({ error: 'bad signature' }, 401)
+    }
+    let payload: any
+    try { payload = JSON.parse(raw) } catch { return c.json({ error: 'invalid JSON' }, 400) }
+    const items = Array.isArray(payload) ? payload.slice(0, 100) : [payload]
+    const results = items.map((p: any) => ingestOne(source, p))
+    return c.json({ ok: true, results })
+  })
+
+  app.post('/api/github/webhook', async c => {
+    const secret = getSetting('github_webhook_secret')
+    if (!secret) return c.json({ error: 'not configured' }, 404)
+    const raw = await c.req.text()
+    if (!verifyGithubSignature(secret, raw, c.req.header('x-hub-signature-256'))) {
+      return c.json({ error: 'bad signature' }, 401)
+    }
+    const payload = JSON.parse(raw)
+    if (payload.action === 'closed' && payload.pull_request?.merged && payload.pull_request?.html_url) {
+      const inc = findIncidentByPrUrl(payload.pull_request.html_url)
+      if (inc && inc.status !== 'resolved') {
+        updateIncident(inc.id, { status: 'resolved', updated_at: now() })
+        audit(inc.id, 'pr_merged', { url: payload.pull_request.html_url })
+        const fresh = getIncident(inc.id)
+        if (fresh) emitIncident(fresh)
+      }
+    }
+    return c.json({ ok: true })
+  })
+
+  const here = dirname(fileURLToPath(import.meta.url))
+  const webDist = join(here, '..', 'web')
+  if (existsSync(webDist)) {
+    app.use('/*', serveStatic({ root: webDist }))
+    app.get('/*', serveStatic({ root: webDist, path: 'index.html' }))
+  } else {
+    app.get('/*', c => c.text('Web UI 未构建。开发模式请访问 http://127.0.0.1:5173，或先运行 npm run build'))
+  }
+
+  return app
+}

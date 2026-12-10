@@ -1,0 +1,32 @@
+{
+  "name": "agent-devops",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "dev": "concurrently -k \"tsx watch src/index.ts\" \"npm --prefix web run dev\"",
+    "build": "tsc -p tsconfig.json && npm --prefix web run build",
+    "start": "node --disable-warning=ExperimentalWarning dist/server/index.js",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@hono/node-server": "^1.13.7",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "hono": "^4.6.14",
+    "mysql2": "^3.26.5",
+    "pg": "^8.23.1",
+    "picomatch": "^4.0.2",
+    "undici": "^7.30.5"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/pg": "^8.23.1",
+    "@types/picomatch": "^3.0.1",
+    "concurrently": "^9.1.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2"
+  }
+}

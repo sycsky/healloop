@@ -1,0 +1,122 @@
+export type Policy = 'notify' | 'pr' | 'direct'
+
+export type EngineName = 'opencode' | 'claude'
+
+export type IncidentStatus =
+  | 'received' | 'triaging' | 'queued' | 'skipped' | 'escalated' | 'notified'
+  | 'preparing' | 'fixing' | 'verifying' | 'committing'
+  | 'pr_opened' | 'pushed' | 'resolved' | 'failed'
+
+export const ACTIVE_STATUSES: IncidentStatus[] = ['preparing', 'fixing', 'verifying', 'committing']
+export const TERMINAL_STATUSES: IncidentStatus[] = ['skipped', 'resolved', 'failed']
+
+export interface Repo {
+  id: string
+  name: string
+  url: string
+  default_branch: string
+  services: string[]
+  test_cmd: string
+  lint_cmd: string
+  build_cmd: string
+  policy: Policy
+  deny_paths: string[]
+  tools: ToolDef[]
+  skills: Skill[]
+  env: Record<string, string>
+  max_daily_fixes: number
+  enabled: number
+  consecutive_fails: number
+  last_failed_at: string | null
+  created_at: string
+}
+
+export interface Source {
+  id: string
+  name: string
+  token: string
+  secret: string
+  mapping: Record<string, string>
+  repo_id: string | null
+  enabled: number
+  created_at: string
+}
+
+export interface Decision {
+  action: 'fix' | 'skip' | 'escalate'
+  confidence: number
+  severity: string
+  suspected_files: string[]
+  hypothesis: string
+  reason: string
+}
+
+export interface Incident {
+  id: string
+  fingerprint: string
+  service: string
+  repo_id: string | null
+  title: string
+  status: IncidentStatus
+  severity: string
+  decision: Decision | null
+  event_count: number
+  pr_url: string
+  branch: string
+  created_at: string
+  updated_at: string
+}
+
+export interface Run {
+  id: string
+  incident_id: string
+  status: string
+  worktree: string
+  session_id: string
+  diff: string
+  test_output: string
+  log: string
+  cost: number
+  tokens: number
+  error: string
+  started_at: string
+  finished_at: string | null
+}
+
+export interface EventRow {
+  id: string
+  source_id: string
+  incident_id: string
+  fingerprint: string
+  service: string
+  level: string
+  message: string
+  payload: string
+  received_at: string
+}
+
+export interface AppConfig {
+  host: string
+  port: number
+  adminPassword: string
+  secret: string
+  internalToken: string
+  opencode: { bin: string; port: number; password: string }
+  claude?: { bin: string }
+}
+
+export type ToolType = 'db_query' | 'log_query' | 'http_probe' | 'custom'
+
+export interface ToolDef {
+  name: string
+  type: ToolType
+  description: string
+  config: Record<string, any>
+}
+
+export interface Skill {
+  name: string
+  description: string
+  doc: string
+  script: string
+}

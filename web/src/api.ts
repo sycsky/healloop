@@ -1,0 +1,82 @@
+export interface Repo {
+  id: string; name: string; url: string; default_branch: string
+  services: string[]; test_cmd: string; lint_cmd: string; build_cmd: string
+  policy: 'notify' | 'pr' | 'direct'; deny_paths: string[]
+  tools: { name: string; type: string; description: string; config: Record<string, any> }[]
+  skills: { name: string; description: string; doc: string; script: string }[]
+  env: Record<string, string>
+  max_daily_fixes: number; enabled: number; consecutive_fails: number
+  last_failed_at: string | null; created_at: string
+}
+
+export interface Source {
+  id: string; name: string; token: string; secret: string
+  mapping: Record<string, string>; repo_id: string | null; enabled: number; created_at: string
+}
+
+export interface Decision {
+  action: string; confidence: number; severity: string
+  suspected_files: string[]; hypothesis: string; reason: string
+}
+
+export interface Incident {
+  id: string; fingerprint: string; service: string; repo_id: string | null
+  title: string; status: string; severity: string; decision: Decision | null
+  event_count: number; pr_url: string; branch: string
+  created_at: string; updated_at: string
+}
+
+export interface Run {
+  id: string; incident_id: string; status: string; worktree: string; session_id: string
+  diff: string; test_output: string; log: string; cost: number; tokens: number
+  error: string; started_at: string; finished_at: string | null
+}
+
+export interface EventRow {
+  id: string; service: string; level: string; message: string; payload: string; received_at: string
+}
+
+export interface AuditRow { id: string; kind: string; detail: string; created_at: string }
+
+export interface Stats {
+  statusCounts: Record<string, number>
+  eventsToday: number
+  costToday: number
+  recent: Incident[]
+}
+
+export interface Health {
+  git: string
+  engine: { name: 'opencode' | 'claude'; running: boolean; port: number; log: string; version?: string }
+  llmConfigured: boolean
+  killSwitch: boolean
+}
+
+export async function req<T>(path: string, opts: RequestInit = {}): Promise<T> {
+  const res = await fetch(path, {
+    credentials: 'include',
+    headers: { 'content-type': 'application/json' },
+    ...opts
+  })
+  if (res.status === 401) {
+    window.dispatchEvent(new Event('ad-unauthorized'))
+    throw new Error('未登录')
+  }
+  if (!res.ok) {
+    const j = await res.json().catch(() => ({})) as { error?: string }
+    throw new Error(j.error || `HTTP ${res.status}`)
+  }
+  return res.json() as Promise<T>
+}
+
+export const get = <T>(path: string) => req<T>(path)
+export const post = <T>(path: string, body?: unknown) =>
+  req<T>(path, { method: 'POST', body: JSON.stringify(body ?? {}) })
+export const put = <T>(path: string, body?: unknown) =>
+  req<T>(path, { method: 'PUT', body: JSON.stringify(body ?? {}) })
+export const del = <T>(path: string) => req<T>(path, { method: 'DELETE' })
+
+export const fmtTime = (iso: string) => {
+  const d = new Date(iso)
+  return `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}`
+}

@@ -1,0 +1,40 @@
+import { randomBytes } from 'node:crypto'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+import type { AppConfig } from './types.js'
+
+export function dataDir(): string {
+  return process.env.AGENT_DEVOPS_HOME || join(homedir(), '.agent-devops')
+}
+
+export function loadConfig(dir: string): AppConfig {
+  mkdirSync(dir, { recursive: true })
+  mkdirSync(join(dir, 'repos'), { recursive: true })
+  mkdirSync(join(dir, 'workspaces'), { recursive: true })
+  const file = join(dir, 'config.json')
+  if (existsSync(file)) {
+    const cfg = JSON.parse(readFileSync(file, 'utf8')) as AppConfig
+    if (!cfg.internalToken) {
+      cfg.internalToken = randomBytes(24).toString('hex')
+      writeFileSync(file, JSON.stringify(cfg, null, 2))
+    }
+    return cfg
+  }
+  const cfg: AppConfig = {
+    host: process.env.AGENT_DEVOPS_HOST || '127.0.0.1',
+    port: Number(process.env.AGENT_DEVOPS_PORT || 8787),
+    adminPassword: randomBytes(6).toString('base64url'),
+    secret: randomBytes(32).toString('hex'),
+    internalToken: randomBytes(24).toString('hex'),
+    opencode: {
+      bin: process.env.OPENCODE_BIN || 'opencode',
+      port: Number(process.env.OPENCODE_PORT || 4096),
+      password: randomBytes(16).toString('hex')
+    }
+  }
+  writeFileSync(file, JSON.stringify(cfg, null, 2))
+  console.log(`[agent-devops] 首次启动，已生成配置: ${file}`)
+  console.log(`[agent-devops] 管理密码: ${cfg.adminPassword} （也可在 config.json 中修改）`)
+  return cfg
+}
