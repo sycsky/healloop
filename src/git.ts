@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { exec, redact } from './util.js'
 import type { Repo } from './types.js'
@@ -7,6 +7,20 @@ let rootDir = ''
 
 export function initGit(dir: string): void {
   rootDir = dir
+  // 清理旧版本留在缓存仓库里的凭据
+  const repos = join(dir, 'repos')
+  if (!existsSync(repos)) return
+  for (const name of readdirSync(repos)) scrubCredentials(join(repos, name))
+}
+
+// git clone 会把带 token 的地址原样写进 config，编码引擎在 worktree 里就能读到。
+// 之后的 fetch/push 都显式传地址，保存的地址不需要带凭据。
+function scrubCredentials(cache: string): void {
+  const file = join(cache, 'config')
+  if (!existsSync(file)) return
+  const cur = readFileSync(file, 'utf8')
+  const clean = cur.replace(/(url\s*=\s*"?https?:\/\/)[^/\s"]+@/gi, '$1')
+  if (clean !== cur) writeFileSync(file, clean)
 }
 
 export function parseGitHub(url: string): { owner: string; repo: string } | null {
@@ -42,7 +56,9 @@ export async function ensureCache(repo: Repo, token: string): Promise<string> {
   const url = authedUrl(repo.url, token)
   if (!existsSync(cache)) {
     await git(['clone', '--bare', url, cache], undefined, [token])
+    scrubCredentials(cache)
   } else {
+    scrubCredentials(cache)
     await git(['--git-dir', cache, 'fetch', '--prune', url, '+refs/heads/*:refs/heads/*'], undefined, [token])
   }
   return cache
