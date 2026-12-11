@@ -97,7 +97,7 @@ export default function App() {
   return (
     <div className="layout">
       <div className="sidebar">
-        <div className="logo">healloop<small>自动运维 Agent</small></div>
+        <div className="logo">healloop<small>自动运维 Agent{health?.version && ` · v${health.version}`}</small></div>
         <nav className="nav">
           {NAV.map(([path, label]) => (
             <a key={path} href={`#${path}`}

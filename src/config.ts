@@ -2,7 +2,16 @@ import { randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import type { AppConfig } from './types.js'
+
+// 源码运行时 package.json 在上一级，构建后（dist/server）在上两级
+export const VERSION: string = (() => {
+  const file = ['../package.json', '../../package.json']
+    .map(p => fileURLToPath(new URL(p, import.meta.url)))
+    .find(p => existsSync(p))
+  return file ? JSON.parse(readFileSync(file, 'utf8')).version : ''
+})()
 
 export function dataDir(): string {
   const fromEnv = process.env.HEALLOOP_HOME || process.env.AGENT_DEVOPS_HOME

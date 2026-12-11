@@ -53,6 +53,7 @@ export interface Selftest {
 export const SELFTEST_REPO_ID = 'repo_selftest'
 
 export interface Health {
+  version: string
   git: string
   engine: { name: 'opencode' | 'claude'; running: boolean; port: number; log: string; version?: string }
   llmConfigured: boolean

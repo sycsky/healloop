@@ -14,6 +14,7 @@ import {
   listChatSessions, getChatSession, createChatSession, updateChatSession, deleteChatSession
 } from './db.js'
 import { authMiddleware, login, logout } from './auth.js'
+import { VERSION } from './config.js'
 import { bus, emitIncident, runLogBuffer } from './bus.js'
 import { dotGet, fingerprint, hmacHex, now, safeEqual, uid } from './util.js'
 import { gitVersion } from './git.js'
@@ -56,6 +57,7 @@ export function createApp(cfg: AppConfig): Hono {
   app.get('/api/health', async c => {
     const provider = getSetting('decision_provider')
     return c.json({
+      version: VERSION,
       git: await gitVersion(),
       engine: await engineStatus(),
       decisionProvider: provider,
