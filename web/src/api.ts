@@ -52,6 +52,12 @@ export interface Selftest {
 
 export const SELFTEST_REPO_ID = 'repo_selftest'
 
+export interface UpgradeInfo {
+  current: string; latest: string; available: boolean
+  mode: string; restart: 'exit' | 'respawn' | null; reason: string; command: string
+  running: boolean; error: string
+}
+
 export interface Health {
   version: string
   git: string

@@ -1,13 +1,19 @@
 #!/usr/bin/env -S node --disable-warning=ExperimentalWarning
 import { serve } from '@hono/node-server'
 import { Agent, setGlobalDispatcher } from 'undici'
-import { dataDir, loadConfig } from './config.js'
+import { dataDir, loadConfig, VERSION } from './config.js'
 import { initDb } from './db.js'
 import { initGit } from './git.js'
 import { initEngines, stopEngines } from './engine.js'
 import { startOrchestrator } from './orchestrator.js'
 import { createApp } from './api.js'
 import { initNotify } from './notify.js'
+
+// 升级时用它确认新版本能正常加载，必须在任何副作用之前返回
+if (process.argv.includes('--version')) {
+  console.log(VERSION)
+  process.exit(0)
+}
 
 setGlobalDispatcher(new Agent({ headersTimeout: 0, bodyTimeout: 0, connectTimeout: 30_000 }))
 

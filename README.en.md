@@ -102,6 +102,18 @@ After verification passes, a fresh read-only session reviews the change: is the 
 
 The direct-push policy only pushes to the main branch when the review passes and the repository has a test command; otherwise it pushes a branch or opens a PR. AI review misses things and does not replace tests.
 
+### Upgrading from the console
+
+The version card at the top of the settings page detects how healloop was installed and started, and offers a button when it can upgrade itself. This needs an `npm install -g` installation with a writable install directory:
+
+| How it runs | After installing |
+|---|---|
+| pm2, systemd (`Restart=always` or `on-failure`), supervisor, NSSM/WinSW | Exits and is restarted by the supervisor |
+| Terminal or nohup | Starts a new process itself, logging to `healloop.log` in the data directory |
+| Docker, npx, source checkout, no write permission | No self-upgrade; the page shows the manual command |
+
+The new version must load before the switch, otherwise the old one is reinstalled. Upgrading is refused while incidents are being processed.
+
 ## Configuration
 
 Read only on the **first start**, when `config.json` is generated (edit that file afterwards):

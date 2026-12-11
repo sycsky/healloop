@@ -15,6 +15,7 @@ import {
 } from './db.js'
 import { authMiddleware, login, loginLockedMinutes, logout, recordLoginFailure } from './auth.js'
 import { VERSION } from './config.js'
+import { startUpgrade, upgradeInfo } from './upgrade.js'
 import { bus, emitIncident, runLogBuffer } from './bus.js'
 import { dotGet, fingerprint, hmacHex, now, safeEqual, uid } from './util.js'
 import { gitVersion } from './git.js'
@@ -130,6 +131,12 @@ export function createApp(cfg: AppConfig): Hono {
     abandonQuestion(inc)
     deleteIncident(id)
     return c.json({ ok: true })
+  })
+
+  app.get('/api/upgrade', async c => c.json(await upgradeInfo(c.req.query('force') === '1')))
+  app.post('/api/upgrade', async c => {
+    const r = await startUpgrade()
+    return r.ok ? c.json(r) : c.json({ error: r.error }, 409)
   })
 
   app.get('/api/selftest', c => c.json(getSelftest()))

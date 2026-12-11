@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { get, post, type Health } from './api.js'
+import { get, post, type Health, type UpgradeInfo } from './api.js'
 import Dashboard from './pages/Dashboard.js'
 import Incidents from './pages/Incidents.js'
 import IncidentDetail from './pages/IncidentDetail.js'
@@ -57,6 +57,7 @@ export default function App() {
   const [authed, setAuthed] = useState<boolean | null>(null)
   const [tick, setTick] = useState(0)
   const [health, setHealth] = useState<Health | null>(null)
+  const [latest, setLatest] = useState('')
   const hash = useHashRoute()
 
   useEffect(() => {
@@ -69,6 +70,7 @@ export default function App() {
   useEffect(() => {
     if (!authed) return
     get<Health>('/api/health').then(setHealth).catch(() => {})
+    get<UpgradeInfo>('/api/upgrade').then(u => setLatest(u.available ? u.latest : '')).catch(() => {})
     const es = new EventSource('/api/stream')
     es.addEventListener('incident', () => setTick(t => t + 1))
     es.addEventListener('health', () => {
@@ -97,7 +99,7 @@ export default function App() {
   return (
     <div className="layout">
       <div className="sidebar">
-        <div className="logo">healloop<small>自动运维 Agent{health?.version && ` · v${health.version}`}</small></div>
+        <div className="logo">healloop<small>自动运维 Agent{health?.version && ` · v${health.version}`}</small>{latest && <small><a href="#/settings">可升级到 v{latest}</a></small>}</div>
         <nav className="nav">
           {NAV.map(([path, label]) => (
             <a key={path} href={`#${path}`}

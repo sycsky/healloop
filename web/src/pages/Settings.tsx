@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { get, post, put } from '../api.js'
 import { Card, Field } from '../components.js'
+import UpgradeCard from './UpgradeCard.js'
 
 export default function Settings({ tick }: { tick: number }) {
   const [s, setS] = useState<Record<string, string> | null>(null)
@@ -73,6 +74,7 @@ export default function Settings({ tick }: { tick: number }) {
   return (
     <div>
       <h1 className="page-title">设置</h1>
+      <UpgradeCard />
       <Card title="决策模型">
         <Field label="类型">
           <select value={s.decision_provider ?? 'llm'} onChange={e => set('decision_provider', e.target.value)}>
