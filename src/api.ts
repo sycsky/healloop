@@ -11,7 +11,7 @@ import {
   getQuestion, getSetting, getSourceByToken, insertEvent, insertIncident, insertRepo, insertSource,
   listIncidents, listRepos, listSources, runsForIncident, setSetting, SETTING_DEFAULTS,
   statusCounts, updateIncident, updateRepo, updateSource, setRepoEnv, deleteIncident,
-  listChatSessions, getChatSession, createChatSession, updateChatSession, deleteChatSession
+  listChatSessions, getChatSession, createChatSession, deleteChatSession
 } from './db.js'
 import { authMiddleware, login, loginLockedMinutes, logout, recordLoginFailure } from './auth.js'
 import { VERSION } from './config.js'
@@ -19,7 +19,8 @@ import { startUpgrade, upgradeInfo } from './upgrade.js'
 import { bus, emitIncident, runLogBuffer } from './bus.js'
 import { dotGet, fingerprint, hmacHex, now, safeEqual, uid } from './util.js'
 import { gitVersion } from './git.js'
-import { engineStatus, restartEngine, testEngine, authorChat } from './engine.js'
+import { engineStatus, restartEngine, testEngine } from './engine.js'
+import { isChatRunning, startChat, stopChat } from './chat.js'
 import { llmConfigured } from './llm.js'
 import { jevConfigured } from './jev.js'
 import { verifyGithubSignature } from './github.js'
@@ -276,28 +277,23 @@ export function createApp(cfg: AppConfig): Hono {
   app.get('/api/chat/sessions', c => c.json(listChatSessions()))
   app.get('/api/chat/sessions/:id', c => {
     const s = getChatSession(c.req.param('id'))
-    return s ? c.json(s) : c.json({ error: 'not found' }, 404)
+    return s ? c.json({ ...s, running: isChatRunning(s.id) }) : c.json({ error: 'not found' }, 404)
   })
   app.post('/api/chat/sessions', async c => {
     const b = await c.req.json().catch(() => ({})) as { title?: string }
     return c.json(createChatSession(b.title?.trim() || '新会话'))
   })
-  app.delete('/api/chat/sessions/:id', c => { deleteChatSession(c.req.param('id')); return c.json({ ok: true }) })
+  app.delete('/api/chat/sessions/:id', c => {
+    stopChat(c.req.param('id'))
+    deleteChatSession(c.req.param('id'))
+    return c.json({ ok: true })
+  })
+  app.post('/api/chat/sessions/:id/stop', c => { stopChat(c.req.param('id')); return c.json({ ok: true }) })
   app.post('/api/chat', async c => {
     const b = await c.req.json().catch(() => ({})) as { sessionId?: string; message?: string }
     if (!b.message?.trim()) return c.json({ error: '消息为空' }, 400)
-    let session = b.sessionId ? getChatSession(b.sessionId) : null
-    if (!session) session = createChatSession(b.message.slice(0, 30))
-    const userMsg = { role: 'user', text: b.message, ts: now() }
-    try {
-      const r = await authorChat(b.message, session.opencode_sid)
-      const messages = [...session.messages, userMsg, { role: 'assistant', text: r.reply, tools: r.tools, ts: now() }]
-      updateChatSession(session.id, { opencode_sid: r.sid, messages, title: session.messages.length ? session.title : b.message.slice(0, 30) })
-      return c.json({ reply: r.reply, tools: r.tools, sessionId: session.id })
-    } catch (e) {
-      updateChatSession(session.id, { messages: [...session.messages, userMsg] })
-      return c.json({ error: e instanceof Error ? e.message : String(e), sessionId: session.id }, 500)
-    }
+    const started = startChat(b.sessionId, b.message)
+    return started ? c.json(started) : c.json({ error: '上一条还在回复中，请等待或先停止' }, 409)
   })
   app.put('/api/settings', async c => {
     const b = await c.req.json().catch(() => ({})) as Record<string, string>

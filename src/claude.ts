@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { delimiter, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { getSetting } from './db.js'
+import type { ChatEvent } from './chat.js'
 import { exec, tail } from './util.js'
 
 let configuredBin = 'claude'
@@ -112,6 +113,12 @@ export function stopClaude(): void {
   for (const child of children) killTree(child)
 }
 
+// 工具调用的一行摘要：命令、文件路径或搜索词
+export function toolDetail(input: any): string {
+  const v = input?.command ?? input?.file_path ?? input?.filePath ?? input?.path ?? input?.pattern ?? input?.name
+  return String(v ?? (input ? JSON.stringify(input) : '')).slice(0, 300)
+}
+
 export interface ClaudeResult {
   sessionId: string
   text: string
@@ -131,6 +138,9 @@ export async function runClaude(opts: {
   readOnly?: boolean
   model?: string
   onLog?: (line: string) => void
+  onEvent?: (e: ChatEvent) => void
+  onSession?: (sessionId: string) => void
+  signal?: AbortSignal
 }): Promise<ClaudeResult> {
   const args = [
     '-p', '--output-format', 'stream-json', '--verbose',
@@ -162,6 +172,7 @@ export async function runClaude(opts: {
     let usedModel = ''
     let sessionId = opts.sessionId ?? ''
     let timedOut = false
+    let blocks = 0
     const tools: string[] = []
     const toolNames = new Map<string, string>()
 
@@ -171,14 +182,17 @@ export async function runClaude(opts: {
       if (evt.session_id) sessionId = evt.session_id
       if (evt.type === 'system' && evt.subtype === 'init') {
         usedModel = evt.model ?? ''
+        if (sessionId) opts.onSession?.(sessionId)
       } else if (evt.type === 'assistant') {
         for (const part of evt.message?.content ?? []) {
           if (part.type === 'text') {
+            if (String(part.text).trim()) opts.onEvent?.({ type: 'text', id: `t${Date.now()}-${blocks++}`, text: String(part.text) })
             for (const l of String(part.text).split('\n')) if (l.trim()) opts.onLog?.(l)
           } else if (part.type === 'tool_use') {
             tools.push(part.name)
             toolNames.set(part.id, part.name)
             opts.onLog?.(`[tool] ${part.name} running`)
+            opts.onEvent?.({ type: 'tool', id: part.id, name: part.name, detail: toolDetail(part.input), status: 'running' })
           }
         }
       } else if (evt.type === 'user' && Array.isArray(evt.message?.content)) {
@@ -188,6 +202,7 @@ export async function runClaude(opts: {
             ? part.content
             : (part.content ?? []).map((c: any) => c.text ?? '').join('\n')
           const status = part.is_error ? 'error' : 'completed'
+          opts.onEvent?.({ type: 'tool', id: part.tool_use_id, output, status: part.is_error ? 'error' : 'done' })
           opts.onLog?.(`[tool] ${toolNames.get(part.tool_use_id) ?? '?'} ${status}\n${tail(output, 600)}`)
         }
       } else if (evt.type === 'result') {
@@ -205,7 +220,10 @@ export async function runClaude(opts: {
     child.stderr.setEncoding('utf8')
     child.stderr.on('data', (d: string) => { stderr = tail(stderr + d, 4000) })
 
-    const timer = setTimeout(() => { timedOut = true; killTree(child) }, opts.timeoutSec * 1000)
+    // timeoutSec 为 0 表示不限时
+    const timer = opts.timeoutSec > 0 ? setTimeout(() => { timedOut = true; killTree(child) }, opts.timeoutSec * 1000) : undefined
+    const stop = () => killTree(child)
+    opts.signal?.addEventListener('abort', stop, { once: true })
     const fail = (message: string) => { lastError = message; reject(new Error(message)) }
 
     child.on('error', e => {
@@ -217,6 +235,8 @@ export async function runClaude(opts: {
       clearTimeout(timer)
       children.delete(child)
       if (buf.trim()) handle(buf)
+      opts.signal?.removeEventListener('abort', stop)
+      if (opts.signal?.aborted) return fail('已停止')
       if (timedOut) return fail(`Claude Code 超时（${opts.timeoutSec} 秒）`)
       if (!final || final.is_error) {
         const detail = final?.result || final?.errors?.join('; ') || final?.subtype || stderr || `退出码 ${code}`

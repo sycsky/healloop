@@ -104,11 +104,21 @@ details summary { cursor: pointer; color: var(--muted); font-size: 12px; }
 
 .chat-fab { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); z-index: 60; background: #1f6feb; color: #fff; border: none; border-radius: 22px; padding: 10px 22px; font-size: 14px; cursor: pointer; box-shadow: 0 4px 16px rgba(0,0,0,.4); }
 .chat-fab:hover { background: #388bfd; }
-.chat-panel { position: fixed; bottom: 72px; left: 50%; transform: translateX(-50%); z-index: 60; width: 440px; max-width: calc(100vw - 24px); height: 540px; max-height: calc(100vh - 100px); background: var(--panel); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 8px 32px rgba(0,0,0,.5); display: flex; flex-direction: column; overflow: hidden; }
+.chat-panel { position: fixed; bottom: 72px; left: 50%; transform: translateX(-50%); z-index: 60; width: 680px; max-width: calc(100vw - 24px); height: 72vh; max-height: calc(100vh - 100px); background: var(--panel); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 8px 32px rgba(0,0,0,.5); display: flex; flex-direction: column; overflow: hidden; }
 .chat-head { display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--border); font-weight: 600; }
 .chat-body { flex: 1; overflow: auto; padding: 12px 14px; }
 .chat-msg { white-space: pre-wrap; word-break: break-word; background: #0d1117; border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 13px; }
 .chat-msg.user { background: rgba(88,166,255,.1); }
+.chat-msg code, .chat-msg .pre-box { font-family: Consolas, monospace; font-size: 12px; }
+.chat-msg code { background: rgba(139,148,158,.18); border-radius: 4px; padding: 0 4px; }
+.chat-msg .pre-box { margin: 6px 0; }
+.chat-tool { margin: 4px 0; font-size: 12px; }
+.chat-tool summary { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chat-tool .dot { color: var(--accent); }
+.chat-tool.done .dot { color: var(--green); }
+.chat-tool.error .dot { color: var(--red); }
+.chat-tool .pre-box { max-height: 220px; margin-top: 4px; }
+.chat-working { font-size: 12px; margin-top: 4px; }
 .chat-input { display: flex; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--border); }
 .chat-input textarea { flex: 1; resize: none; }
 .chat-input .btn { align-self: flex-end; }

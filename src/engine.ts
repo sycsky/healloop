@@ -4,6 +4,7 @@ import { getSetting } from './db.js'
 import { runLog } from './bus.js'
 import * as opencode from './opencode.js'
 import * as claude from './claude.js'
+import type { ChatHooks } from './chat.js'
 import type { AppConfig, EngineName } from './types.js'
 
 let dataRoot = ''
@@ -70,10 +71,10 @@ export async function testEngine(): Promise<opencode.EngineTestResult> {
 const CLAUDE_SID = 'claude:'
 
 // 会话 id 不能跨引擎复用：Claude 会话带前缀存储，引擎切换后自动开新会话
-export async function authorChat(message: string, existingSid?: string | null): Promise<{ reply: string; tools: string[]; sid: string }> {
+export async function authorChat(message: string, existingSid: string | null | undefined, hooks: ChatHooks): Promise<void> {
   const isClaudeSid = !!existingSid?.startsWith(CLAUDE_SID)
   if (currentEngine() === 'opencode') {
-    return opencode.authorChat(message, isClaudeSid ? null : existingSid)
+    return opencode.authorChat(message, isClaudeSid ? null : existingSid, hooks)
   }
   const dir = join(dataRoot, 'authoring')
   mkdirSync(dir, { recursive: true })
@@ -81,12 +82,14 @@ export async function authorChat(message: string, existingSid?: string | null): 
   const guide = opencode.AUTHOR_GUIDE
     .replace('opencode 原生技能', 'Claude Code 原生技能')
     .replaceAll(skillsDir('opencode'), skillsDir('claude'))
-  const r = await claude.runClaude({
+  await claude.runClaude({
     cwd: dir,
     prompt: sessionId ? message : `${guide}\n\n====\n用户请求：${message}`,
-    timeoutSec: 240,
+    timeoutSec: 0,
     sessionId,
-    authoring: true
+    authoring: true,
+    onEvent: hooks.onEvent,
+    onSession: sid => hooks.onSession(CLAUDE_SID + sid),
+    signal: hooks.signal
   })
-  return { reply: r.text, tools: r.tools, sid: CLAUDE_SID + r.sessionId }
 }

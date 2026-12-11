@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process'
 import { accessSync, constants, existsSync, readFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { anyChatRunning } from './chat.js'
 import { dataDir, VERSION } from './config.js'
 import { listIncidents } from './db.js'
 import { stopEngines } from './engine.js'
@@ -136,6 +137,7 @@ export async function upgradeInfo(force = false) {
 
 function busy(): string {
   if (getSelftest()?.running) return '链路自检正在进行'
+  if (anyChatRunning()) return 'AI 助手正在回复，请等它完成或先停止'
   const active = ['triaging', ...ACTIVE_STATUSES].some(s => listIncidents(s, 1).length)
   return active ? '有事件正在处理中，请等它完成' : ''
 }

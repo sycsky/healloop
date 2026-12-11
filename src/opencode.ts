@@ -5,6 +5,8 @@ import { fileURLToPath } from 'node:url'
 import { getSetting } from './db.js'
 import { emitHealth, runLog } from './bus.js'
 import { tail } from './util.js'
+import { toolDetail } from './claude.js'
+import type { ChatEvent, ChatHooks } from './chat.js'
 import type { AppConfig } from './types.js'
 
 let cfg: AppConfig['opencode']
@@ -18,6 +20,7 @@ let eventsStarted = false
 let procLog: string[] = []
 
 const activeSessions = new Map<string, { runId: string; incidentId: string }>()
+const chatSinks = new Map<string, (e: ChatEvent) => void>()
 const textParts = new Map<string, { len: number; pending: string }>()
 const toolState = new Map<string, string>()
 
@@ -172,6 +175,15 @@ export async function ensureRunning(): Promise<void> {
 function handleEvent(evt: any): void {
   if (evt?.type === 'message.part.updated') {
     const p = evt.properties?.part
+    const sink = p?.sessionID ? chatSinks.get(p.sessionID) : undefined
+    if (sink) {
+      if (p.type === 'text' && p.text?.trim()) sink({ type: 'text', id: p.id, text: p.text })
+      else if (p.type === 'tool') {
+        const s = p.state?.status
+        sink({ type: 'tool', id: p.id, name: p.tool, detail: toolDetail(p.state?.input), output: p.state?.output ?? p.state?.error, status: s === 'completed' ? 'done' : s === 'error' ? 'error' : 'running' })
+      }
+      return
+    }
     const route = p?.sessionID ? activeSessions.get(p.sessionID) : undefined
     if (!route || !p) return
     if (p.type === 'text' && typeof p.text === 'string') {
@@ -334,7 +346,7 @@ export async function testEngine(): Promise<EngineTestResult> {
   }
 }
 
-export async function authorChat(message: string, existingSid?: string | null): Promise<{ reply: string; tools: string[]; sid: string }> {
+export async function authorChat(message: string, existingSid: string | null | undefined, hooks: ChatHooks): Promise<void> {
   await ensureRunning()
   const dir = join(dataRoot, 'authoring')
   mkdirSync(dir, { recursive: true })
@@ -347,21 +359,40 @@ export async function authorChat(message: string, existingSid?: string | null): 
     sid = (await r.json() as any).id
     first = true
   }
+  hooks.onSession(sid!)
   const text = first ? `${AUTHOR_GUIDE}\n\n====\n用户请求：${message}` : message
-  const res = await fetch(`${base()}/session/${sid}/message?${dq}`, {
-    method: 'POST', headers: headers(),
-    body: JSON.stringify({ parts: [{ type: 'text', text }] }),
-    signal: AbortSignal.timeout(240_000)
+  let streamed = false
+  chatSinks.set(sid!, e => {
+    // 事件流也会回放用户自己发的内容
+    if (e.type === 'text' && e.text === text) return
+    streamed = true
+    hooks.onEvent(e)
   })
-  if (!res.ok) throw new Error(`聊天失败 HTTP ${res.status}: ${tail(await res.text(), 200)}`)
-  const j = await res.json() as any
-  if (j.info?.error) {
-    const e = j.info.error
-    throw new Error(tail(String(e?.data?.message ?? e?.message ?? JSON.stringify(e)), 300))
+  const stop = () => { void fetch(`${base()}/session/${sid}/abort?${dq}`, { method: 'POST', headers: headers() }).catch(() => {}) }
+  hooks.signal.addEventListener('abort', stop, { once: true })
+  try {
+    const res = await fetch(`${base()}/session/${sid}/message?${dq}`, {
+      method: 'POST', headers: headers(),
+      body: JSON.stringify({ parts: [{ type: 'text', text }] }),
+      signal: hooks.signal
+    })
+    if (!res.ok) throw new Error(`聊天失败 HTTP ${res.status}: ${tail(await res.text(), 200)}`)
+    const j = await res.json() as any
+    if (j.info?.error) {
+      const e = j.info.error
+      throw new Error(tail(String(e?.data?.message ?? e?.message ?? JSON.stringify(e)), 300))
+    }
+    // 事件流没连上时退回用最终结果
+    if (!streamed) {
+      for (const p of j.parts ?? []) {
+        if (p.type === 'text' && p.text?.trim()) hooks.onEvent({ type: 'text', id: p.id, text: p.text })
+        else if (p.type === 'tool') hooks.onEvent({ type: 'tool', id: p.id, name: p.tool, detail: toolDetail(p.state?.input), output: p.state?.output, status: 'done' })
+      }
+    }
+  } finally {
+    hooks.signal.removeEventListener('abort', stop)
+    chatSinks.delete(sid!)
   }
-  const reply = (j.parts ?? []).filter((p: any) => p.type === 'text').map((p: any) => p.text).join('\n')
-  const tools = (j.parts ?? []).filter((p: any) => p.type === 'tool').map((p: any) => p.tool)
-  return { reply, tools, sid: sid! }
 }
 export const AUTHOR_GUIDE = `你是 healloop 运维系统的「技能创作助手」。用户会让你给某个仓库创建调查技能（skill）。
 skill = 说明文档(doc) + 脚本(script)，修复时以 opencode 原生技能形式提供给 AI（.opencode/skills/<name>/SKILL.md + script.mjs）。
