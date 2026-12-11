@@ -1,7 +1,14 @@
 import { execShell, tail } from './util.js'
 import type { Repo } from './types.js'
 
-export async function runVerify(repo: Repo, worktree: string, timeoutSec: number): Promise<{ ok: boolean; output: string }> {
+// cmd.exe 没有专用退出码，提示文字又随系统语言和编码变化，直接查第一个命令在不在
+async function missingOnWindows(cmd: string): Promise<boolean> {
+  const name = cmd.trim().split(/\s+/)[0]
+  if (!/^[\w.-]+$/.test(name) || ['cd', 'set', 'call', 'if', 'for', 'echo', 'type', 'dir'].includes(name.toLowerCase())) return false
+  return (await execShell(`where ${name}`, { timeout: 15_000 })).code !== 0
+}
+
+export async function runVerify(repo: Repo, worktree: string, timeoutSec: number): Promise<{ ok: boolean; output: string; missing?: boolean }> {
   const cmds: [string, string][] = [
     ['build', repo.build_cmd],
     ['lint', repo.lint_cmd],
@@ -14,7 +21,11 @@ export async function runVerify(repo: Repo, worktree: string, timeoutSec: number
     out += `$ ${cmd}\n`
     const r = await execShell(cmd, { cwd: worktree, timeout: timeoutSec * 1000 })
     out += tail(r.stdout + r.stderr, 8000) + `\n[exit ${r.code}]\n\n`
-    if (r.code !== 0) return { ok: false, output: out }
+    if (r.code !== 0) {
+      // sh 用 127 表示找不到命令
+      const missing = r.code === 127 || (process.platform === 'win32' && await missingOnWindows(cmd))
+      return { ok: false, output: out, missing }
+    }
   }
   return { ok: true, output: out }
 }

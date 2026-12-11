@@ -9,6 +9,7 @@ import { clearRunLog, emitIncident, runLog, runLogBuffer } from './bus.js'
 import * as git from './git.js'
 import { currentEngine, engineLabel, runFix, skillsDir } from './engine.js'
 import { runVerify } from './verify.js'
+import { upgrading } from './upgrade.js'
 import { createPR, parseGitHub } from './github.js'
 import { triage, matchRepo } from './triage.js'
 import { materializeSkills } from './skills.js'
@@ -49,7 +50,7 @@ async function tick(): Promise<void> {
   if (ticking) return
   ticking = true
   try {
-    if (getSetting('kill_switch') === '1') return
+    if (getSetting('kill_switch') === '1' || upgrading()) return
     for (const inc of claimByStatus('received', 'triaging', 5)) {
       audit(inc.id, 'triage_start')
       try {
@@ -106,6 +107,7 @@ function buildPrompt(inc: Incident, repo: Repo, engine: EngineName, canAsk: bool
     repo.test_cmd ? `3. 修复后运行 \`${repo.test_cmd}\` 确认通过` : '3. 尽量自行验证改动正确性',
     repo.deny_paths.length ? `4. 禁止修改这些路径: ${repo.deny_paths.join(', ')}` : '',
     `5. ${SUMMARY_FORMAT}`,
+    `6. ${NO_CHANGE_HINT}`,
     canAsk ? `\n${ASK_INSTRUCTIONS}` : ''
   ].filter(Boolean).join('\n')
 }
@@ -152,6 +154,12 @@ async function reviewChange(inc: Incident, repo: Repo, engine: EngineName, wt: s
     return { pass: false, errored: true, summary: `审查调用失败: ${err instanceof Error ? err.message : String(err)}`.slice(0, 600), issues: [] }
   }
 }
+
+const NO_CHANGE_HINT = '如果核实后确认当前代码不需要修改（例如已经修复过，或问题出在配置、数据、环境上），不要硬改，在回复末尾输出 <no-change>依据</no-change>。'
+
+// 引擎核实后认为不用改代码，交给人确认，不算修复失败
+class NoChange extends Error {}
+class EmptyDiff extends Error {}
 
 async function processFix(inc: Incident): Promise<void> {
   // 有已回答的问题且现场还在，就接着原来的运行和会话做
@@ -235,14 +243,26 @@ async function processFix(inc: Incident): Promise<void> {
     const maxAttempts = 3
     let attempt = 0
     let reworked = false
+    let nudged = false
     let verdict: Verdict | null = null
     for (;;) {
       let staged: { diff: string; files: string[] }
       try {
         staged = await git.stageAndDiff(wt)
-        if (!staged.diff.trim()) throw new Error(`${label} 未产生任何代码改动`)
+        if (!staged.diff.trim()) throw new EmptyDiff(`${label} 未产生任何代码改动`)
         checkGuardrails(staged.diff, staged.files, repo)
       } catch (ge) {
+        if (ge instanceof EmptyDiff) {
+          const why = [...result.text.matchAll(/<no-change>\s*([\s\S]*?)\s*<\/no-change>/g)].pop()?.[1]
+          if (why) throw new NoChange(why.slice(0, 800))
+          // 只中性地确认一次，反复催促会逼着引擎为改而改
+          if (nudged) throw ge
+          nudged = true
+          log('[guard] 没有代码改动，向引擎确认')
+          setStatus(inc.id, 'fixing')
+          result = await callEngine(`没有检测到任何代码改动。需要修改就动手改（禁止执行任何 git 写操作）。${NO_CHANGE_HINT}`, result.sessionId)
+          continue
+        }
         const gmsg = ge instanceof Error ? ge.message : String(ge)
         attempt++
         if (attempt > maxAttempts) throw ge
@@ -284,6 +304,8 @@ async function processFix(inc: Incident): Promise<void> {
         result = await callEngine(`代码审查未通过，请据此修正（禁止执行任何 git 写操作）。如果认为某条意见不成立，保留原实现并说明理由。${SUMMARY_FORMAT}。\n${verdict.summary}\n${verdict.issues.map(i => `- ${i}`).join('\n')}`, result.sessionId)
         continue
       }
+      // 缺命令是服务器环境问题，让引擎返修没有意义
+      if (v.missing) throw new Error(`验证命令在服务器上跑不起来（找不到命令），请在服务器安装所需工具或修改验证命令。本次改动没有提交，可在下方「代码改动」查看。\n${tail(v.output, 600)}`)
       attempt++
       if (attempt > maxAttempts) throw new Error(`验证失败（已重试 ${maxAttempts} 轮）:\n${tail(v.output, 1500)}`)
       log(`[verify] 未通过，第 ${attempt} 轮喂回 AI 返修…`)
@@ -348,6 +370,13 @@ async function processFix(inc: Incident): Promise<void> {
       saveQuestion({ incident_id: inc.id, run_id: run.id, engine, ...e.ask, answer: null, round: asked + 1 })
       log(`[ask] ${e.ask.question}\n${e.ask.options.map((o, i) => `  ${i + 1}. ${o}`).join('\n')}`)
       updateRun(run.id, { status: 'waiting', session_id: e.sessionId })
+      return
+    }
+    if (e instanceof NoChange) {
+      log(`[fix] ${label} 判断无需修改代码：${e.message}`)
+      updateRun(run.id, { status: 'no_change' })
+      setStatus(inc.id, 'escalated', `AI 判断无需修改代码，请确认后关闭事件。依据：${e.message}`)
+      succeeded = true // 现场没有改动，可以清掉
       return
     }
     const cause = (e as any)?.cause?.message ?? (e as any)?.cause?.code
