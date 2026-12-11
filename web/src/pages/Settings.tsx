@@ -172,7 +172,7 @@ export default function Settings({ tick }: { tick: number }) {
       </Card>
       <Card title="流水线">
         <div className="form-grid">
-          <Field label="去重窗口（秒）">{num('dedup_window_sec')}</Field>
+          <Field label="去重窗口（秒，只影响已了结事件的复发判断）">{num('dedup_window_sec')}</Field>
           <Field label="最大并发修复">{num('max_concurrent')}</Field>
           <Field label="修复超时（秒）">{num('fix_timeout_sec')}</Field>
           <Field label="验证超时（秒）">{num('verify_timeout_sec')}</Field>
@@ -185,6 +185,15 @@ export default function Settings({ tick }: { tick: number }) {
             <option value="0">不允许（AI 自行判断）</option>
           </select>
         </Field>
+        <div className="form-grid">
+          <Field label="推送前 AI 审查">
+            <select value={s.review_enabled ?? '1'} onChange={e => set('review_enabled', e.target.value)}>
+              <option value="1">开启（未通过则不直推主分支，并通知你）</option>
+              <option value="0">关闭</option>
+            </select>
+          </Field>
+          <Field label="审查模型（留空与修复相同；OpenCode 填 provider/model）">{text('review_model')}</Field>
+        </div>
         <Field label="全局停机开关">
           <select value={s.kill_switch ?? '0'} onChange={e => set('kill_switch', e.target.value)}>
             <option value="0">关闭（流水线运行）</option>

@@ -8,7 +8,7 @@ export default function Dashboard({ tick, health }: { tick: number; health: Heal
   useEffect(() => { get<Stats>('/api/stats').then(setStats).catch(() => {}) }, [tick])
   if (!stats) return <div className="empty">加载中…</div>
   const sc = stats.statusCounts
-  const active = ['received', 'triaging', 'queued', 'preparing', 'fixing', 'verifying', 'committing']
+  const active = ['received', 'triaging', 'queued', 'preparing', 'fixing', 'verifying', 'reviewing', 'committing']
     .reduce((n, s) => n + (sc[s] ?? 0), 0)
   const cards: [string, number | string][] = [
     ['今日事件', stats.eventsToday],

@@ -49,6 +49,8 @@ export async function runFix(engine: EngineName, opts: Parameters<typeof opencod
     prompt: opts.prompt,
     timeoutSec: opts.timeoutSec,
     sessionId: opts.sessionId,
+    model: opts.model,
+    readOnly: opts.readOnly,
     onLog: line => runLog(opts.runId, opts.incidentId, line)
   })
 }

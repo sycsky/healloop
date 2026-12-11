@@ -11,6 +11,16 @@ interface Detail {
   question: { question: string; options: string[] } | null
 }
 
+function ReviewResult({ review }: { review: string }) {
+  const v = JSON.parse(review) as { pass: boolean; summary: string; issues: string[] }
+  return (
+    <div className={v.pass ? 'ok-text' : 'error-text'} style={{ marginBottom: 8 }}>
+      AI 审查{v.pass ? '通过' : '未通过'}：{v.summary}
+      {v.issues.map((issue, i) => <div key={i}>- {issue}</div>)}
+    </div>
+  )
+}
+
 export default function IncidentDetail({ id, tick }: { id: string; tick: number }) {
   const [data, setData] = useState<Detail | null>(null)
   const [liveLogs, setLiveLogs] = useState<Record<string, string[]>>({})
@@ -62,7 +72,7 @@ export default function IncidentDetail({ id, tick }: { id: string; tick: number 
   if (!data) return <div className="empty">加载中… {msg}</div>
   const inc = data.incident
   const canFix = ['escalated', 'skipped', 'failed', 'notified'].includes(inc.status)
-  const canClose = !['preparing', 'fixing', 'verifying', 'committing', 'triaging', 'resolved'].includes(inc.status)
+  const canClose = !['preparing', 'fixing', 'verifying', 'reviewing', 'committing', 'triaging', 'resolved'].includes(inc.status)
 
   return (
     <div>
@@ -117,6 +127,7 @@ export default function IncidentDetail({ id, tick }: { id: string; tick: number 
         <Card key={run.id} title={`修复运行 ${run.id.slice(-8)}`}
           extra={<span>{run.status} · tokens {run.tokens} · ${run.cost.toFixed(4)} · {fmtTime(run.started_at)}</span>}>
           {run.error && <div className="error-text" style={{ marginBottom: 8 }}>{run.error}</div>}
+          {run.review && <ReviewResult review={run.review} />}
           <div className="section-sub">实时日志</div>
           <pre className="pre-box">{(liveLogs[run.id]?.length ? liveLogs[run.id].join('\n') : run.log) || '（无日志）'}</pre>
           <div className="section-sub">代码改动</div>

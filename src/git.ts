@@ -111,11 +111,21 @@ export async function stageAndDiff(wt: string): Promise<{ diff: string; files: s
   return { diff, files }
 }
 
+// 工作区当前状态的快照，用来确认审查期间代码没被动过
+export async function snapshot(wt: string): Promise<string> {
+  const status = await git(['-C', wt, 'status', '--porcelain', '--untracked-files=all'])
+  return status + await git(['-C', wt, 'diff', 'HEAD'])
+}
+
 export async function commit(wt: string, message: string): Promise<void> {
   await git(['-C', wt,
     '-c', 'user.name=healloop',
     '-c', 'user.email=healloop@localhost',
     'commit', '-m', message])
+}
+
+export async function headSha(wt: string): Promise<string> {
+  return (await git(['-C', wt, 'rev-parse', 'HEAD'])).trim()
 }
 
 export async function push(wt: string, repo: Repo, token: string, targetBranch: string): Promise<void> {

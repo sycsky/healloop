@@ -14,7 +14,8 @@ import { triage, matchRepo } from './triage.js'
 import { materializeSkills } from './skills.js'
 import { now as ts, scanSecrets, tail, uid } from './util.js'
 import { ASK_INSTRUCTIONS, MAX_QUESTIONS, parseAsk, type Ask } from './ask.js'
-import { ACTIVE_STATUSES, SELFTEST_REPO_ID } from './types.js'
+import { parseVerdict, reviewPrompt, type Verdict } from './review.js'
+import { ACTIVE_STATUSES, DIRECT_PUSH_NOTE, SELFTEST_REPO_ID } from './types.js'
 import type { EngineName, Incident, IncidentStatus, Repo, Run } from './types.js'
 
 let active = 0
@@ -76,6 +77,15 @@ function setStatus(id: string, status: IncidentStatus, note?: string): void {
   if (fresh) emitIncident(fresh)
 }
 
+const SUMMARY_FORMAT = '完成后用中文做总结，写给没看代码的人，分两行：「原因：为什么会出这个错」「改动：改了什么、对功能有什么影响」'
+
+// 取引擎回复里的总结部分，用于通知
+function summaryOf(text: string): string {
+  const clean = text.replace(/\*\*/g, '').trim()
+  const at = clean.lastIndexOf('原因：')
+  return at >= 0 ? clean.slice(at, at + 800) : tail(clean, 600)
+}
+
 function buildPrompt(inc: Incident, repo: Repo, engine: EngineName, canAsk: boolean): string {
   const events = eventsForIncident(inc.id, 3)
   const e = events[0]
@@ -95,7 +105,7 @@ function buildPrompt(inc: Incident, repo: Repo, engine: EngineName, canAsk: bool
     '2. 禁止执行任何 git 写操作（commit/push/reset/checkout/add/branch/stash 等），git 完全由外部系统管理，你只负责改代码和跑测试',
     repo.test_cmd ? `3. 修复后运行 \`${repo.test_cmd}\` 确认通过` : '3. 尽量自行验证改动正确性',
     repo.deny_paths.length ? `4. 禁止修改这些路径: ${repo.deny_paths.join(', ')}` : '',
-    '5. 完成后用一两句话总结改动内容和原因',
+    `5. ${SUMMARY_FORMAT}`,
     canAsk ? `\n${ASK_INSTRUCTIONS}` : ''
   ].filter(Boolean).join('\n')
 }
@@ -119,6 +129,30 @@ class NeedDecision extends Error {
   constructor(public ask: Ask, public sessionId: string) { super('等待人工选择') }
 }
 
+// 审查出任何问题都算不通过，宁可多让人看一眼
+async function reviewChange(inc: Incident, repo: Repo, engine: EngineName, wt: string, diff: string, run: Run): Promise<Verdict> {
+  const e = eventsForIncident(inc.id, 1)[0]
+  try {
+    const before = await git.snapshot(wt)
+    const r = await runFix(engine, {
+      worktree: wt, runId: run.id, incidentId: inc.id, readOnly: true,
+      model: getSetting('review_model').trim() || undefined,
+      timeoutSec: Number(getSetting('fix_timeout_sec')) || 1800,
+      title: `review ${inc.service} ${inc.id.slice(-8)}`,
+      prompt: reviewPrompt({ error: e?.message ?? inc.title, payload: e?.payload ?? '', diff, testCmd: repo.test_cmd })
+    })
+    run.cost += r.cost
+    run.tokens += r.tokens
+    updateRun(run.id, { cost: run.cost, tokens: run.tokens })
+    if (await git.snapshot(wt) !== before) {
+      return { pass: false, errored: true, summary: '审查期间代码被改动，结论作废', issues: [] }
+    }
+    return parseVerdict(r.text)
+  } catch (err) {
+    return { pass: false, errored: true, summary: `审查调用失败: ${err instanceof Error ? err.message : String(err)}`.slice(0, 600), issues: [] }
+  }
+}
+
 async function processFix(inc: Incident): Promise<void> {
   // 有已回答的问题且现场还在，就接着原来的运行和会话做
   const pending = getQuestion(inc.id)
@@ -128,7 +162,7 @@ async function processFix(inc: Incident): Promise<void> {
   const resume = prior ? pending! : null
   const run: Run = prior ? { ...prior, status: 'running' } : {
     id: uid('run'), incident_id: inc.id, status: 'running', worktree: '', session_id: '',
-    diff: '', test_output: '', log: '', cost: 0, tokens: 0, error: '',
+    diff: '', test_output: '', log: '', cost: 0, tokens: 0, error: '', review: '',
     started_at: ts(), finished_at: null
   }
   if (prior) updateRun(run.id, { status: 'running', finished_at: null })
@@ -175,7 +209,7 @@ async function processFix(inc: Incident): Promise<void> {
       deleteQuestion(inc.id)
       setStatus(inc.id, 'fixing')
       log(`[fix] 收到选择「${resume.answer}」，${label} 继续修复…`)
-      const reply = `问题：${resume.question}\n人工的决定：${resume.answer}\n请按这个决定完成修复（禁止执行任何 git 写操作）。` +
+      const reply = `问题：${resume.question}\n人工的决定：${resume.answer}\n请按这个决定完成修复（禁止执行任何 git 写操作）。${SUMMARY_FORMAT}。` +
         (canAsk() ? '' : '之后不要再提问，自行判断。')
       result = await callEngine(reply, run.session_id)
     } else {
@@ -200,6 +234,8 @@ async function processFix(inc: Incident): Promise<void> {
     const verifyTimeout = Number(getSetting('verify_timeout_sec')) || 900
     const maxAttempts = 3
     let attempt = 0
+    let reworked = false
+    let verdict: Verdict | null = null
     for (;;) {
       let staged: { diff: string; files: string[] }
       try {
@@ -223,7 +259,7 @@ async function processFix(inc: Incident): Promise<void> {
         }
         log(`[guard] 护栏拒绝，第 ${attempt} 轮喂回 AI 返修：${gmsg}`)
         setStatus(inc.id, 'fixing')
-        result = await callEngine(`你的改动被护栏拒绝，请修正代码（禁止执行任何 git 写操作，git 由外部系统管理）：\n${gmsg}`, result.sessionId)
+        result = await callEngine(`你的改动被护栏拒绝，请修正代码（禁止执行任何 git 写操作，git 由外部系统管理）。${SUMMARY_FORMAT}。\n${gmsg}`, result.sessionId)
         continue
       }
       updateRun(run.id, { diff: staged.diff })
@@ -235,32 +271,52 @@ async function processFix(inc: Incident): Promise<void> {
       updateRun(run.id, { test_output: v.output })
       if (v.ok) {
         log('[verify] 验证通过')
-        break
+        if (getSetting('review_enabled') !== '1') break
+        setStatus(inc.id, 'reviewing')
+        log('[review] 另开会话审查改动…')
+        verdict = await reviewChange(inc, repo, engine, wt, staged.diff, run)
+        updateRun(run.id, { review: JSON.stringify(verdict) })
+        log(`[review] ${verdict.pass ? '通过' : '未通过'}：${verdict.summary}${verdict.issues.map(i => `\n  - ${i}`).join('')}`)
+        // 有具体意见就让修复引擎返工一次；审查本身出错则没什么可返工的
+        if (verdict.pass || verdict.errored || reworked) break
+        reworked = true
+        setStatus(inc.id, 'fixing')
+        result = await callEngine(`代码审查未通过，请据此修正（禁止执行任何 git 写操作）。如果认为某条意见不成立，保留原实现并说明理由。${SUMMARY_FORMAT}。\n${verdict.summary}\n${verdict.issues.map(i => `- ${i}`).join('\n')}`, result.sessionId)
+        continue
       }
       attempt++
       if (attempt > maxAttempts) throw new Error(`验证失败（已重试 ${maxAttempts} 轮）:\n${tail(v.output, 1500)}`)
       log(`[verify] 未通过，第 ${attempt} 轮喂回 AI 返修…`)
       setStatus(inc.id, 'fixing')
-      result = await callEngine(`验证未通过，请继续修复直到通过（禁止执行任何 git 写操作）。验证输出:\n${tail(v.output, 4000)}`, result.sessionId)
+      result = await callEngine(`验证未通过，请继续修复直到通过（禁止执行任何 git 写操作）。${SUMMARY_FORMAT}。验证输出:\n${tail(v.output, 4000)}`, result.sessionId)
     }
 
     setStatus(inc.id, 'committing')
     const message = `fix(${inc.service}): ${inc.title.slice(0, 80)}\n\nautofix-incident: ${inc.id}\nevents: ${inc.event_count}`
     await git.commit(wt, message)
     log('[commit] 已提交')
+    audit(inc.id, 'change_summary', { note: summaryOf(result.text), commit: await git.headSha(wt) })
 
     const gh = parseGitHub(repo.url)
-    if (repo.policy === 'direct') {
+    const approved = !verdict || verdict.pass
+    // 直推主分支要同时满足：审查通过、配了测试命令（否则没有任何自动化验证兜底）
+    const direct = repo.policy === 'direct' && approved && !!repo.test_cmd.trim()
+    if (repo.policy === 'direct' && !direct) {
+      const why = approved ? '仓库没有配置测试命令' : 'AI 审查未通过'
+      audit(inc.id, 'direct_downgraded', { note: `${why}，没有推到主分支，改为提交分支待人工合并` })
+      log(`[push] ${why}，不直推主分支`)
+    }
+    if (direct) {
       await git.push(wt, repo, token, repo.default_branch)
       log(`[push] 已直接推送到 ${repo.default_branch}`)
       updateIncident(inc.id, { pr_url: '', updated_at: ts() })
-      setStatus(inc.id, 'pushed', '直接推送主分支')
+      setStatus(inc.id, 'pushed', DIRECT_PUSH_NOTE)
     } else {
       await git.push(wt, repo, token, branch)
       log(`[push] 已推送分支 ${branch}`)
-      if (gh && token && repo.policy === 'pr') {
+      if (gh && token) {
         const url = await createPR(token, gh, {
-          title: `[autofix] ${inc.service}: ${inc.title.slice(0, 60)}`,
+          title: `[autofix]${approved ? '' : '[审查未通过]'} ${inc.service}: ${inc.title.slice(0, 60)}`,
           head: branch,
           base: repo.default_branch,
           body: [
@@ -271,8 +327,9 @@ async function processFix(inc: Incident): Promise<void> {
             `- 累计事件: ${inc.event_count}`,
             inc.decision?.hypothesis ? `- 根因假设: ${inc.decision.hypothesis}` : '',
             `- ${label} 会话: ${result.sessionId}`,
+            verdict ? `\n## AI 审查：${verdict.pass ? '通过' : '未通过'}\n${verdict.summary}${verdict.issues.map(i => `\n- ${i}`).join('')}` : '',
             '',
-            '验证命令已通过。请人工审查后合并。'
+            repo.test_cmd.trim() ? '验证命令已通过。请人工审查后合并。' : '仓库没有配置测试命令，改动未经测试。请人工审查后合并。'
           ].filter(Boolean).join('\n')
         })
         updateIncident(inc.id, { pr_url: url, updated_at: ts() })
@@ -310,7 +367,7 @@ async function processFix(inc: Incident): Promise<void> {
 
 export function manualFix(id: string): boolean {
   const inc = getIncident(id)
-  if (!inc || ['received', 'triaging', 'queued', 'preparing', 'fixing', 'verifying', 'committing', 'waiting'].includes(inc.status)) return false
+  if (!inc || ['received', 'triaging', 'queued', 'preparing', 'fixing', 'verifying', 'reviewing', 'committing', 'waiting'].includes(inc.status)) return false
   if (!inc.repo_id) {
     const repo = matchRepo(inc.service, listRepos())
     if (!repo) return false
@@ -325,7 +382,7 @@ export function manualFix(id: string): boolean {
 
 export function skipIncident(id: string): boolean {
   const inc = getIncident(id)
-  if (!inc || ['preparing', 'fixing', 'verifying', 'committing', 'triaging'].includes(inc.status)) return false
+  if (!inc || [...ACTIVE_STATUSES, 'triaging'].includes(inc.status)) return false
   abandonQuestion(inc)
   setStatus(id, 'skipped', '人工跳过')
   return true
@@ -333,7 +390,7 @@ export function skipIncident(id: string): boolean {
 
 export function resolveIncident(id: string): boolean {
   const inc = getIncident(id)
-  if (!inc || ['preparing', 'fixing', 'verifying', 'committing', 'triaging'].includes(inc.status)) return false
+  if (!inc || [...ACTIVE_STATUSES, 'triaging'].includes(inc.status)) return false
   abandonQuestion(inc)
   setStatus(id, 'resolved', '人工关闭')
   return true

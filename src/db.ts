@@ -1,7 +1,7 @@
 import { DatabaseSync } from 'node:sqlite'
 import { join } from 'node:path'
 import { now, uid } from './util.js'
-import { SELFTEST_REPO_ID } from './types.js'
+import { DIRECT_PUSH_NOTE, SELFTEST_REPO_ID } from './types.js'
 import type { Decision, EventRow, Incident, IncidentStatus, Question, Repo, Run, Source } from './types.js'
 
 export let db: DatabaseSync
@@ -47,7 +47,7 @@ CREATE TABLE IF NOT EXISTS runs(
   worktree TEXT NOT NULL DEFAULT '', session_id TEXT NOT NULL DEFAULT '',
   diff TEXT NOT NULL DEFAULT '', test_output TEXT NOT NULL DEFAULT '', log TEXT NOT NULL DEFAULT '',
   cost REAL NOT NULL DEFAULT 0, tokens INTEGER NOT NULL DEFAULT 0, error TEXT NOT NULL DEFAULT '',
-  started_at TEXT NOT NULL, finished_at TEXT
+  started_at TEXT NOT NULL, finished_at TEXT, review TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS audit(
   id TEXT PRIMARY KEY, incident_id TEXT NOT NULL, kind TEXT NOT NULL,
@@ -105,7 +105,9 @@ export const SETTING_DEFAULTS: Record<string, string> = {
   max_diff_lines: '400',
   daily_cost_budget: '0',
   kill_switch: '0',
-  allow_questions: '1'
+  allow_questions: '1',
+  review_enabled: '1',
+  review_model: ''
 }
 
 export function initDb(dir: string): void {
@@ -116,6 +118,10 @@ export function initDb(dir: string): void {
   const cols = db.prepare('PRAGMA table_info(sources)').all() as { name: string }[]
   if (!cols.some(c => c.name === 'repo_id')) {
     db.exec('ALTER TABLE sources ADD COLUMN repo_id TEXT')
+  }
+  const runCols = db.prepare('PRAGMA table_info(runs)').all() as { name: string }[]
+  if (!runCols.some(c => c.name === 'review')) {
+    db.exec("ALTER TABLE runs ADD COLUMN review TEXT NOT NULL DEFAULT ''")
   }
   const rcols = db.prepare('PRAGMA table_info(repos)').all() as { name: string }[]
   if (!rcols.some(c => c.name === 'tools')) {
@@ -272,11 +278,31 @@ export function updateIncident(id: string, patch: Partial<Incident>): void {
   db.prepare(`UPDATE incidents SET ${sets.join(', ')} WHERE id = ?`).run(...vals)
 }
 
-export function findOpenIncidentByFingerprint(fp: string, windowSec: number): Incident | null {
-  const cutoff = new Date(Date.now() - windowSec * 1000).toISOString()
-  const r = db.prepare(`SELECT * FROM incidents WHERE fingerprint = ? AND updated_at > ?
-    AND status NOT IN ('skipped','resolved','failed') ORDER BY updated_at DESC LIMIT 1`).get(fp, cutoff)
-  return r ? rowToIncident(r) : null
+// 还没处理完的事件：同样的报错一直并进来，避免重复修复和重复开 PR
+const OPEN_STATUSES = new Set<IncidentStatus>(['received', 'triaging', 'queued', 'preparing', 'fixing', 'verifying', 'reviewing', 'committing', 'waiting', 'escalated', 'pr_opened'])
+const HOLD_MS = 24 * 3600 * 1000
+
+export function pushedDirectly(incidentId: string): boolean {
+  const row = db.prepare("SELECT detail FROM audit WHERE incident_id = ? AND kind = 'status_pushed' ORDER BY created_at DESC LIMIT 1")
+    .get(incidentId) as { detail: string } | undefined
+  return !!row && JSON.parse(row.detail).note === DIRECT_PUSH_NOTE
+}
+
+// 返回应当合并进去的事件。windowSec 只用于已经了结的事件：超过窗口再出现视为复发
+export function findDuplicateIncident(fp: string, windowSec: number): Incident | null {
+  const rows = db.prepare('SELECT * FROM incidents WHERE fingerprint = ? ORDER BY created_at DESC LIMIT 20').all(fp) as any[]
+  return rows.map(rowToIncident).find(inc => {
+    if (OPEN_STATUSES.has(inc.status)) return true
+    // 推到分支等待合并的算没处理完；直接推到主分支的算了结
+    if (inc.status === 'pushed' && !pushedDirectly(inc.id)) return true
+    if (inc.status === 'failed' || inc.status === 'notified') {
+      // 从进入该状态起算，持续的报错不会把期限一直往后推
+      const row = db.prepare('SELECT MAX(created_at) AS at FROM audit WHERE incident_id = ? AND kind IN (?, ?)')
+        .get(inc.id, 'status_failed', 'triage_notified') as { at: string | null }
+      return Date.now() - new Date(row.at ?? inc.updated_at).getTime() < HOLD_MS
+    }
+    return Date.now() - new Date(inc.updated_at).getTime() < windowSec * 1000
+  }) ?? null
 }
 
 export function findIncidentByPrUrl(url: string): Incident | null {
@@ -374,7 +400,7 @@ export function insertRun(run: Run): void {
 }
 
 export function updateRun(id: string, patch: Partial<Run>): void {
-  const cols = new Set(['status', 'worktree', 'session_id', 'diff', 'test_output', 'log', 'cost', 'tokens', 'error', 'finished_at'])
+  const cols = new Set(['status', 'worktree', 'session_id', 'diff', 'test_output', 'log', 'cost', 'tokens', 'error', 'finished_at', 'review'])
   const sets: string[] = []
   const vals: any[] = []
   for (const [k, v] of Object.entries(patch)) {

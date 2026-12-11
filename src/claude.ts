@@ -127,12 +127,15 @@ export async function runClaude(opts: {
   timeoutSec: number
   sessionId?: string
   authoring?: boolean
+  // 只给读代码的工具，用于审查
+  readOnly?: boolean
+  model?: string
   onLog?: (line: string) => void
 }): Promise<ClaudeResult> {
   const args = [
     '-p', '--output-format', 'stream-json', '--verbose',
     '--permission-mode', 'acceptEdits',
-    '--tools', TOOLS.join(','),
+    '--tools', (opts.readOnly ? ['Read', 'Glob', 'Grep'] : TOOLS).join(','),
     '--settings', writeConfig(
       opts.authoring ? 'settings-author.json' : 'settings-fix.json',
       permissionSettings(opts.authoring ? ['mcp__devops-author'] : [])
@@ -140,7 +143,7 @@ export async function runClaude(opts: {
     '--strict-mcp-config'
   ]
   if (opts.authoring) args.push('--mcp-config', writeConfig('mcp-author.json', authorMcpConfig()))
-  const model = getSetting('cc_model')
+  const model = opts.model || getSetting('cc_model')
   if (model) args.push('--model', model)
   if (opts.sessionId) args.push('--resume', opts.sessionId)
 

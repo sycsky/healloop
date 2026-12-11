@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { randomBytes } from 'node:crypto'
 import {
   allSettings, audit, auditForIncident, countEventsToday, costToday, deleteRepo, deleteSource,
-  eventsForIncident, findIncidentByPrUrl, findOpenIncidentByFingerprint, getIncident, getRepo,
+  eventsForIncident, findDuplicateIncident, findIncidentByPrUrl, getIncident, getRepo,
   getQuestion, getSetting, getSourceByToken, insertEvent, insertIncident, insertRepo, insertSource,
   listIncidents, listRepos, listSources, runsForIncident, setSetting, SETTING_DEFAULTS,
   statusCounts, updateIncident, updateRepo, updateSource, setRepoEnv, deleteIncident,
@@ -330,7 +330,8 @@ export function createApp(cfg: AppConfig): Hono {
     const stack = String(dotGet(payload, m.stack) ?? '')
     const fp = fingerprint(service, message, stack)
     const windowSec = Number(getSetting('dedup_window_sec')) || 300
-    const existing = findOpenIncidentByFingerprint(fp, windowSec)
+    // 链路自检每次都要新建事件
+    const existing = source.repo_id === SELFTEST_REPO_ID ? null : findDuplicateIncident(fp, windowSec)
     const eventId = uid('evt')
     if (existing) {
       insertEvent({

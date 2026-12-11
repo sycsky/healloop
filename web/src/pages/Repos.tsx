@@ -113,6 +113,7 @@ export default function Repos({ tick }: { tick: number }) {
             <Field label="测试命令（强烈建议）"><input value={form.test_cmd} onChange={e => set('test_cmd', e.target.value)} placeholder="npm test" /></Field>
             <Field label="每日修复上限"><input type="number" value={form.max_daily_fixes} onChange={e => set('max_daily_fixes', e.target.value)} /></Field>
           </div>
+          {form.policy === 'direct' && !form.test_cmd.trim() && <div className="error-text" style={{ marginBottom: 8 }}>没有配置测试命令时不会直推主分支，会改为提交分支或开 PR。</div>}
           <Field label="提交策略">
             <select value={form.policy} onChange={e => set('policy', e.target.value)}>
               <option value="pr">开 PR（推荐，人工审查合并）</option>

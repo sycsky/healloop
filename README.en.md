@@ -84,6 +84,24 @@ A card is sent when an incident needs a human, fails, opens a PR, pushes a fix, 
 
 These links are single use, expire after 24 hours and only affect their incident. **Anyone who can read the group message can click them**, so keep the bot in a trusted group.
 
+### How repeated errors are merged
+
+Errors with the same service, message (numbers, UUIDs and long hex strings ignored) and top stack frame count as one problem. Merging only increments the count; nothing is fixed or notified twice.
+
+| Existing incident | The same error again |
+|---|---|
+| In progress, waiting for your choice, needs a human, PR open, branch awaiting merge | Always merged |
+| Failed, notify-only | Merged for 24 hours |
+| Resolved, skipped, pushed straight to the main branch | A new incident after the dedup window (300s by default) |
+
+An incident must be closed after its PR is merged for a recurrence to open a new one: configure the GitHub webhook or close it by hand. Close it by hand too if the PR is rejected.
+
+### AI review before pushing
+
+After verification passes, a fresh read-only session reviews the change: is the root cause fixed, and are other callers affected. Concrete findings send the fix back for one rework; if it still fails (or the review itself errors), the PR title is marked and a Feishu notification is sent. Review can be turned off or given its own model in settings.
+
+The direct-push policy only pushes to the main branch when the review passes and the repository has a test command; otherwise it pushes a branch or opens a PR. AI review misses things and does not replace tests.
+
 ## Configuration
 
 Read only on the **first start**, when `config.json` is generated (edit that file afterwards):

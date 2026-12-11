@@ -9,6 +9,7 @@ import {
 import { dataDir } from './config.js'
 import { currentEngine, engineLabel, testEngine } from './engine.js'
 import { gitVersion } from './git.js'
+import type { Verdict } from './review.js'
 import { manualFix } from './orchestrator.js'
 import { exec, hmacHex, now, tail, uid } from './util.js'
 import { ACTIVE_STATUSES, SELFTEST_REPO_ID } from './types.js'
@@ -101,6 +102,7 @@ const STEPS: [string, string][] = [
   ['prepare', '拉取代码'],
   ['fix', 'AI 修复'],
   ['verify', '测试验证'],
+  ['aireview', 'AI 审查'],
   ['push', '提交并推送'],
   ['review', '独立复核']
 ]
@@ -134,7 +136,7 @@ function reset(): void {
   for (const path of [demoRoot(), join(dir, 'repos', `${SELFTEST_REPO_ID}.git`), join(dir, 'workspaces', SELFTEST_REPO_ID)]) {
     rmSync(path, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
   }
-  // 关闭旧的自检事件，否则新日志会被去重合并进去
+  // 旧的自检事件现场已清掉，标记为结束
   for (const inc of listIncidents(null, -1)) {
     if (inc.repo_id === SELFTEST_REPO_ID) updateIncident(inc.id, { status: 'resolved' })
   }
@@ -223,6 +225,7 @@ const PIPELINE: { key: string; status: IncidentStatus }[] = [
   { key: 'prepare', status: 'preparing' },
   { key: 'fix', status: 'fixing' },
   { key: 'verify', status: 'verifying' },
+  { key: 'aireview', status: 'reviewing' },
   { key: 'push', status: 'committing' }
 ]
 
@@ -244,7 +247,7 @@ async function followPipeline(id: string): Promise<boolean> {
   const run = runsForIncident(id)[0]
   const fixDetail = () => {
     const s = current!.steps.find(x => x.key === 'fix')!
-    if (run && s.state === 'ok') s.detail = `${run.tokens} tokens，$${run.cost.toFixed(4)}`
+    if (run && s.state === 'ok') s.detail = `本次运行合计 ${run.tokens} tokens，$${run.cost.toFixed(4)}`
   }
   if (inc.status !== 'pushed') {
     step(PIPELINE[at].key, 'fail', tail(run?.error || auditNote(id, `status_${inc.status}`), 800))
@@ -253,6 +256,10 @@ async function followPipeline(id: string): Promise<boolean> {
   }
   advance(PIPELINE.length - 1)
   step('push', 'ok', `分支 ${inc.branch} 已推到本地演示远端`)
+  const verdict = run?.review ? JSON.parse(run.review) as Verdict : null
+  // 审查调用不起来是配置问题；审查提了意见说明链路是通的
+  if (!verdict) step('aireview', 'ok', '已在设置中关闭')
+  else step('aireview', verdict.pass ? 'ok' : verdict.errored ? 'fail' : 'warn', verdict.summary)
   fixDetail()
   return true
 }

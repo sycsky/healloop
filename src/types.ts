@@ -1,16 +1,19 @@
 // 链路自检用的内置演示仓库：不出现在仓库列表里，事件不计入仪表盘统计
 export const SELFTEST_REPO_ID = 'repo_selftest'
 
+// 直接推到主分支时记在时间线上的说明，用来区分它和推到分支等待合并
+export const DIRECT_PUSH_NOTE = '直接推送主分支'
+
 export type Policy = 'notify' | 'pr' | 'direct'
 
 export type EngineName = 'opencode' | 'claude'
 
 export type IncidentStatus =
   | 'received' | 'triaging' | 'queued' | 'skipped' | 'escalated' | 'notified'
-  | 'preparing' | 'fixing' | 'verifying' | 'committing' | 'waiting'
+  | 'preparing' | 'fixing' | 'verifying' | 'reviewing' | 'committing' | 'waiting'
   | 'pr_opened' | 'pushed' | 'resolved' | 'failed'
 
-export const ACTIVE_STATUSES: IncidentStatus[] = ['preparing', 'fixing', 'verifying', 'committing']
+export const ACTIVE_STATUSES: IncidentStatus[] = ['preparing', 'fixing', 'verifying', 'reviewing', 'committing']
 export const TERMINAL_STATUSES: IncidentStatus[] = ['skipped', 'resolved', 'failed']
 
 export interface Repo {
@@ -82,6 +85,8 @@ export interface Run {
   cost: number
   tokens: number
   error: string
+  // AI 审查结论（JSON），未审查为空
+  review: string
   started_at: string
   finished_at: string | null
 }

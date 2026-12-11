@@ -10,6 +10,7 @@ export const STATUS_META: Record<string, { label: string; color: string }> = {
   preparing: { label: '准备中', color: 'blue' },
   fixing: { label: '修复中', color: 'purple' },
   verifying: { label: '验证中', color: 'blue' },
+  reviewing: { label: '审查中', color: 'purple' },
   committing: { label: '提交中', color: 'blue' },
   waiting: { label: '等你选择', color: 'orange' },
   pr_opened: { label: '已开PR', color: 'green' },

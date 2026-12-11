@@ -243,6 +243,8 @@ export async function runFix(opts: {
   timeoutSec: number
   sessionId?: string
   title?: string
+  model?: string
+  readOnly?: boolean
 }): Promise<FixResult> {
   await ensureRunning()
   const dirQuery = `directory=${encodeURIComponent(opts.worktree)}`
@@ -258,7 +260,7 @@ export async function runFix(opts: {
   }
   activeSessions.set(sessionId!, { runId: opts.runId, incidentId: opts.incidentId })
 
-  const modelSetting = getSetting('opencode_model')
+  const modelSetting = opts.model || getSetting('opencode_model')
   const body: Record<string, unknown> = { parts: [{ type: 'text', text: opts.prompt }] }
   if (modelSetting.includes('/')) {
     const idx = modelSetting.indexOf('/')

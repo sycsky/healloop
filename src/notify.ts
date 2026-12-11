@@ -1,6 +1,7 @@
 import { createHmac } from 'node:crypto'
-import { audit, auditForIncident, getQuestion, getRepo, getSetting, listRepos, runsForIncident, setSetting } from './db.js'
+import { audit, auditForIncident, eventsForIncident, getQuestion, getRepo, getSetting, listRepos, pushedDirectly, runsForIncident, setSetting } from './db.js'
 import { createAction } from './actions.js'
+import type { Verdict } from './review.js'
 import { matchRepo } from './triage.js'
 import { bus } from './bus.js'
 import { parseGitHub } from './git.js'
@@ -105,11 +106,42 @@ function reasonOf(inc: Incident): string {
   return d.reason ?? d.note ?? ''
 }
 
+// 日志里最后一条 Caused by 通常才是真正的原因（Java 等），日志字段名不固定，逐个字符串找
+function rootCause(payload: string): string {
+  const found: string[] = []
+  const walk = (v: unknown): void => {
+    if (typeof v === 'string') found.push(...v.split('\n').map(l => l.trim()).filter(l => l.startsWith('Caused by:')))
+    else if (v && typeof v === 'object') Object.values(v).forEach(walk)
+  }
+  try { walk(JSON.parse(payload)) } catch { /* 非 JSON 忽略 */ }
+  return found.pop()?.slice('Caused by:'.length).trim() ?? ''
+}
+
+function changedFiles(diff: string): string[] {
+  const files = diff.split(/^diff --git /m).slice(1).map(part => {
+    const lines = part.split('\n')
+    const name = lines[0].replace(/^a\/.* b\//, '').trim()
+    const added = lines.filter(l => l.startsWith('+') && !l.startsWith('+++')).length
+    const removed = lines.filter(l => l.startsWith('-') && !l.startsWith('---')).length
+    return `- ${name}（+${added} -${removed}）`
+  })
+  return files.length > 8 ? [...files.slice(0, 8), `- 另有 ${files.length - 8} 个文件`] : files
+}
+
 function buildCard(inc: Incident, meta: { title: string; color: string }): Card {
   const repo = inc.repo_id ? getRepo(inc.repo_id) : null
-  const direct = inc.status === 'pushed' && repo?.policy === 'direct'
+  const done = inc.status === 'pushed' || inc.status === 'pr_opened'
+  const direct = inc.status === 'pushed' && pushedDirectly(inc.id)
+  const verdict = done && runsForIncident(inc.id)[0]?.review ? JSON.parse(runsForIncident(inc.id)[0].review) as Verdict : null
+  const rejected = !!verdict && !verdict.pass
+  const held = done ? auditForIncident(inc.id).filter(a => a.kind === 'direct_downgraded').pop() : undefined
   const reason = inc.status === 'pr_opened' || inc.status === 'waiting' ? '' : reasonOf(inc)
   const base = linkBase()
+  const event = eventsForIncident(inc.id, 1)[0]
+  const cause = event ? rootCause(event.payload) : ''
+  const change = done ? auditForIncident(inc.id).filter(a => a.kind === 'change_summary').pop() : undefined
+  const { note: summary, commit } = change ? JSON.parse(change.detail) as { note: string; commit: string } : { note: '', commit: '' }
+  const files = done ? changedFiles(runsForIncident(inc.id)[0]?.diff ?? '') : []
   const buttons: Card['buttons'] = []
   const act = (token: string, query = '') => `${base.url}/api/act/${token}${query}`
   const q = inc.status === 'waiting' ? getQuestion(inc.id) : null
@@ -121,19 +153,26 @@ function buildCard(inc: Incident, meta: { title: string; color: string }): Card 
   }
   if (inc.pr_url) buttons.push({ text: '查看 PR', url: inc.pr_url })
   const gh = repo ? parseGitHub(repo.url) : null
+  if (direct && gh && commit) buttons.push({ text: '查看提交', url: `https://github.com/${gh.owner}/${gh.repo}/commit/${commit}` })
   if (inc.status === 'pushed' && !direct && gh && repo) {
     buttons.push({ text: '查看改动', url: `https://github.com/${gh.owner}/${gh.repo}/compare/${repo.default_branch}...${inc.branch}` })
   }
   buttons.push({ text: base.local ? '打开事件（仅本机可访问）' : '打开事件', url: `${base.url}/#/incidents/${inc.id}` })
   return {
-    title: direct ? `修复已直接推到 ${repo!.default_branch}` : meta.title,
-    color: meta.color,
+    title: rejected ? 'AI 审查未通过，需要你处理' : direct ? `修复已直接推到 ${repo?.default_branch}` : meta.title,
+    color: rejected ? 'red' : meta.color,
     lines: [
       `服务: ${inc.service}${repo ? `（仓库 ${repo.name}）` : ''}`,
-      `错误: ${safe(inc.title, 200)}`,
+      `错误: ${safe(event?.message ?? inc.title, 600)}`,
+      ...(cause ? [`底层异常: ${safe(cause, 400)}`] : []),
       `累计: ${inc.event_count} 次`,
       ...(inc.status === 'pushed' && !direct ? [`分支: ${inc.branch}`] : []),
-      ...(reason ? [`说明: ${safe(reason, 600)}`] : []),
+      ...(reason && !direct ? [`说明: ${safe(reason, 600)}`] : []),
+      ...(summary ? ['', safe(summary, 800)] : []),
+      ...(files.length ? ['改动文件:', ...files] : []),
+      ...(held ? [`注意: ${JSON.parse(held.detail).note}`] : []),
+      ...(verdict ? [`审查: ${verdict.pass ? '通过' : '未通过'}。${safe(verdict.summary, 600)}`] : []),
+      ...(rejected ? verdict!.issues.slice(0, 5).map(i => `- ${safe(i, 300)}`) : []),
       ...(q ? ['', `问题: ${safe(q.question, 600)}`, ...q.options.map((o, i) => `${i + 1}. ${safe(o, 300)}`), '', '都不合适的话，打开事件输入你的答复。'] : [])
     ],
     buttons
