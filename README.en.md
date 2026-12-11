@@ -71,6 +71,12 @@ Once the models are configured, click 「开始自检」 (start self-test) on th
 
 The self-test does not cover: network access and field mapping from your production services to the webhook, your GitHub token's push and pull request permissions, or your own repository's verify commands.
 
+### Feishu (Lark) notifications
+
+Add a custom bot to a Feishu group, enable signature verification (or set the keyword to `healloop`), then enter the webhook URL and signing secret under 「飞书通知」 on the settings page, save, and send a test message.
+
+A card is sent when an incident needs a human, fails, opens a PR, pushes a fix, or is notify-only. It includes the service name, error title and reason (these leave your machine; text that looks like it contains secrets is omitted). Incident links use the address you were visiting when you signed in or saved settings (your domain or reverse proxy); you can override it on the settings page.
+
 ## Configuration
 
 Read only on the **first start**, when `config.json` is generated (edit that file afterwards):
@@ -95,6 +101,7 @@ Upgrading from the old name `agent-devops`: an existing `~/.agent-devops` direct
 
 Read this before deploying.
 
+- **Failed logins are rate limited.** 5 failures from one source within 15 minutes lock it out, and 50 failures in total pause all logins; existing sessions keep working and a restart resets the counters. Still use a strong password and HTTPS when exposed.
 - **There is no sandbox.** The coding engine and your verification commands run as the user that runs healloop, with access to everything that user can read, including local credentials and the healloop data directory.
 - **Log content goes into the prompt.** Anyone who can call your webhook can influence the agent (prompt injection). Set an HMAC secret and keep webhook URLs private.
 - **Blocking git write commands is prefix matching**, not a security boundary.

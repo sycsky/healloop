@@ -13,7 +13,7 @@ import {
   statusCounts, updateIncident, updateRepo, updateSource, setRepoEnv, deleteIncident,
   listChatSessions, getChatSession, createChatSession, updateChatSession, deleteChatSession
 } from './db.js'
-import { authMiddleware, login, logout } from './auth.js'
+import { authMiddleware, login, loginLockedMinutes, logout, recordLoginFailure } from './auth.js'
 import { VERSION } from './config.js'
 import { bus, emitIncident, runLogBuffer } from './bus.js'
 import { dotGet, fingerprint, hmacHex, now, safeEqual, uid } from './util.js'
@@ -25,11 +25,12 @@ import { verifyGithubSignature } from './github.js'
 import { manualFix, resolveIncident, skipIncident } from './orchestrator.js'
 import { executeTool, repoFromCwd, toolSchemas } from './tools.js'
 import { runSkill } from './skills.js'
+import { rememberOrigin, testNotify } from './notify.js'
 import { getSelftest, startSelftest } from './selftest.js'
 import { SELFTEST_REPO_ID } from './types.js'
 import type { AppConfig, EventRow, Incident, Repo, Source } from './types.js'
 
-const SECRET_KEYS = new Set(['llm_api_key', 'jev_api_key', 'oc_api_key', 'cc_api_key', 'github_token', 'github_webhook_secret'])
+const SECRET_KEYS = new Set(['llm_api_key', 'jev_api_key', 'oc_api_key', 'cc_api_key', 'github_token', 'github_webhook_secret', 'feishu_webhook', 'feishu_secret'])
 
 const userRepos = () => listRepos().filter(r => r.id !== SELFTEST_REPO_ID)
 
@@ -47,9 +48,14 @@ export function createApp(cfg: AppConfig): Hono {
 
   app.post('/api/login', async c => {
     const body = await c.req.json().catch(() => ({})) as { password?: string }
+    // 检查和记录之间没有 await，并发请求无法绕过次数限制
+    const wait = loginLockedMinutes(c)
+    if (wait) return c.json({ error: `尝试次数过多，请 ${wait} 分钟后再试` }, 429)
     if (!body.password || !login(c, cfg, body.password)) {
+      recordLoginFailure(c)
       return c.json({ error: '密码错误' }, 401)
     }
+    rememberOrigin(c.req.header('origin'))
     return c.json({ ok: true })
   })
   app.post('/api/logout', c => { logout(c); return c.json({ ok: true }) })
@@ -197,6 +203,11 @@ export function createApp(cfg: AppConfig): Hono {
     return c.json(await testEngine())
   })
 
+  app.post('/api/notify/test', async c => {
+    rememberOrigin(c.req.header('origin'))
+    return c.json(await testNotify())
+  })
+
   app.get('/api/tools/resolve', c => {
     const cwd = c.req.query('cwd') ?? ''
     const repo = repoFromCwd(cwd)
@@ -276,6 +287,7 @@ export function createApp(cfg: AppConfig): Hono {
       if (!(k in SETTING_DEFAULTS) || typeof v !== 'string' || v === '***') continue
       setSetting(k, k === 'kill_switch' ? (v === '1' ? '1' : '0') : v)
     }
+    rememberOrigin(c.req.header('origin'))
     return c.json(maskedSettings())
   })
 

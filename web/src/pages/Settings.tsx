@@ -9,6 +9,7 @@ export default function Settings({ tick }: { tick: number }) {
   const [testing, setTesting] = useState(false)
   const [testMsg, setTestMsg] = useState('')
   const [testOk, setTestOk] = useState(false)
+  const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null)
 
   useEffect(() => { get<Record<string, string>>('/api/settings').then(setS).catch(() => {}) }, [tick])
   if (!s) return <div className="empty">加载中…</div>
@@ -50,6 +51,15 @@ export default function Settings({ tick }: { tick: number }) {
       setTestMsg(e instanceof Error ? e.message : '测试失败')
     } finally {
       setTesting(false)
+    }
+  }
+  const testFeishu = async () => {
+    setNotice(null)
+    try {
+      const r = await post<{ ok: boolean; error?: string }>('/api/notify/test')
+      setNotice({ ok: r.ok, text: r.ok ? '已发送，请到飞书群里查看' : `发送失败：${r.error}` })
+    } catch (e) {
+      setNotice({ ok: false, text: e instanceof Error ? e.message : '发送失败' })
     }
   }
   const text = (k: string, ph = '') => (
@@ -149,6 +159,16 @@ export default function Settings({ tick }: { tick: number }) {
           </>
         )}
         {testMsg && <div className={testOk ? 'ok-text' : 'error-text'} style={{ marginTop: 8 }}>{testMsg}</div>}
+      </Card>
+      <Card title="飞书通知" extra={<button className="btn" onClick={testFeishu}>发送测试消息</button>}>
+        <Field label="群机器人 Webhook 地址（先保存，再发测试消息；留空则不通知）">{secret('feishu_webhook')}</Field>
+        <Field label="签名密钥（机器人开启了「签名校验」时填写）">{secret('feishu_secret')}</Field>
+        <Field label="消息链接地址（一般留空，自动使用你访问本页的地址）">{text('public_url', s.seen_url || location.origin)}</Field>
+        <div className="muted" style={{ fontSize: 12 }}>
+          飞书群 → 设置 → 群机器人 → 添加「自定义机器人」。安全设置选「签名校验」，或把自定义关键词设为 healloop。
+          待人工、修复失败、PR 待审查、修复已推送和仅通知的事件会发消息。
+        </div>
+        {notice && <div className={notice.ok ? 'ok-text' : 'error-text'}>{notice.text}</div>}
       </Card>
       <Card title="流水线">
         <div className="form-grid">

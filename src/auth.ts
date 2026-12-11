@@ -1,5 +1,6 @@
 import type { Context, Next } from 'hono'
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie'
+import { getConnInfo } from '@hono/node-server/conninfo'
 import { hmacHex, safeEqual } from './util.js'
 import type { AppConfig } from './types.js'
 
@@ -23,6 +24,34 @@ function validToken(secret: string, token: string | undefined): boolean {
 
 export function isAuthed(c: Context, cfg: AppConfig): boolean {
   return validToken(cfg.secret, getCookie(c, COOKIE))
+}
+
+// 登录失败限制：单个来源 15 分钟内错 5 次即锁定；再加一个总量上限，防止换 IP 轮番猜
+const WINDOW_MS = 15 * 60 * 1000
+const MAX_PER_CLIENT = 5
+const MAX_TOTAL = 50
+let failures: { client: string; at: number }[] = []
+
+// 只有连接来自本机（反向代理、隧道）时才相信 X-Forwarded-For，且只取代理追加的最后一段
+function clientOf(c: Context): string {
+  const peer = getConnInfo(c).remote.address ?? ''
+  if (!/^(::1|(::ffff:)?127\.)/.test(peer)) return peer
+  return c.req.header('x-forwarded-for')?.split(',').pop()?.trim() || peer
+}
+
+// 返回还需等待的分钟数，0 表示可以尝试
+export function loginLockedMinutes(c: Context): number {
+  failures = failures.filter(f => f.at > Date.now() - WINDOW_MS)
+  const client = clientOf(c)
+  const mine = failures.filter(f => f.client === client)
+  const oldest = mine.length >= MAX_PER_CLIENT ? mine[0] : failures.length >= MAX_TOTAL ? failures[0] : null
+  return oldest ? Math.ceil((oldest.at + WINDOW_MS - Date.now()) / 60_000) : 0
+}
+
+export function recordLoginFailure(c: Context): void {
+  const client = clientOf(c)
+  failures.push({ client, at: Date.now() })
+  console.warn(`[healloop] 登录失败，来源 ${client}`)
 }
 
 export function login(c: Context, cfg: AppConfig, password: string): boolean {
