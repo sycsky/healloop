@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { fmtTime, get, type Health, type Stats } from '../api.js'
 import { Card, Empty, StatusBadge } from '../components.js'
+import SelftestCard from './SelftestCard.js'
 
 export default function Dashboard({ tick, health }: { tick: number; health: Health | null }) {
   const [stats, setStats] = useState<Stats | null>(null)
@@ -36,6 +37,7 @@ export default function Dashboard({ tick, health }: { tick: number; health: Heal
           <dt>停机开关</dt><dd>{health?.killSwitch ? '已开启（流水线暂停）' : '关闭'}</dd>
         </div>
       </Card>
+      <SelftestCard />
       <Card title="最近事件" extra={<a href="#/incidents">查看全部</a>}>
         {stats.recent.length === 0 ? <Empty text="暂无事件。到「日志源」创建 webhook 地址，让生产端推送日志。" /> : (
           <table>

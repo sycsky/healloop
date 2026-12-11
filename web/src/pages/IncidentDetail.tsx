@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { fmtTime, get, post, del, type AuditRow, type EventRow, type Incident, type Run } from '../api.js'
+import { fmtTime, get, post, del, SELFTEST_REPO_ID, type AuditRow, type EventRow, type Incident, type Run } from '../api.js'
 import { Card, DiffView, StatusBadge } from '../components.js'
 
 interface Detail {
@@ -56,7 +56,7 @@ export default function IncidentDetail({ id, tick }: { id: string; tick: number 
     <div>
       <div className="detail-head">
         <a href="#/incidents">← 返回</a>
-        <h2>{inc.title}</h2>
+        <h2>{inc.repo_id === SELFTEST_REPO_ID && <span className="badge gray tag">测试</span>}{inc.title}</h2>
         <StatusBadge status={inc.status} />
         {inc.pr_url && <a className="btn" href={inc.pr_url} target="_blank" rel="noreferrer">查看 PR</a>}
         {canFix && <button className="btn primary" onClick={() => act('fix')}>手动修复</button>}

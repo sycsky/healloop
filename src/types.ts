@@ -1,3 +1,6 @@
+// 链路自检用的内置演示仓库：不出现在仓库列表里，事件不计入仪表盘统计
+export const SELFTEST_REPO_ID = 'repo_selftest'
+
 export type Policy = 'notify' | 'pr' | 'direct'
 
 export type EngineName = 'opencode' | 'claude'

@@ -6,6 +6,7 @@ import { emitIncident } from './bus.js'
 import { llmConfigured, llmDecide } from './llm.js'
 import { jevConfigured, jevDecide } from './jev.js'
 import { now, tail } from './util.js'
+import { SELFTEST_REPO_ID } from './types.js'
 import type { Decision, Incident, Repo } from './types.js'
 
 const ERROR_LEVELS = new Set(['error', 'fatal', 'critical', 'emergency', 'alert', 'err'])
@@ -13,6 +14,7 @@ const COOLDOWN_MS = 30 * 60 * 1000
 
 export function matchRepo(service: string, repos: Repo[]): Repo | null {
   const s = service.toLowerCase()
+  repos = repos.filter(r => r.id !== SELFTEST_REPO_ID)
   return repos.find(r => r.enabled && r.services.some(x => x.toLowerCase() === s))
     ?? repos.find(r => r.enabled && r.services.includes('*'))
     ?? null

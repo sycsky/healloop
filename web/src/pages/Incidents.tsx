@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { fmtTime, get, type Incident } from '../api.js'
+import { fmtTime, get, SELFTEST_REPO_ID, type Incident } from '../api.js'
 import { Card, Empty, STATUS_META, StatusBadge } from '../components.js'
 
 export default function Incidents({ tick }: { tick: number }) {
@@ -27,7 +27,7 @@ export default function Incidents({ tick }: { tick: number }) {
                 <tr key={inc.id} className="clickable" onClick={() => { location.hash = `#/incidents/${inc.id}` }}>
                   <td className="mono">{fmtTime(inc.updated_at)}</td>
                   <td>{inc.service}</td>
-                  <td>{inc.title}</td>
+                  <td>{inc.repo_id === SELFTEST_REPO_ID && <span className="badge gray tag">测试</span>}{inc.title}</td>
                   <td><StatusBadge status={inc.status} /></td>
                   <td>{inc.severity || '-'}</td>
                   <td>{inc.event_count}</td>

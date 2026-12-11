@@ -45,6 +45,13 @@ export interface Stats {
   recent: Incident[]
 }
 
+export interface Selftest {
+  running: boolean; ok: boolean | null; incidentId: string; startedAt: string
+  steps: { key: string; label: string; state: 'pending' | 'running' | 'ok' | 'warn' | 'fail'; detail: string; ms: number }[]
+}
+
+export const SELFTEST_REPO_ID = 'repo_selftest'
+
 export interface Health {
   git: string
   engine: { name: 'opencode' | 'claude'; running: boolean; port: number; log: string; version?: string }

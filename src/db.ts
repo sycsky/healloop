@@ -1,6 +1,7 @@
 import { DatabaseSync } from 'node:sqlite'
 import { join } from 'node:path'
 import { now, uid } from './util.js'
+import { SELFTEST_REPO_ID } from './types.js'
 import type { Decision, EventRow, Incident, IncidentStatus, Repo, Run, Source } from './types.js'
 
 export let db: DatabaseSync
@@ -374,7 +375,7 @@ export function costToday(): number {
 
 export function statusCounts(): Record<string, number> {
   const out: Record<string, number> = {}
-  for (const r of db.prepare('SELECT status, COUNT(*) AS c FROM incidents GROUP BY status').all() as { status: string; c: number }[]) {
+  for (const r of db.prepare('SELECT status, COUNT(*) AS c FROM incidents WHERE repo_id IS NOT ? GROUP BY status').all(SELFTEST_REPO_ID) as { status: string; c: number }[]) {
     out[r.status] = r.c
   }
   return out
@@ -382,5 +383,6 @@ export function statusCounts(): Record<string, number> {
 
 export function countEventsToday(): number {
   const day = now().slice(0, 10)
-  return (db.prepare('SELECT COUNT(*) AS c FROM events WHERE received_at LIKE ?').get(`${day}%`) as { c: number }).c
+  return (db.prepare(`SELECT COUNT(*) AS c FROM events WHERE received_at LIKE ?
+    AND incident_id NOT IN (SELECT id FROM incidents WHERE repo_id = ?)`).get(`${day}%`, SELFTEST_REPO_ID) as { c: number }).c
 }

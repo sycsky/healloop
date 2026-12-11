@@ -24,9 +24,13 @@ import { verifyGithubSignature } from './github.js'
 import { manualFix, resolveIncident, skipIncident } from './orchestrator.js'
 import { executeTool, repoFromCwd, toolSchemas } from './tools.js'
 import { runSkill } from './skills.js'
+import { getSelftest, startSelftest } from './selftest.js'
+import { SELFTEST_REPO_ID } from './types.js'
 import type { AppConfig, EventRow, Incident, Repo, Source } from './types.js'
 
 const SECRET_KEYS = new Set(['llm_api_key', 'jev_api_key', 'oc_api_key', 'cc_api_key', 'github_token', 'github_webhook_secret'])
+
+const userRepos = () => listRepos().filter(r => r.id !== SELFTEST_REPO_ID)
 
 function maskedSettings(): Record<string, string> {
   const all = allSettings()
@@ -65,7 +69,7 @@ export function createApp(cfg: AppConfig): Hono {
       statusCounts: statusCounts(),
       eventsToday: countEventsToday(),
       costToday: costToday(),
-      recent: listIncidents(null, 8)
+      recent: listIncidents(null, 50).filter(i => i.repo_id !== SELFTEST_REPO_ID).slice(0, 8)
     })
   })
 
@@ -109,7 +113,12 @@ export function createApp(cfg: AppConfig): Hono {
     return c.json({ ok: true })
   })
 
-  app.get('/api/repos', c => c.json(listRepos()))
+  app.get('/api/selftest', c => c.json(getSelftest()))
+  app.post('/api/selftest', c => {
+    return startSelftest(app) ? c.json(getSelftest()) : c.json({ error: '自检正在进行中' }, 409)
+  })
+
+  app.get('/api/repos', c => c.json(userRepos()))
   app.post('/api/repos', async c => {
     const b = await c.req.json().catch(() => ({})) as Partial<Repo>
     if (!b.name?.trim() || !b.url?.trim()) return c.json({ error: 'name 和 url 必填' }, 400)
@@ -199,7 +208,7 @@ export function createApp(cfg: AppConfig): Hono {
     return c.json(await executeTool(repo, b.name, b.arguments ?? {}))
   })
 
-  app.get('/api/author/repos', c => c.json(listRepos().map(r => ({
+  app.get('/api/author/repos', c => c.json(userRepos().map(r => ({
     id: r.id, name: r.name, services: r.services,
     skills: r.skills.map(s => ({ name: s.name, description: s.description })),
     envKeys: Object.keys(r.env)

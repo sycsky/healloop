@@ -65,6 +65,12 @@ If the source has a secret, send `X-Signature: sha256=<HMAC-SHA256(secret, body)
 
 To close incidents when a PR is merged, add a GitHub webhook pointing to `<your-url>/api/github/webhook` with the Pull requests event and the same secret as in Settings.
 
+### Self-test
+
+Once the models are configured, click 「开始自检」 (start self-test) on the dashboard to check the whole pipeline without connecting a repository or a log source. healloop generates a demo project with a bug plus a local remote under the data directory, sends a simulated error, runs the real triage, fix, verify and push steps, then fetches the pushed branch and runs acceptance checks. Each run calls your models for real and costs a little.
+
+The self-test does not cover: network access and field mapping from your production services to the webhook, your GitHub token's push and pull request permissions, or your own repository's verify commands.
+
 ## Configuration
 
 Read only on the **first start**, when `config.json` is generated (edit that file afterwards):
