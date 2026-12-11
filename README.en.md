@@ -77,6 +77,13 @@ Add a custom bot to a Feishu group, enable signature verification (or set the ke
 
 A card is sent when an incident needs a human, fails, opens a PR, pushes a fix, or is notify-only. It includes the service name, error title and reason (these leave your machine; text that looks like it contains secrets is omitted). Incident links use the address you were visiting when you signed in or saved settings (your domain or reverse proxy); you can override it on the settings page.
 
+### Approving and answering from Feishu
+
+- Cards for incidents that need a human or failed carry a fix button that runs on click, without signing in.
+- When the AI hits a choice that needs a business decision it pauses the fix and sends the options; clicking one resumes the same session. Free-text answers require the incident page. Questions can be turned off in settings.
+
+These links are single use, expire after 24 hours and only affect their incident. **Anyone who can read the group message can click them**, so keep the bot in a trusted group.
+
 ## Configuration
 
 Read only on the **first start**, when `config.json` is generated (edit that file afterwards):

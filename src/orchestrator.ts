@@ -1,7 +1,9 @@
+import { existsSync } from 'node:fs'
 import picomatch from 'picomatch'
 import {
   audit, bumpRepoFailure, claimByStatus, eventsForIncident, getIncident, getRepo,
-  getSetting, insertRun, listIncidents, listRepos, runsForIncident, updateIncident, updateRun
+  getSetting, insertRun, listIncidents, listRepos, runsForIncident, updateIncident, updateRun,
+  deleteQuestion, getQuestion, saveQuestion
 } from './db.js'
 import { clearRunLog, emitIncident, runLog, runLogBuffer } from './bus.js'
 import * as git from './git.js'
@@ -11,7 +13,8 @@ import { createPR, parseGitHub } from './github.js'
 import { triage, matchRepo } from './triage.js'
 import { materializeSkills } from './skills.js'
 import { now as ts, scanSecrets, tail, uid } from './util.js'
-import { ACTIVE_STATUSES } from './types.js'
+import { ASK_INSTRUCTIONS, MAX_QUESTIONS, parseAsk, type Ask } from './ask.js'
+import { ACTIVE_STATUSES, SELFTEST_REPO_ID } from './types.js'
 import type { EngineName, Incident, IncidentStatus, Repo, Run } from './types.js'
 
 let active = 0
@@ -35,6 +38,7 @@ function recoverInterrupted(): void {
       for (const run of runsForIncident(inc.id)) {
         if (run.status === 'running') updateRun(run.id, { status: 'failed', error: note, finished_at: ts() })
       }
+      deleteQuestion(inc.id)
       setStatus(inc.id, 'failed', note)
     }
   }
@@ -72,7 +76,7 @@ function setStatus(id: string, status: IncidentStatus, note?: string): void {
   if (fresh) emitIncident(fresh)
 }
 
-function buildPrompt(inc: Incident, repo: Repo, engine: EngineName): string {
+function buildPrompt(inc: Incident, repo: Repo, engine: EngineName, canAsk: boolean): string {
   const events = eventsForIncident(inc.id, 3)
   const e = events[0]
   const d = inc.decision
@@ -91,7 +95,8 @@ function buildPrompt(inc: Incident, repo: Repo, engine: EngineName): string {
     '2. 禁止执行任何 git 写操作（commit/push/reset/checkout/add/branch/stash 等），git 完全由外部系统管理，你只负责改代码和跑测试',
     repo.test_cmd ? `3. 修复后运行 \`${repo.test_cmd}\` 确认通过` : '3. 尽量自行验证改动正确性',
     repo.deny_paths.length ? `4. 禁止修改这些路径: ${repo.deny_paths.join(', ')}` : '',
-    '5. 完成后用一两句话总结改动内容和原因'
+    '5. 完成后用一两句话总结改动内容和原因',
+    canAsk ? `\n${ASK_INSTRUCTIONS}` : ''
   ].filter(Boolean).join('\n')
 }
 
@@ -109,56 +114,92 @@ function checkGuardrails(diff: string, files: string[], repo: Repo): void {
   if (secrets.length) throw new Error(`diff 中检测到疑似密钥: ${secrets.join(', ')}，已阻止提交`)
 }
 
+// 引擎停下来提问时抛出，中断当前流程但保留 worktree 和会话
+class NeedDecision extends Error {
+  constructor(public ask: Ask, public sessionId: string) { super('等待人工选择') }
+}
+
 async function processFix(inc: Incident): Promise<void> {
-  const run: Run = {
+  // 有已回答的问题且现场还在，就接着原来的运行和会话做
+  const pending = getQuestion(inc.id)
+  const prior = pending?.answer != null
+    ? runsForIncident(inc.id).find(r => r.id === pending.run_id && r.worktree && existsSync(r.worktree))
+    : undefined
+  const resume = prior ? pending! : null
+  const run: Run = prior ? { ...prior, status: 'running' } : {
     id: uid('run'), incident_id: inc.id, status: 'running', worktree: '', session_id: '',
     diff: '', test_output: '', log: '', cost: 0, tokens: 0, error: '',
     started_at: ts(), finished_at: null
   }
-  insertRun(run)
+  if (prior) updateRun(run.id, { status: 'running', finished_at: null })
+  else insertRun(run)
+  const priorLog = prior?.log ?? ''
   const log = (line: string) => runLog(run.id, inc.id, line)
   let cache = ''
   let wt = ''
   let succeeded = false
+  let paused = false
+  let asked = resume?.round ?? 0
   const repo = inc.repo_id ? getRepo(inc.repo_id) : null
   // 整个修复流程固定用同一引擎，中途改设置不影响会话续接
-  const engine = currentEngine()
+  const engine = resume?.engine ?? currentEngine()
   const label = engineLabel(engine)
   const excludes = (r: Repo) => ['.opencode/', '.devops-env.json', ...(engine === 'claude' ? (r.skills ?? []).map(s => `${skillsDir(engine)}/${s.name}/`) : [])]
 
   try {
     if (!repo) throw new Error('事件未绑定仓库')
     const token = getSetting('github_token')
-    log(`[prepare] 拉取 ${repo.name} 最新代码…`)
-    cache = await git.ensureCache(repo, token)
-    const created = await git.createWorktree(repo, cache, inc.id)
-    wt = created.path
-    git.addExclude(cache, excludes(repo))
-    materializeSkills(wt, repo, skillsDir(engine))
-    updateRun(run.id, { worktree: wt })
-    updateIncident(inc.id, { branch: created.branch, updated_at: ts() })
-    log(`[prepare] worktree: ${wt} 分支: ${created.branch}` + (repo.skills?.length ? `，物化 ${repo.skills.length} 个 skill` : ''))
-
-    setStatus(inc.id, 'fixing')
-    log(`[fix] 调用 ${label} 修复…`)
     const timeoutSec = Number(getSetting('fix_timeout_sec')) || 1800
-    let result = await runFix(engine, {
-      worktree: wt, prompt: buildPrompt(inc, repo, engine), runId: run.id, incidentId: inc.id,
-      timeoutSec, title: `autofix ${inc.service} ${inc.id.slice(-8)}`
-    })
-    updateRun(run.id, { session_id: result.sessionId, cost: result.cost, tokens: result.tokens })
-    run.cost = result.cost
-    run.tokens = result.tokens
-    log(`[fix] ${label} 完成（tokens=${result.tokens} cost=$${result.cost.toFixed(4)}）`)
+    const canAsk = () => getSetting('allow_questions') === '1' && repo.id !== SELFTEST_REPO_ID && asked < MAX_QUESTIONS
+
+    const callEngine = async (prompt: string, sessionId?: string) => {
+      const r = await runFix(engine, {
+        worktree: wt, prompt, sessionId, runId: run.id, incidentId: inc.id,
+        timeoutSec, title: `autofix ${inc.service} ${inc.id.slice(-8)}`
+      })
+      run.cost += r.cost
+      run.tokens += r.tokens
+      run.session_id = r.sessionId
+      updateRun(run.id, { cost: run.cost, tokens: run.tokens, session_id: r.sessionId })
+      const ask = canAsk() ? parseAsk(r.text) : null
+      if (ask) throw new NeedDecision(ask, r.sessionId)
+      return r
+    }
+
+    let branch: string
+    let result: Awaited<ReturnType<typeof callEngine>>
+    if (resume) {
+      cache = git.cachePath(repo.id)
+      wt = run.worktree
+      branch = inc.branch
+      deleteQuestion(inc.id)
+      setStatus(inc.id, 'fixing')
+      log(`[fix] 收到选择「${resume.answer}」，${label} 继续修复…`)
+      const reply = `问题：${resume.question}\n人工的决定：${resume.answer}\n请按这个决定完成修复（禁止执行任何 git 写操作）。` +
+        (canAsk() ? '' : '之后不要再提问，自行判断。')
+      result = await callEngine(reply, run.session_id)
+    } else {
+      deleteQuestion(inc.id)
+      log(`[prepare] 拉取 ${repo.name} 最新代码…`)
+      cache = await git.ensureCache(repo, token)
+      const created = await git.createWorktree(repo, cache, inc.id)
+      wt = created.path
+      branch = created.branch
+      git.addExclude(cache, excludes(repo))
+      materializeSkills(wt, repo, skillsDir(engine))
+      updateRun(run.id, { worktree: wt })
+      updateIncident(inc.id, { branch, updated_at: ts() })
+      log(`[prepare] worktree: ${wt} 分支: ${branch}` + (repo.skills?.length ? `，物化 ${repo.skills.length} 个 skill` : ''))
+
+      setStatus(inc.id, 'fixing')
+      log(`[fix] 调用 ${label} 修复…`)
+      result = await callEngine(buildPrompt(inc, repo, engine, canAsk()))
+    }
+    log(`[fix] ${label} 完成（tokens=${run.tokens} cost=$${run.cost.toFixed(4)}）`)
 
     const verifyTimeout = Number(getSetting('verify_timeout_sec')) || 900
     const maxAttempts = 3
     let attempt = 0
-    const accum = (r: { cost: number; tokens: number; sessionId: string }) => {
-      run.cost += r.cost
-      run.tokens += r.tokens
-      updateRun(run.id, { cost: run.cost, tokens: run.tokens, session_id: r.sessionId })
-    }
     for (;;) {
       let staged: { diff: string; files: string[] }
       try {
@@ -177,14 +218,12 @@ async function processFix(inc: Incident): Promise<void> {
           materializeSkills(wt, repo, skillsDir(engine))
           updateRun(run.id, { worktree: wt })
           setStatus(inc.id, 'fixing')
-          result = await runFix(engine, { worktree: wt, prompt: buildPrompt(inc, repo, engine), runId: run.id, incidentId: inc.id, timeoutSec, title: `autofix ${inc.service} ${inc.id.slice(-8)}` })
-          accum(result)
+          result = await callEngine(buildPrompt(inc, repo, engine, canAsk()))
           continue
         }
         log(`[guard] 护栏拒绝，第 ${attempt} 轮喂回 AI 返修：${gmsg}`)
         setStatus(inc.id, 'fixing')
-        result = await runFix(engine, { worktree: wt, runId: run.id, incidentId: inc.id, timeoutSec, sessionId: result.sessionId, prompt: `你的改动被护栏拒绝，请修正代码（禁止执行任何 git 写操作，git 由外部系统管理）：\n${gmsg}` })
-        accum(result)
+        result = await callEngine(`你的改动被护栏拒绝，请修正代码（禁止执行任何 git 写操作，git 由外部系统管理）：\n${gmsg}`, result.sessionId)
         continue
       }
       updateRun(run.id, { diff: staged.diff })
@@ -202,8 +241,7 @@ async function processFix(inc: Incident): Promise<void> {
       if (attempt > maxAttempts) throw new Error(`验证失败（已重试 ${maxAttempts} 轮）:\n${tail(v.output, 1500)}`)
       log(`[verify] 未通过，第 ${attempt} 轮喂回 AI 返修…`)
       setStatus(inc.id, 'fixing')
-      result = await runFix(engine, { worktree: wt, runId: run.id, incidentId: inc.id, timeoutSec, sessionId: result.sessionId, prompt: `验证未通过，请继续修复直到通过（禁止执行任何 git 写操作）。验证输出:\n${tail(v.output, 4000)}` })
-      accum(result)
+      result = await callEngine(`验证未通过，请继续修复直到通过（禁止执行任何 git 写操作）。验证输出:\n${tail(v.output, 4000)}`, result.sessionId)
     }
 
     setStatus(inc.id, 'committing')
@@ -218,12 +256,12 @@ async function processFix(inc: Incident): Promise<void> {
       updateIncident(inc.id, { pr_url: '', updated_at: ts() })
       setStatus(inc.id, 'pushed', '直接推送主分支')
     } else {
-      await git.push(wt, repo, token, created.branch)
-      log(`[push] 已推送分支 ${created.branch}`)
+      await git.push(wt, repo, token, branch)
+      log(`[push] 已推送分支 ${branch}`)
       if (gh && token && repo.policy === 'pr') {
         const url = await createPR(token, gh, {
           title: `[autofix] ${inc.service}: ${inc.title.slice(0, 60)}`,
-          head: created.branch,
+          head: branch,
           base: repo.default_branch,
           body: [
             `自动运维修复 incident \`${inc.id}\``,
@@ -248,6 +286,13 @@ async function processFix(inc: Incident): Promise<void> {
     updateRun(run.id, { status: 'success' })
     succeeded = true
   } catch (e) {
+    if (e instanceof NeedDecision) {
+      paused = true
+      saveQuestion({ incident_id: inc.id, run_id: run.id, engine, ...e.ask, answer: null, round: asked + 1 })
+      log(`[ask] ${e.ask.question}\n${e.ask.options.map((o, i) => `  ${i + 1}. ${o}`).join('\n')}`)
+      updateRun(run.id, { status: 'waiting', session_id: e.sessionId })
+      return
+    }
     const cause = (e as any)?.cause?.message ?? (e as any)?.cause?.code
     const msg = (e instanceof Error ? e.message : String(e)) + (cause ? ` (${cause})` : '')
     log(`[failed] ${msg}`)
@@ -255,15 +300,17 @@ async function processFix(inc: Incident): Promise<void> {
     setStatus(inc.id, 'failed', msg)
     if (repo) bumpRepoFailure(repo.id, true)
   } finally {
-    updateRun(run.id, { finished_at: ts(), log: runLogBuffer(run.id).join('\n') })
+    updateRun(run.id, { finished_at: ts(), log: [priorLog, ...runLogBuffer(run.id)].filter(Boolean).join('\n') })
     if (succeeded && cache && wt) await git.removeWorktree(cache, wt)
     clearRunLog(run.id)
+    // 日志和现场落库之后再切状态，人一收到通知就能回答
+    if (paused) setStatus(inc.id, 'waiting', getQuestion(inc.id)?.question)
   }
 }
 
 export function manualFix(id: string): boolean {
   const inc = getIncident(id)
-  if (!inc || ['received', 'triaging', 'queued', 'preparing', 'fixing', 'verifying', 'committing'].includes(inc.status)) return false
+  if (!inc || ['received', 'triaging', 'queued', 'preparing', 'fixing', 'verifying', 'committing', 'waiting'].includes(inc.status)) return false
   if (!inc.repo_id) {
     const repo = matchRepo(inc.service, listRepos())
     if (!repo) return false
@@ -279,6 +326,7 @@ export function manualFix(id: string): boolean {
 export function skipIncident(id: string): boolean {
   const inc = getIncident(id)
   if (!inc || ['preparing', 'fixing', 'verifying', 'committing', 'triaging'].includes(inc.status)) return false
+  abandonQuestion(inc)
   setStatus(id, 'skipped', '人工跳过')
   return true
 }
@@ -286,6 +334,25 @@ export function skipIncident(id: string): boolean {
 export function resolveIncident(id: string): boolean {
   const inc = getIncident(id)
   if (!inc || ['preparing', 'fixing', 'verifying', 'committing', 'triaging'].includes(inc.status)) return false
+  abandonQuestion(inc)
   setStatus(id, 'resolved', '人工关闭')
   return true
+}
+export function answerQuestion(id: string, answer: string): boolean {
+  const inc = getIncident(id)
+  const q = getQuestion(id)
+  if (!inc || inc.status !== 'waiting' || !q || !answer.trim()) return false
+  saveQuestion({ ...q, answer: answer.trim().slice(0, 1000) })
+  setStatus(id, 'queued', `人工选择：${answer.trim().slice(0, 200)}`)
+  return true
+}
+
+// 不再回答了：丢弃问题和保留着的现场
+export function abandonQuestion(inc: Incident): void {
+  const q = getQuestion(inc.id)
+  if (!q) return
+  const run = runsForIncident(inc.id).find(r => r.id === q.run_id)
+  if (run?.status === 'waiting') updateRun(run.id, { status: 'failed', error: '提问未回答，事件已被关闭' })
+  if (run?.worktree && inc.repo_id) void git.removeWorktree(git.cachePath(inc.repo_id), run.worktree)
+  deleteQuestion(inc.id)
 }

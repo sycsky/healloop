@@ -7,7 +7,7 @@ export type EngineName = 'opencode' | 'claude'
 
 export type IncidentStatus =
   | 'received' | 'triaging' | 'queued' | 'skipped' | 'escalated' | 'notified'
-  | 'preparing' | 'fixing' | 'verifying' | 'committing'
+  | 'preparing' | 'fixing' | 'verifying' | 'committing' | 'waiting'
   | 'pr_opened' | 'pushed' | 'resolved' | 'failed'
 
 export const ACTIVE_STATUSES: IncidentStatus[] = ['preparing', 'fixing', 'verifying', 'committing']
@@ -84,6 +84,17 @@ export interface Run {
   error: string
   started_at: string
   finished_at: string | null
+}
+
+// AI 修复中途向人提的问题；answer 为空表示还在等回答
+export interface Question {
+  incident_id: string
+  run_id: string
+  engine: EngineName
+  question: string
+  options: string[]
+  answer: string | null
+  round: number
 }
 
 export interface EventRow {

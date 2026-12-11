@@ -179,6 +179,12 @@ export default function Settings({ tick }: { tick: number }) {
           <Field label="单次改动行数上限">{num('max_diff_lines')}</Field>
           <Field label="每日成本预算（美元，0 不限）">{num('daily_cost_budget')}</Field>
         </div>
+        <Field label="AI 拿不准时向你提问">
+          <select value={s.allow_questions ?? '1'} onChange={e => set('allow_questions', e.target.value)}>
+            <option value="1">允许（暂停修复，等你选择后继续）</option>
+            <option value="0">不允许（AI 自行判断）</option>
+          </select>
+        </Field>
         <Field label="全局停机开关">
           <select value={s.kill_switch ?? '0'} onChange={e => set('kill_switch', e.target.value)}>
             <option value="0">关闭（流水线运行）</option>

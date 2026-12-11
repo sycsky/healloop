@@ -8,12 +8,14 @@ interface Detail {
   runs: Run[]
   audit: AuditRow[]
   live: Record<string, string[]>
+  question: { question: string; options: string[] } | null
 }
 
 export default function IncidentDetail({ id, tick }: { id: string; tick: number }) {
   const [data, setData] = useState<Detail | null>(null)
   const [liveLogs, setLiveLogs] = useState<Record<string, string[]>>({})
   const [msg, setMsg] = useState('')
+  const [reply, setReply] = useState('')
 
   useEffect(() => {
     get<Detail>(`/api/incidents/${id}`).then(d => {
@@ -41,6 +43,16 @@ export default function IncidentDetail({ id, tick }: { id: string; tick: number 
     }
   }
 
+  const answer = async (text: string) => {
+    try {
+      await post(`/api/incidents/${id}/answer`, { answer: text })
+      setReply('')
+      setMsg('已提交，AI 继续修复')
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : '提交失败')
+    }
+  }
+
   const remove = async () => {
     if (!confirm('删除该事件及其日志/运行记录？不可恢复。')) return
     await del(`/api/incidents/${id}`)
@@ -65,6 +77,19 @@ export default function IncidentDetail({ id, tick }: { id: string; tick: number 
         <button className="btn danger" onClick={remove}>删除</button>
       </div>
       {msg && <div className="ok-text" style={{ marginBottom: 12 }}>{msg}</div>}
+
+      {inc.status === 'waiting' && data.question && (
+        <Card title="AI 需要你选择">
+          <div style={{ marginBottom: 10, whiteSpace: 'pre-wrap' }}>{data.question.question}</div>
+          {data.question.options.map((o, i) => (
+            <div key={i} style={{ marginBottom: 6 }}><button className="btn" onClick={() => answer(o)}>{i + 1}. {o}</button></div>
+          ))}
+          <div className="copy-url" style={{ marginTop: 10 }}>
+            <input value={reply} placeholder="都不合适？直接写你的要求" onChange={e => setReply(e.target.value)} />
+            <button className="btn primary" disabled={!reply.trim()} onClick={() => answer(reply)}>发送</button>
+          </div>
+        </Card>
+      )}
 
       <Card title="基本信息">
         <div className="kv">

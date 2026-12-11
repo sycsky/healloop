@@ -13,7 +13,7 @@ export default function Dashboard({ tick, health }: { tick: number; health: Heal
   const cards: [string, number | string][] = [
     ['今日事件', stats.eventsToday],
     ['处理中', active],
-    ['待人工', sc.escalated ?? 0],
+    ['待人工', (sc.escalated ?? 0) + (sc.waiting ?? 0)],
     ['已开PR', sc.pr_opened ?? 0],
     ['失败', sc.failed ?? 0],
     ['今日花费', `$${stats.costToday.toFixed(3)}`]

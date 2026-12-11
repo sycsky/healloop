@@ -69,7 +69,7 @@ export function logout(c: Context): void {
   deleteCookie(c, COOKIE, { path: '/' })
 }
 
-const PUBLIC_PATHS = [/^\/api\/login$/, /^\/api\/webhook\//, /^\/api\/github\/webhook$/]
+const PUBLIC_PATHS = [/^\/api\/login$/, /^\/api\/webhook\//, /^\/api\/github\/webhook$/, /^\/api\/act\//]
 
 export function authMiddleware(cfg: AppConfig) {
   return async (c: Context, next: Next) => {

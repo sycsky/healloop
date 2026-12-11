@@ -8,7 +8,7 @@ import { randomBytes } from 'node:crypto'
 import {
   allSettings, audit, auditForIncident, countEventsToday, costToday, deleteRepo, deleteSource,
   eventsForIncident, findIncidentByPrUrl, findOpenIncidentByFingerprint, getIncident, getRepo,
-  getSetting, getSourceByToken, insertEvent, insertIncident, insertRepo, insertSource,
+  getQuestion, getSetting, getSourceByToken, insertEvent, insertIncident, insertRepo, insertSource,
   listIncidents, listRepos, listSources, runsForIncident, setSetting, SETTING_DEFAULTS,
   statusCounts, updateIncident, updateRepo, updateSource, setRepoEnv, deleteIncident,
   listChatSessions, getChatSession, createChatSession, updateChatSession, deleteChatSession
@@ -22,7 +22,8 @@ import { engineStatus, restartEngine, testEngine, authorChat } from './engine.js
 import { llmConfigured } from './llm.js'
 import { jevConfigured } from './jev.js'
 import { verifyGithubSignature } from './github.js'
-import { manualFix, resolveIncident, skipIncident } from './orchestrator.js'
+import { abandonQuestion, answerQuestion, manualFix, resolveIncident, skipIncident } from './orchestrator.js'
+import { ACTION_PAGE, runAction } from './actions.js'
 import { executeTool, repoFromCwd, toolSchemas } from './tools.js'
 import { runSkill } from './skills.js'
 import { rememberOrigin, testNotify } from './notify.js'
@@ -101,7 +102,8 @@ export function createApp(cfg: AppConfig): Hono {
       events: eventsForIncident(inc.id),
       runs,
       audit: auditForIncident(inc.id),
-      live
+      live,
+      question: getQuestion(inc.id)
     })
   })
 
@@ -114,9 +116,18 @@ export function createApp(cfg: AppConfig): Hono {
   app.post('/api/incidents/:id/resolve', c => {
     return resolveIncident(c.req.param('id')) ? c.json({ ok: true }) : c.json({ error: '当前状态不可关闭' }, 400)
   })
+  app.post('/api/incidents/:id/answer', async c => {
+    const b = await c.req.json().catch(() => ({})) as { answer?: string }
+    return answerQuestion(c.req.param('id'), String(b.answer ?? '')) ? c.json({ ok: true }) : c.json({ error: '当前没有待回答的问题' }, 400)
+  })
+  // 通知卡片里的免登录链接，凭一次性 token 授权
+  app.get('/api/act/:token', c => c.html(ACTION_PAGE))
+  app.post('/api/act/:token', c => c.json(runAction(c.req.param('token'), Number(c.req.query('c') ?? -1))))
   app.delete('/api/incidents/:id', c => {
     const id = c.req.param('id')
-    if (!getIncident(id)) return c.json({ error: 'not found' }, 404)
+    const inc = getIncident(id)
+    if (!inc) return c.json({ error: 'not found' }, 404)
+    abandonQuestion(inc)
     deleteIncident(id)
     return c.json({ ok: true })
   })

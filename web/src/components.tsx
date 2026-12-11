@@ -11,6 +11,7 @@ export const STATUS_META: Record<string, { label: string; color: string }> = {
   fixing: { label: '修复中', color: 'purple' },
   verifying: { label: '验证中', color: 'blue' },
   committing: { label: '提交中', color: 'blue' },
+  waiting: { label: '等你选择', color: 'orange' },
   pr_opened: { label: '已开PR', color: 'green' },
   pushed: { label: '已推送', color: 'green' },
   resolved: { label: '已解决', color: 'green' },

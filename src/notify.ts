@@ -1,5 +1,7 @@
 import { createHmac } from 'node:crypto'
-import { audit, auditForIncident, getRepo, getSetting, runsForIncident, setSetting } from './db.js'
+import { audit, auditForIncident, getQuestion, getRepo, getSetting, listRepos, runsForIncident, setSetting } from './db.js'
+import { createAction } from './actions.js'
+import { matchRepo } from './triage.js'
 import { bus } from './bus.js'
 import { parseGitHub } from './git.js'
 import { redact, scanSecrets, tail } from './util.js'
@@ -25,6 +27,7 @@ function linkBase(): { url: string; local: boolean } {
 }
 
 const TITLES: Partial<Record<IncidentStatus, { title: string; color: string }>> = {
+  waiting: { title: 'AI 需要你选择', color: 'purple' },
   escalated: { title: '待人工处理', color: 'orange' },
   failed: { title: '修复失败', color: 'red' },
   pr_opened: { title: 'PR 等待审查', color: 'green' },
@@ -105,14 +108,22 @@ function reasonOf(inc: Incident): string {
 function buildCard(inc: Incident, meta: { title: string; color: string }): Card {
   const repo = inc.repo_id ? getRepo(inc.repo_id) : null
   const direct = inc.status === 'pushed' && repo?.policy === 'direct'
-  const reason = inc.status === 'pr_opened' ? '' : reasonOf(inc)
+  const reason = inc.status === 'pr_opened' || inc.status === 'waiting' ? '' : reasonOf(inc)
+  const base = linkBase()
   const buttons: Card['buttons'] = []
+  const act = (token: string, query = '') => `${base.url}/api/act/${token}${query}`
+  const q = inc.status === 'waiting' ? getQuestion(inc.id) : null
+  if (q) {
+    const token = createAction(inc.id, 'answer', q.round)
+    q.options.forEach((o, i) => buttons.push({ text: `选 ${i + 1}：${safe(o, 60)}`, url: act(token, `?c=${i}`) }))
+  } else if ((inc.status === 'escalated' || inc.status === 'failed') && (repo || matchRepo(inc.service, listRepos()))) {
+    buttons.push({ text: inc.status === 'failed' ? '重新修复' : '确认修复', url: act(createAction(inc.id, 'fix')) })
+  }
   if (inc.pr_url) buttons.push({ text: '查看 PR', url: inc.pr_url })
   const gh = repo ? parseGitHub(repo.url) : null
   if (inc.status === 'pushed' && !direct && gh && repo) {
     buttons.push({ text: '查看改动', url: `https://github.com/${gh.owner}/${gh.repo}/compare/${repo.default_branch}...${inc.branch}` })
   }
-  const base = linkBase()
   buttons.push({ text: base.local ? '打开事件（仅本机可访问）' : '打开事件', url: `${base.url}/#/incidents/${inc.id}` })
   return {
     title: direct ? `修复已直接推到 ${repo!.default_branch}` : meta.title,
@@ -122,7 +133,8 @@ function buildCard(inc: Incident, meta: { title: string; color: string }): Card 
       `错误: ${safe(inc.title, 200)}`,
       `累计: ${inc.event_count} 次`,
       ...(inc.status === 'pushed' && !direct ? [`分支: ${inc.branch}`] : []),
-      ...(reason ? [`说明: ${safe(reason, 600)}`] : [])
+      ...(reason ? [`说明: ${safe(reason, 600)}`] : []),
+      ...(q ? ['', `问题: ${safe(q.question, 600)}`, ...q.options.map((o, i) => `${i + 1}. ${safe(o, 300)}`), '', '都不合适的话，打开事件输入你的答复。'] : [])
     ],
     buttons
   }
@@ -134,7 +146,7 @@ async function onIncident(inc: Incident): Promise<void> {
   const meta = TITLES[inc.status]
   if (!meta || inc.repo_id === SELFTEST_REPO_ID || !getSetting('feishu_webhook').trim()) return
   // 同一状态只发一次（新日志合并进来也会广播事件）；重试修复后再次失败算新的一次
-  const key = `${inc.status}:${runsForIncident(inc.id).length}`
+  const key = `${inc.status}:${runsForIncident(inc.id).length}:${inc.status === 'waiting' ? getQuestion(inc.id)?.round : 0}`
   if (auditForIncident(inc.id).some(a => a.kind === 'notify' && JSON.parse(a.detail).key === key)) return
   audit(inc.id, 'notify', { key, note: `发送飞书通知：${meta.title}` })
   const card = buildCard(inc, meta)

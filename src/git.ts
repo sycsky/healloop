@@ -35,7 +35,7 @@ export function authedUrl(url: string, token: string): string {
   return `https://x-access-token:${token}@github.com/${gh.owner}/${gh.repo}.git`
 }
 
-const cachePath = (repoId: string) => join(rootDir, 'repos', `${repoId}.git`)
+export const cachePath = (repoId: string) => join(rootDir, 'repos', `${repoId}.git`)
 
 async function git(args: string[], cwd?: string, secrets: string[] = []): Promise<string> {
   const fullArgs = ['-c', 'credential.helper=', '-c', 'credential.interactive=false', ...args]
@@ -59,7 +59,8 @@ export async function ensureCache(repo: Repo, token: string): Promise<string> {
     scrubCredentials(cache)
   } else {
     scrubCredentials(cache)
-    await git(['--git-dir', cache, 'fetch', '--prune', url, '+refs/heads/*:refs/heads/*'], undefined, [token])
+    // 排除 autofix/*：这些本地分支正被其他 worktree 使用（修复中或等人回答），--prune 会把它们删掉
+    await git(['--git-dir', cache, 'fetch', '--prune', url, '+refs/heads/*:refs/heads/*', '^refs/heads/autofix/*'], undefined, [token])
   }
   return cache
 }

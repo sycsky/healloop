@@ -2,7 +2,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { join } from 'node:path'
 import { now, uid } from './util.js'
 import { SELFTEST_REPO_ID } from './types.js'
-import type { Decision, EventRow, Incident, IncidentStatus, Repo, Run, Source } from './types.js'
+import type { Decision, EventRow, Incident, IncidentStatus, Question, Repo, Run, Source } from './types.js'
 
 export let db: DatabaseSync
 
@@ -59,6 +59,14 @@ CREATE TABLE IF NOT EXISTS chat_sessions(
   opencode_sid TEXT, messages TEXT NOT NULL DEFAULT '[]',
   created_at TEXT NOT NULL, updated_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS questions(
+  incident_id TEXT PRIMARY KEY, run_id TEXT NOT NULL, engine TEXT NOT NULL,
+  question TEXT NOT NULL, options TEXT NOT NULL, answer TEXT, round INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS action_tokens(
+  token TEXT PRIMARY KEY, incident_id TEXT NOT NULL, kind TEXT NOT NULL,
+  round INTEGER NOT NULL DEFAULT 0, expires_at TEXT NOT NULL, used_at TEXT
+);
 CREATE INDEX IF NOT EXISTS idx_incidents_fp ON incidents(fingerprint, status);
 CREATE INDEX IF NOT EXISTS idx_incidents_status ON incidents(status);
 CREATE INDEX IF NOT EXISTS idx_events_incident ON events(incident_id);
@@ -96,7 +104,8 @@ export const SETTING_DEFAULTS: Record<string, string> = {
   verify_timeout_sec: '900',
   max_diff_lines: '400',
   daily_cost_budget: '0',
-  kill_switch: '0'
+  kill_switch: '0',
+  allow_questions: '1'
 }
 
 export function initDb(dir: string): void {
@@ -279,7 +288,40 @@ export function deleteIncident(id: string): void {
   db.prepare('DELETE FROM events WHERE incident_id = ?').run(id)
   db.prepare('DELETE FROM runs WHERE incident_id = ?').run(id)
   db.prepare('DELETE FROM audit WHERE incident_id = ?').run(id)
+  db.prepare('DELETE FROM questions WHERE incident_id = ?').run(id)
+  db.prepare('DELETE FROM action_tokens WHERE incident_id = ?').run(id)
   db.prepare('DELETE FROM incidents WHERE id = ?').run(id)
+}
+
+export function getQuestion(incidentId: string): Question | null {
+  const r = db.prepare('SELECT * FROM questions WHERE incident_id = ?').get(incidentId) as any
+  return r ? { ...r, options: JSON.parse(r.options) } : null
+}
+
+export function saveQuestion(q: Question): void {
+  db.prepare('INSERT OR REPLACE INTO questions(incident_id,run_id,engine,question,options,answer,round) VALUES(?,?,?,?,?,?,?)')
+    .run(q.incident_id, q.run_id, q.engine, q.question, JSON.stringify(q.options), q.answer, q.round)
+}
+
+export function deleteQuestion(incidentId: string): void {
+  db.prepare('DELETE FROM questions WHERE incident_id = ?').run(incidentId)
+}
+
+export interface ActionToken { token: string; incident_id: string; kind: string; round: number; expires_at: string; used_at: string | null }
+
+export function createActionToken(t: Omit<ActionToken, 'used_at'>): void {
+  // 同一事件只保留最新一张卡片上的链接
+  db.prepare('DELETE FROM action_tokens WHERE incident_id = ?').run(t.incident_id)
+  db.prepare('INSERT INTO action_tokens(token,incident_id,kind,round,expires_at) VALUES(?,?,?,?,?)')
+    .run(t.token, t.incident_id, t.kind, t.round, t.expires_at)
+}
+
+export function findActionToken(token: string): ActionToken | null {
+  return (db.prepare('SELECT * FROM action_tokens WHERE token = ?').get(token) as unknown as ActionToken) ?? null
+}
+
+export function useActionToken(token: string): boolean {
+  return db.prepare('UPDATE action_tokens SET used_at = ? WHERE token = ? AND used_at IS NULL').run(now(), token).changes > 0
 }
 
 export interface ChatSession { id: string; title: string; opencode_sid: string | null; messages: any[]; created_at: string; updated_at: string }
