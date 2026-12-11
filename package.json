@@ -1,6 +1,6 @@
 {
   "name": "healloop",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "description": "Log-driven auto-fix agent: turns production errors into verified pull requests",
   "license": "MIT",
   "repository": {
