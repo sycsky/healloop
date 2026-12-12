@@ -256,6 +256,8 @@ export async function runFix(opts: {
   sessionId?: string
   title?: string
   model?: string
+  // 思考强度，对应 OpenCode 的 variant（各模型支持的档位不同，如 low/medium/high/xhigh/max）
+  effort?: string
   readOnly?: boolean
 }): Promise<FixResult> {
   await ensureRunning()
@@ -278,6 +280,7 @@ export async function runFix(opts: {
     const idx = modelSetting.indexOf('/')
     body.model = { providerID: modelSetting.slice(0, idx), modelID: modelSetting.slice(idx + 1) }
   }
+  if (opts.effort) body.variant = opts.effort
   try {
     const res = await fetch(`${base()}/session/${sessionId}/message?${dirQuery}`, {
       method: 'POST',

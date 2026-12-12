@@ -139,6 +139,7 @@ async function reviewChange(inc: Incident, repo: Repo, engine: EngineName, wt: s
     const r = await runFix(engine, {
       worktree: wt, runId: run.id, incidentId: inc.id, readOnly: true,
       model: getSetting('review_model').trim() || undefined,
+      effort: getSetting('review_effort').trim() || getSetting('fix_effort').trim() || undefined,
       timeoutSec: Number(getSetting('fix_timeout_sec')) || 1800,
       title: `review ${inc.service} ${inc.id.slice(-8)}`,
       prompt: reviewPrompt({ error: e?.message ?? inc.title, payload: e?.payload ?? '', diff, testCmd: repo.test_cmd })
@@ -197,7 +198,8 @@ async function processFix(inc: Incident): Promise<void> {
     const callEngine = async (prompt: string, sessionId?: string) => {
       const r = await runFix(engine, {
         worktree: wt, prompt, sessionId, runId: run.id, incidentId: inc.id,
-        timeoutSec, title: `autofix ${inc.service} ${inc.id.slice(-8)}`
+        timeoutSec, title: `autofix ${inc.service} ${inc.id.slice(-8)}`,
+        effort: getSetting('fix_effort').trim() || undefined
       })
       run.cost += r.cost
       run.tokens += r.tokens

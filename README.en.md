@@ -98,7 +98,7 @@ An incident must be closed after its PR is merged for a recurrence to open a new
 
 ### AI review before pushing
 
-After verification passes, a fresh read-only session reviews the change: is the root cause fixed, and are other callers affected. Concrete findings send the fix back for one rework; if it still fails (or the review itself errors), the PR title is marked and a Feishu notification is sent. Review can be turned off or given its own model in settings.
+After verification passes, a fresh read-only session reviews the change: is the root cause fixed, and are other callers affected. Concrete findings send the fix back for one rework; if it still fails (or the review itself errors), the PR title is marked and a Feishu notification is sent. Review can be turned off or given its own model in settings. Thinking effort can be set separately for fixing and review (empty = model default).
 
 The direct-push policy only pushes to the main branch when the review passes and the repository has a test command; otherwise it pushes a branch or opens a PR. AI review misses things and does not replace tests.
 

@@ -137,6 +137,8 @@ export async function runClaude(opts: {
   // 只给读代码的工具，用于审查
   readOnly?: boolean
   model?: string
+  // 思考强度：low | medium | high | xhigh | max，其他值忽略
+  effort?: string
   onLog?: (line: string) => void
   onEvent?: (e: ChatEvent) => void
   onSession?: (sessionId: string) => void
@@ -155,6 +157,8 @@ export async function runClaude(opts: {
   if (opts.authoring) args.push('--mcp-config', writeConfig('mcp-author.json', authorMcpConfig()))
   const model = opts.model || getSetting('cc_model')
   if (model) args.push('--model', model)
+  const effort = (opts.effort ?? '').trim().toLowerCase()
+  if (['low', 'medium', 'high', 'xhigh', 'max'].includes(effort)) args.push('--effort', effort)
   if (opts.sessionId) args.push('--resume', opts.sessionId)
 
   return new Promise<ClaudeResult>((resolve, reject) => {

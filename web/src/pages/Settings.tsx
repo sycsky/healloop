@@ -3,6 +3,8 @@ import { get, post, put } from '../api.js'
 import { Card, Field } from '../components.js'
 import UpgradeCard from './UpgradeCard.js'
 
+const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
+
 export default function Settings({ tick }: { tick: number }) {
   const [s, setS] = useState<Record<string, string> | null>(null)
   const [msg, setMsg] = useState('')
@@ -195,6 +197,21 @@ export default function Settings({ tick }: { tick: number }) {
             </select>
           </Field>
           <Field label="审查模型（留空与修复相同；OpenCode 填 provider/model）">{text('review_model')}</Field>
+          <Field label="修复思考强度">
+            <select value={s.fix_effort ?? ''} onChange={e => set('fix_effort', e.target.value)}>
+              <option value="">默认（用模型自带设置）</option>
+              {EFFORTS.map(v => <option key={v} value={v}>{v}</option>)}
+            </select>
+          </Field>
+          <Field label="审查思考强度">
+            <select value={s.review_effort ?? ''} onChange={e => set('review_effort', e.target.value)}>
+              <option value="">与修复相同</option>
+              {EFFORTS.map(v => <option key={v} value={v}>{v}</option>)}
+            </select>
+          </Field>
+        </div>
+        <div className="muted" style={{ fontSize: 12 }}>
+          强度越高越慢、越贵。OpenCode 下各模型支持的档位不同，模型不支持的档位不一定生效。
         </div>
         <Field label="全局停机开关">
           <select value={s.kill_switch ?? '0'} onChange={e => set('kill_switch', e.target.value)}>

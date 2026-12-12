@@ -107,7 +107,9 @@ export const SETTING_DEFAULTS: Record<string, string> = {
   kill_switch: '0',
   allow_questions: '1',
   review_enabled: '1',
-  review_model: ''
+  review_model: '',
+  fix_effort: '',
+  review_effort: ''
 }
 
 export function initDb(dir: string): void {
