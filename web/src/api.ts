@@ -61,10 +61,17 @@ export interface UpgradeInfo {
 export interface Health {
   version: string
   git: string
-  engine: { name: 'opencode' | 'claude'; running: boolean; port: number; log: string; version?: string }
+  engine: { name: 'opencode' | 'claude'; running: boolean; port: number; log: string; version?: string; needsLogin?: boolean }
   llmConfigured: boolean
   killSwitch: boolean
 }
+
+export interface ClaudeAuth {
+  loggedIn: boolean; method: string; email: string; plan: string
+  expiresAt: string | null; envCredential: string; configDir: string
+}
+
+export interface ClaudeAuthInfo { auth: ClaudeAuth | null; authError: string; loginActive: boolean }
 
 export async function req<T>(path: string, opts: RequestInit = {}): Promise<T> {
   const res = await fetch(path, {

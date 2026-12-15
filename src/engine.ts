@@ -28,7 +28,7 @@ export function stopEngines(): void {
   claude.stopClaude()
 }
 
-export async function engineStatus(): Promise<{ name: EngineName; running: boolean; port: number; log: string; version?: string }> {
+export async function engineStatus(): Promise<{ name: EngineName; running: boolean; port: number; log: string; version?: string; needsLogin?: boolean }> {
   const name = currentEngine()
   return { name, ...(name === 'claude' ? await claude.claudeStatus() : opencode.opencodeStatus()) }
 }

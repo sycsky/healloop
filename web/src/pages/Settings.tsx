@@ -170,7 +170,7 @@ export default function Settings({ tick }: { tick: number }) {
         <Field label="消息链接地址（一般留空，自动使用你访问本页的地址）">{text('public_url', s.seen_url || location.origin)}</Field>
         <div className="muted" style={{ fontSize: 12 }}>
           飞书群 → 设置 → 群机器人 → 添加「自定义机器人」。安全设置选「签名校验」，或把自定义关键词设为 healloop。
-          待人工、修复失败、PR 待审查、修复已推送和仅通知的事件会发消息。
+          待人工、修复失败、PR 待审查、修复已推送和仅通知的事件会发消息；Claude Code 登录失效时也会提醒。
         </div>
         {notice && <div className={notice.ok ? 'ok-text' : 'error-text'}>{notice.text}</div>}
       </Card>

@@ -198,11 +198,46 @@ async function onIncident(inc: Incident): Promise<void> {
   }
 }
 
+// Claude Code 登录失效：在重新登录之前所有修复都会失败，提醒去仪表盘重新登录
+const AUTH_NOTICE_COOLDOWN_MS = 30 * 60_000
+let lastAuthNotice = 0
+
+async function onClaudeAuthLost(e: { message: string; envCredential: string }): Promise<void> {
+  if (!getSetting('feishu_webhook').trim()) return
+  // 登录状态反复横跳时不刷屏
+  if (Date.now() - lastAuthNotice < AUTH_NOTICE_COOLDOWN_MS) return
+  lastAuthNotice = Date.now()
+  const base = linkBase()
+  const card: Card = e.envCredential ? {
+    title: 'Claude Code 凭据失效', color: 'red',
+    lines: [
+      `原因: ${safe(e.message, 400)}`,
+      `凭据来自环境变量 ${e.envCredential}，请检查设置页的 API Key 或服务器上的环境变量。修好之前自动修复都会失败。`
+    ],
+    buttons: [{ text: base.local ? '打开设置（仅本机可访问）' : '打开设置', url: `${base.url}/#/settings` }]
+  } : {
+    title: 'Claude Code 登录已失效', color: 'red',
+    lines: [
+      `原因: ${safe(e.message, 400)}`,
+      '重新登录之前自动修复都会失败。打开仪表盘，在「系统状态」的「Claude 账号」一行重新登录即可，不需要登录服务器。'
+    ],
+    buttons: [{ text: base.local ? '打开仪表盘（仅本机可访问）' : '打开仪表盘', url: `${base.url}/#/` }]
+  }
+  try {
+    await post(card).catch(async () => { await sleep(5000); await post(card) })
+  } catch (err) {
+    console.warn(`[healloop] 飞书通知失败: ${err instanceof Error ? err.message : String(err)}`)
+  }
+}
+
 export function initNotify(cfg: AppConfig): void {
   const host = ['0.0.0.0', '::', ''].includes(cfg.host) ? '127.0.0.1' : cfg.host
   localUrl = `http://${host}:${cfg.port}`
   bus.on('incident', (inc: Incident) => {
     void onIncident(inc).catch(e => console.warn(`[healloop] 通知处理出错: ${e instanceof Error ? e.message : e}`))
+  })
+  bus.on('claude-auth-lost', (e: { message: string; envCredential: string }) => {
+    void onClaudeAuthLost(e).catch(err => console.warn(`[healloop] 通知处理出错: ${err instanceof Error ? err.message : err}`))
   })
 }
 

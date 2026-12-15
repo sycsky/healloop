@@ -109,7 +109,8 @@ export default function App() {
           ))}
         </nav>
         <div className="sidebar-foot">
-          <div><span className={`health-dot ${health?.engine.running ? 'on' : 'off'}`} />{health?.engine.name === 'claude' ? 'Claude Code' : 'OpenCode'}</div>
+          <div><span className={`health-dot ${health?.engine.running && !health.engine.needsLogin ? 'on' : 'off'}`} />{health?.engine.name === 'claude' ? 'Claude Code' : 'OpenCode'}</div>
+          {health?.engine.needsLogin && <div><a href="#/">Claude Code 需要登录</a></div>}
           <div><span className={`health-dot ${health?.llmConfigured ? 'on' : 'off'}`} />决策模型</div>
           {health?.killSwitch && <div style={{ color: 'var(--red)' }}>停机开关已开启</div>}
           <button className="btn ghost" style={{ padding: '4px 0', marginTop: 6 }}

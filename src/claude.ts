@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { delimiter, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { getSetting } from './db.js'
+import { bus, emitHealth } from './bus.js'
 import type { ChatEvent } from './chat.js'
 import { exec, tail } from './util.js'
 
@@ -12,6 +13,23 @@ let apiBase = ''
 let internalToken = ''
 let version = ''
 let lastError = ''
+
+export interface ClaudeAuth {
+  loggedIn: boolean
+  method: string
+  email: string
+  plan: string
+  expiresAt: string | null
+  // 凭据来自环境变量时填变量名，此时网页登录不会生效
+  envCredential: string
+  configDir: string
+}
+
+// null 表示读不到登录状态（未安装，或版本太旧没有 claude auth 命令）
+let auth: ClaudeAuth | null = null
+// 最近一次调用因登录失效而失败的原因，调用成功或重新登录后清空
+let authError = ''
+const AUTH_FAILURE = /please run \/login|authentication_error|failed to authenticate|oauth token (has expired|revoked)|invalid api key|not logged in/i
 
 const children = new Set<ChildProcess>()
 // 续接会话时 total_cost_usd 是整个会话的累计值，记录上次的值以便返回本次增量
@@ -243,10 +261,24 @@ export async function runClaude(opts: {
       if (opts.signal?.aborted) return fail('已停止')
       if (timedOut) return fail(`Claude Code 超时（${opts.timeoutSec} 秒）`)
       if (!final || final.is_error) {
-        const detail = final?.result || final?.errors?.join('; ') || final?.subtype || stderr || `退出码 ${code}`
-        return fail(`Claude Code 调用失败: ${tail(String(detail), 400)}`)
+        const detail = String(final?.result || final?.errors?.join('; ') || final?.subtype || stderr || `退出码 ${code}`)
+        const message = `Claude Code 调用失败: ${tail(detail, 400)}`
+        if (AUTH_FAILURE.test(detail)) {
+          const fresh = !authError
+          authError = message
+          emitHealth()
+          // 只在从正常变成失效时通知一次，并发失败的多个修复不重复发
+          if (fresh) {
+            void checkClaudeAuth().then(a => bus.emit('claude-auth-lost', { message, envCredential: a?.envCredential ?? '' }))
+          }
+        }
+        return fail(message)
       }
       lastError = ''
+      if (authError) {
+        authError = ''
+        emitHealth()
+      }
       const u = final.usage ?? {}
       const total = Number(final.total_cost_usd ?? 0)
       const previous = opts.sessionId ? sessionCost.get(opts.sessionId) ?? 0 : 0
@@ -275,10 +307,157 @@ export async function checkClaude(): Promise<boolean> {
     version = ''
     lastError = e instanceof Error ? e.message : String(e)
   }
+  if (version) await checkClaudeAuth()
   return !!version
 }
 
-export async function claudeStatus(): Promise<{ running: boolean; port: number; log: string; version: string }> {
+export async function claudeStatus(): Promise<{ running: boolean; port: number; log: string; version: string; needsLogin: boolean }> {
   if (!version) await checkClaude()
-  return { running: !!version, port: 0, log: lastError, version }
+  // 凭据来自环境变量时重新登录也没用，不提示登录
+  const needsLogin = !!version && !auth?.envCredential && (!!authError || auth?.loggedIn === false)
+  return { running: !!version, port: 0, log: lastError, version, needsLogin }
+}
+
+// 读取 healloop 调用 Claude Code 时所用账号的登录状态（与修复使用同一套环境变量和配置目录）
+export async function checkClaudeAuth(): Promise<ClaudeAuth | null> {
+  let out = ''
+  try {
+    out = (await exec(resolveBin(), ['auth', 'status', '--json'], { timeout: 15_000, env: childEnv() })).stdout
+  } catch (e: any) {
+    // 未登录时退出码为 1，但仍输出 JSON
+    out = String(e?.stdout ?? '')
+  }
+  try {
+    const j = JSON.parse(out.slice(out.indexOf('{'), out.lastIndexOf('}') + 1))
+    const method = String(j.authMethod ?? 'none')
+    const keySource = String(j.apiKeySource ?? '')
+    auth = {
+      loggedIn: !!j.loggedIn,
+      method,
+      email: String(j.email ?? ''),
+      plan: String(j.subscriptionType ?? ''),
+      expiresAt: j.loginExpiresAt ? String(j.loginExpiresAt) : null,
+      envCredential: method === 'oauth_token' ? 'ANTHROPIC_AUTH_TOKEN / CLAUDE_CODE_OAUTH_TOKEN'
+        : method === 'api_key' && /^(ANTHROPIC_\w+|apiKeyHelper)$/.test(keySource) ? keySource : '',
+      configDir: String(j.configDirectory ?? '')
+    }
+  } catch {
+    auth = null
+  }
+  return auth
+}
+
+export function claudeAuthInfo(): { auth: ClaudeAuth | null; authError: string; loginActive: boolean } {
+  return { auth, authError, loginActive: !!login }
+}
+
+// 网页登录：后台运行 claude auth login，把它打印的授权链接交给网页，
+// 用户在自己的浏览器里授权后，把页面上显示的授权码贴回来，写进它的标准输入
+interface LoginSession {
+  child: ChildProcess
+  stdout: string
+  stderr: string
+  exit: Promise<number | null>
+  timer: NodeJS.Timeout
+}
+let login: LoginSession | null = null
+const LOGIN_TTL_MS = 10 * 60_000
+// 不在服务器上打开浏览器：指向一个不存在的命令，claude 会照常打印链接
+const NO_BROWSER = 'healloop-no-browser'
+const stripAnsi = (s: string) => s.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '')
+
+export function cancelClaudeLogin(): void {
+  if (!login) return
+  clearTimeout(login.timer)
+  killTree(login.child)
+  login = null
+}
+
+// 失败原因：claude 写在 stderr；没有时取 stdout 里除链接和提示语以外的内容
+function loginFailure(session: LoginSession): string {
+  const lines = (session.stderr.trim() ? session.stderr : session.stdout.replace(/paste code here if prompted >/gi, '\n'))
+    .split('\n').map(l => l.trim())
+    .filter(l => l && !/https?:\/\/|opening browser|browser didn't open/i.test(l))
+  return tail(lines.join(' '), 300) || '未知原因'
+}
+
+export async function startClaudeLogin(method: string): Promise<string> {
+  const status = await checkClaudeAuth()
+  if (!status) throw new Error('读不到 Claude Code 的登录状态：请确认已安装 claude，且版本支持 claude auth 命令（可先升级 Claude Code）')
+  if (status.envCredential) throw new Error(`Claude Code 正在使用环境变量 ${status.envCredential} 里的凭据，网页登录不会生效`)
+  // 放在 await 之后：并发点两次时，后一次会结束前一次的进程
+  cancelClaudeLogin()
+
+  const child = spawn(resolveBin(), ['auth', 'login', method === 'console' ? '--console' : '--claudeai'], {
+    env: { ...childEnv(), BROWSER: NO_BROWSER },
+    windowsHide: true,
+    stdio: ['pipe', 'pipe', 'pipe']
+  })
+  children.add(child)
+  const session: LoginSession = {
+    child,
+    stdout: '',
+    stderr: '',
+    exit: new Promise(resolve => {
+      child.on('error', e => { session.stderr += `\n${e.message}`; children.delete(child); resolve(null) })
+      child.on('close', code => { children.delete(child); resolve(code) })
+    }),
+    // 授权码有时效，过期后结束等待
+    timer: setTimeout(() => {
+      killTree(child)
+      if (login === session) login = null
+    }, LOGIN_TTL_MS)
+  }
+  login = session
+  child.stdin.on('error', () => { /* 进程已退出，由 exit 处理 */ })
+  child.stderr.setEncoding('utf8')
+  child.stderr.on('data', (d: string) => { session.stderr = tail(session.stderr + stripAnsi(d), 8000) })
+  child.stdout.setEncoding('utf8')
+
+  try {
+    return await new Promise<string>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('等待登录链接超时')), 30_000)
+      child.stdout.on('data', (d: string) => {
+        session.stdout = tail(session.stdout + stripAnsi(d), 8000)
+        // 链接后面跟着换行才算完整
+        const m = session.stdout.match(/https:\/\/\S+(?=\s)/)
+        if (m) { clearTimeout(timer); resolve(m[0]) }
+      })
+      void session.exit.then(code => {
+        clearTimeout(timer)
+        reject(new Error(`claude auth login 已退出（${code ?? '无法启动'}）：${loginFailure(session)}`))
+      })
+    })
+  } catch (e) {
+    if (login === session) cancelClaudeLogin()
+    throw e
+  }
+}
+
+export async function submitClaudeLoginCode(code: string): Promise<ClaudeAuth | null> {
+  const session = login
+  if (!session) throw new Error('登录已过期或尚未开始，请重新获取登录链接')
+  const clean = code.trim()
+  if (!clean || /\s/.test(clean) || clean.length > 4096) throw new Error('授权码格式不对，请完整复制授权页上显示的授权码')
+  // 一个链接只能提交一次：失败后 claude 会退出，需要重新获取链接
+  login = null
+  clearTimeout(session.timer)
+  if (session.child.exitCode === null) session.child.stdin?.write(`${clean}\n`)
+
+  let timer: NodeJS.Timeout | undefined
+  const exitCode = await Promise.race([
+    session.exit,
+    new Promise<'timeout'>(resolve => { timer = setTimeout(() => resolve('timeout'), 90_000) })
+  ])
+  clearTimeout(timer)
+  if (exitCode === 'timeout') {
+    killTree(session.child)
+    throw new Error('登录超时：Claude Code 没有响应，请重新获取链接再试')
+  }
+  if (exitCode !== 0) throw new Error(`登录失败：${loginFailure(session)}`)
+
+  authError = ''
+  const status = await checkClaudeAuth()
+  emitHealth()
+  return status
 }

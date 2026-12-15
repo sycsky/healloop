@@ -77,6 +77,8 @@ Add a custom bot to a Feishu group, enable signature verification (or set the ke
 
 A card is sent when an incident needs a human, fails, opens a PR, pushes a fix, or is notify-only. It includes the service name, error title and reason (these leave your machine; text that looks like it contains secrets is omitted). Incident links use the address you were visiting when you signed in or saved settings (your domain or reverse proxy); you can override it on the settings page.
 
+When the Claude Code login stops working, a reminder card links to the dashboard so you can [sign in again from the browser](#signing-in-to-claude-code-from-the-dashboard). It is sent once per outage and at most once every 30 minutes.
+
 ### Approving and answering from Feishu
 
 - Cards for incidents that need a human or failed carry a fix button that runs on click, without signing in.
@@ -101,6 +103,16 @@ An incident must be closed after its PR is merged for a recurrence to open a new
 After verification passes, a fresh read-only session reviews the change: is the root cause fixed, and are other callers affected. Concrete findings send the fix back for one rework; if it still fails (or the review itself errors), the PR title is marked and a Feishu notification is sent. Review can be turned off or given its own model in settings. Thinking effort can be set separately for fixing and review (empty = model default).
 
 The direct-push policy only pushes to the main branch when the review passes and the repository has a test command; otherwise it pushes a branch or opens a PR. AI review misses things and does not replace tests.
+
+### Signing in to Claude Code from the dashboard
+
+When the server's Claude Code login has expired (or was never set up), the "Claude account" row under System status on the dashboard turns red and the sidebar shows a warning. You can sign in again from the browser without logging in to the server:
+
+1. Click "Sign in" (or "Sign in again"), pick the account type, and get the sign-in link.
+2. Open the link in your own browser and authorize with the account healloop should use.
+3. Paste the code shown on the authorization page back into the dialog and finish.
+
+The login is stored in the Claude Code config of the system user running healloop (`cc-data` in the data directory in isolated mode), and fixes and the AI assistant use it from then on. The link is valid for 10 minutes and each code can be submitted once. Web sign-in is not offered when credentials come from environment variables, such as an API key in isolated mode. It needs a Claude Code version with the `claude auth` command; upgrade older versions first.
 
 ### Upgrading from the console
 

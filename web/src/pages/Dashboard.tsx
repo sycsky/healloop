@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { fmtTime, get, type Health, type Stats } from '../api.js'
 import { Card, Empty, StatusBadge } from '../components.js'
 import SelftestCard from './SelftestCard.js'
+import ClaudeAccount from './ClaudeAccount.js'
 
 export default function Dashboard({ tick, health }: { tick: number; health: Health | null }) {
   const [stats, setStats] = useState<Stats | null>(null)
@@ -33,6 +34,7 @@ export default function Dashboard({ tick, health }: { tick: number; health: Heal
           <dd>{health?.engine.name === 'claude'
             ? (health.engine.running ? `可用（${health.engine.version}）` : '未检测到 claude 命令')
             : (health?.engine.running ? `运行中（端口 ${health.engine.port}）` : '未启动（首次修复时自动拉起）')}</dd>
+          {health?.engine.name === 'claude' && health.engine.running && <ClaudeAccount needsLogin={health.engine.needsLogin} />}
           <dt>决策模型</dt><dd>{health?.llmConfigured ? '已配置' : '未配置 —— 事件将转人工，可手动触发修复'}</dd>
           <dt>停机开关</dt><dd>{health?.killSwitch ? '已开启（流水线暂停）' : '关闭'}</dd>
         </div>

@@ -20,6 +20,7 @@ import { bus, emitIncident, runLogBuffer } from './bus.js'
 import { dotGet, fingerprint, hmacHex, now, safeEqual, uid } from './util.js'
 import { gitVersion } from './git.js'
 import { engineStatus, restartEngine, testEngine } from './engine.js'
+import { cancelClaudeLogin, checkClaudeAuth, claudeAuthInfo, startClaudeLogin, submitClaudeLoginCode } from './claude.js'
 import { isChatRunning, startChat, stopChat } from './chat.js'
 import { llmConfigured } from './llm.js'
 import { jevConfigured } from './jev.js'
@@ -221,6 +222,29 @@ export function createApp(cfg: AppConfig): Hono {
   app.post('/api/engine/test', async c => {
     return c.json(await testEngine())
   })
+
+  // 在网页上重新登录服务器上的 Claude Code
+  app.get('/api/claude/auth', async c => {
+    await checkClaudeAuth()
+    return c.json(claudeAuthInfo())
+  })
+  app.post('/api/claude/login', async c => {
+    const b = await c.req.json().catch(() => ({})) as { method?: string }
+    try {
+      return c.json({ url: await startClaudeLogin(b.method === 'console' ? 'console' : 'claudeai') })
+    } catch (e) {
+      return c.json({ error: e instanceof Error ? e.message : String(e) }, 400)
+    }
+  })
+  app.post('/api/claude/login/code', async c => {
+    const b = await c.req.json().catch(() => ({})) as { code?: string }
+    try {
+      return c.json({ ok: true, auth: await submitClaudeLoginCode(String(b.code ?? '')) })
+    } catch (e) {
+      return c.json({ error: e instanceof Error ? e.message : String(e) }, 400)
+    }
+  })
+  app.post('/api/claude/login/cancel', c => { cancelClaudeLogin(); return c.json({ ok: true }) })
 
   app.post('/api/notify/test', async c => {
     rememberOrigin(c.req.header('origin'))
