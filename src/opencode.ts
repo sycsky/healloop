@@ -19,10 +19,30 @@ let starting: Promise<void> | null = null
 let eventsStarted = false
 let procLog: string[] = []
 
-const activeSessions = new Map<string, { runId: string; incidentId: string }>()
-const chatSinks = new Map<string, (e: ChatEvent) => void>()
-const textParts = new Map<string, { len: number; pending: string }>()
-const toolState = new Map<string, string>()
+// 正在跟踪的会话：修复会话的输出写进运行日志，对话会话的输出交给聊天窗口
+interface Watch {
+  route?: { runId: string; incidentId: string }
+  sink?: (e: ChatEvent) => void
+  userMsgs: Set<string>
+  texts: Map<string, { text: string; logged: number }>
+  tools: Map<string, string>
+}
+const watched = new Map<string, Watch>()
+
+function watch(sid: string, opts: Pick<Watch, 'route' | 'sink'>): Watch {
+  const w: Watch = { ...opts, userMsgs: new Set(), texts: new Map(), tools: new Map() }
+  watched.set(sid, w)
+  return w
+}
+
+// 最后一段文字的完整内容常常晚于响应到达，事件流断开时更是什么都收不到，
+// 收尾时用最终结果补齐：聊天按 id 覆盖已显示的内容，运行日志只补还没输出的行
+function settle(w: Watch, parts: any[] | undefined): void {
+  for (const p of parts ?? []) {
+    if (p.type === 'text' && typeof p.text === 'string') onText(w, p.id, p.text, true)
+    else if (p.type === 'tool') onTool(w, p)
+  }
+}
 
 export function initOpencode(c: AppConfig['opencode'], dir: string, api: string, token: string): void {
   cfg = c
@@ -172,48 +192,78 @@ export async function ensureRunning(): Promise<void> {
   return starting
 }
 
-function handleEvent(evt: any): void {
-  if (evt?.type === 'message.part.updated') {
-    const p = evt.properties?.part
-    const sink = p?.sessionID ? chatSinks.get(p.sessionID) : undefined
-    if (sink) {
-      if (p.type === 'text' && p.text?.trim()) sink({ type: 'text', id: p.id, text: p.text })
-      else if (p.type === 'tool') {
-        const s = p.state?.status
-        sink({ type: 'tool', id: p.id, name: p.tool, detail: toolDetail(p.state?.input), output: p.state?.output ?? p.state?.error, status: s === 'completed' ? 'done' : s === 'error' ? 'error' : 'running' })
+function chatTool(p: any): ChatEvent {
+  const s = p.state?.status
+  return {
+    type: 'tool', id: p.id, name: p.tool, detail: toolDetail(p.state?.input),
+    output: p.state?.output ?? p.state?.error, status: s === 'completed' ? 'done' : s === 'error' ? 'error' : 'running'
+  }
+}
+
+function onText(w: Watch, id: string, text: string, ended: boolean): void {
+  const t = w.texts.get(id) ?? { text: '', logged: 0 }
+  t.text = text
+  w.texts.set(id, t)
+  if (w.sink && text.trim()) w.sink({ type: 'text', id, text })
+  if (!w.route) return
+  // 运行日志按整行输出，这段文字结束时把最后不满一行的部分也输出
+  const upto = ended ? text.length : text.lastIndexOf('\n') + 1
+  if (upto <= t.logged) return
+  for (const line of text.slice(t.logged, upto).split('\n')) {
+    if (line.trim()) runLog(w.route.runId, w.route.incidentId, line)
+  }
+  t.logged = upto
+}
+
+function onTool(w: Watch, p: any): void {
+  w.sink?.(chatTool(p))
+  const status = p.state?.status ?? 'unknown'
+  if (!w.route || w.tools.get(p.id) === status) return
+  w.tools.set(p.id, status)
+  let line = `[tool] ${p.tool ?? '?'} ${status}`
+  if (status === 'completed' && typeof p.state?.output === 'string') line += `\n${tail(p.state.output, 600)}`
+  if (status === 'error' && p.state?.error) line += ` ${tail(String(p.state.error), 400)}`
+  runLog(w.route.runId, w.route.incidentId, line)
+}
+
+function handleEvent(raw: any): void {
+  // /global/event 的事件外面包了一层 { directory, payload }
+  const evt = raw?.payload ?? raw
+  const props = evt?.properties ?? {}
+  const w = watched.get(props.sessionID ?? props.part?.sessionID ?? props.info?.sessionID)
+  if (!w) return
+  switch (evt.type) {
+    case 'message.updated':
+      // 用户发的内容也会经事件流回放，记下用户消息以便跳过
+      if (props.info?.role === 'user') w.userMsgs.add(props.info.id)
+      break
+    case 'message.part.delta':
+      // 新版 opencode 的文字按增量推送，整段文字要等这段结束才发
+      if (props.field === 'text' && typeof props.delta === 'string' && !w.userMsgs.has(props.messageID)) {
+        onText(w, props.partID, (w.texts.get(props.partID)?.text ?? '') + props.delta, false)
       }
-      return
+      break
+    case 'message.part.updated': {
+      const p = props.part
+      if (w.userMsgs.has(p.messageID)) break
+      if (p.type === 'text' && typeof p.text === 'string') onText(w, p.id, p.text, !!p.time?.end)
+      else if (p.type === 'tool') onTool(w, p)
+      break
     }
-    const route = p?.sessionID ? activeSessions.get(p.sessionID) : undefined
-    if (!route || !p) return
-    if (p.type === 'text' && typeof p.text === 'string') {
-      const prev = textParts.get(p.id) ?? { len: 0, pending: '' }
-      const delta = p.text.slice(prev.len)
-      let pending = prev.pending + delta
-      const lines = pending.split('\n')
-      pending = lines.pop() ?? ''
-      for (const line of lines) {
-        if (line.trim()) runLog(route.runId, route.incidentId, line)
-      }
-      textParts.set(p.id, { len: p.text.length, pending })
-    } else if (p.type === 'tool') {
-      const status = p.state?.status ?? 'unknown'
-      const key = `${p.id}:${status}`
-      if (toolState.get(p.id) !== status) {
-        toolState.set(p.id, status)
-        let line = `[tool] ${p.tool ?? '?'} ${status}`
-        if (status === 'completed' && typeof p.state?.output === 'string') {
-          line += `\n${tail(p.state.output, 600)}`
-        }
-        if (status === 'error' && p.state?.error) line += ` ${tail(String(p.state.error), 400)}`
-        runLog(route.runId, route.incidentId, line)
-      }
-      void key
-    }
-  } else if (evt?.type === 'session.error') {
-    const sid = evt.properties?.sessionID
-    const route = sid ? activeSessions.get(sid) : undefined
-    if (route) runLog(route.runId, route.incidentId, `[session.error] ${tail(JSON.stringify(evt.properties?.error ?? {}), 400)}`)
+    case 'session.error':
+      if (w.route) runLog(w.route.runId, w.route.incidentId, `[session.error] ${tail(JSON.stringify(props.error ?? {}), 400)}`)
+      break
+    case 'permission.asked':
+      // serve 模式下没人能点批准，不回复的话这次工具调用会一直等下去（如访问工作目录外的路径）
+      void fetch(`${base()}/permission/${props.id}/reply${raw?.directory ? `?directory=${encodeURIComponent(raw.directory)}` : ''}`, {
+        method: 'POST',
+        headers: headers(),
+        body: JSON.stringify({
+          reply: 'reject',
+          message: `无人值守运行，没人能确认「${props.permission}」权限，已自动拒绝。请换一种不需要该权限的做法，例如只在当前工作目录内操作。`
+        })
+      }).catch(() => {})
+      break
   }
 }
 
@@ -222,7 +272,10 @@ function startEvents(): void {
   eventsStarted = true
   ;(async () => {
     try {
-      const res = await fetch(`${base()}/event`, { headers: headers() })
+      // /event 只推送 serve 进程所在目录的事件，而会话都建在工作树和 authoring 目录下，
+      // 要用 /global/event 才收得到；旧版 opencode 没有这个接口时退回 /event
+      let res = await fetch(`${base()}/global/event`, { headers: headers() })
+      if (res.status === 404) res = await fetch(`${base()}/event`, { headers: headers() })
       if (!res.ok || !res.body) throw new Error(`event stream HTTP ${res.status}`)
       const reader = res.body.getReader()
       const decoder = new TextDecoder()
@@ -272,7 +325,7 @@ export async function runFix(opts: {
     if (!res.ok) throw new Error(`创建 opencode 会话失败 HTTP ${res.status}: ${tail(await res.text(), 300)}`)
     sessionId = (await res.json() as any).id
   }
-  activeSessions.set(sessionId!, { runId: opts.runId, incidentId: opts.incidentId })
+  const w = watch(sessionId!, { route: { runId: opts.runId, incidentId: opts.incidentId } })
 
   const modelSetting = opts.model || getSetting('opencode_model')
   const body: Record<string, unknown> = { parts: [{ type: 'text', text: opts.prompt }] }
@@ -290,6 +343,7 @@ export async function runFix(opts: {
     })
     if (!res.ok) throw new Error(`opencode 消息失败 HTTP ${res.status}: ${tail(await res.text(), 300)}`)
     const json = await res.json() as any
+    settle(w, json.parts)
     if (json.info?.error) {
       const err = json.info.error
       const detail = err?.data?.message ?? err?.message ?? JSON.stringify(err)
@@ -300,7 +354,7 @@ export async function runFix(opts: {
     const tokens = Number(json.info?.tokens?.input ?? 0) + Number(json.info?.tokens?.output ?? 0)
     return { sessionId: sessionId!, text, cost, tokens }
   } finally {
-    activeSessions.delete(sessionId!)
+    watched.delete(sessionId!)
   }
 }
 
@@ -364,12 +418,12 @@ export async function authorChat(message: string, existingSid: string | null | u
   }
   hooks.onSession(sid!)
   const text = first ? `${AUTHOR_GUIDE}\n\n====\n用户请求：${message}` : message
-  let streamed = false
-  chatSinks.set(sid!, e => {
-    // 事件流也会回放用户自己发的内容
-    if (e.type === 'text' && e.text === text) return
-    streamed = true
-    hooks.onEvent(e)
+  const w = watch(sid!, {
+    sink: e => {
+      // 用户消息已在事件处理里跳过，这里再防一道回放的提示词
+      if (e.type === 'text' && e.text === text) return
+      hooks.onEvent(e)
+    }
   })
   const stop = () => { void fetch(`${base()}/session/${sid}/abort?${dq}`, { method: 'POST', headers: headers() }).catch(() => {}) }
   hooks.signal.addEventListener('abort', stop, { once: true })
@@ -381,20 +435,14 @@ export async function authorChat(message: string, existingSid: string | null | u
     })
     if (!res.ok) throw new Error(`聊天失败 HTTP ${res.status}: ${tail(await res.text(), 200)}`)
     const j = await res.json() as any
+    settle(w, j.parts)
     if (j.info?.error) {
       const e = j.info.error
       throw new Error(tail(String(e?.data?.message ?? e?.message ?? JSON.stringify(e)), 300))
     }
-    // 事件流没连上时退回用最终结果
-    if (!streamed) {
-      for (const p of j.parts ?? []) {
-        if (p.type === 'text' && p.text?.trim()) hooks.onEvent({ type: 'text', id: p.id, text: p.text })
-        else if (p.type === 'tool') hooks.onEvent({ type: 'tool', id: p.id, name: p.tool, detail: toolDetail(p.state?.input), output: p.state?.output, status: 'done' })
-      }
-    }
   } finally {
     hooks.signal.removeEventListener('abort', stop)
-    chatSinks.delete(sid!)
+    watched.delete(sid!)
   }
 }
 export const AUTHOR_GUIDE = `你是 healloop 运维系统的「技能创作助手」。用户会让你给某个仓库创建调查技能（skill）。
