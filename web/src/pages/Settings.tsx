@@ -250,6 +250,15 @@ export default function Settings({ tick }: { tick: number }) {
             <option value="0">不允许（AI 自行判断）</option>
           </select>
         </Field>
+        <Field label="先复现再修复（仓库配了测试命令时生效）">
+          <select value={s.repro_enabled ?? '1'} onChange={e => set('repro_enabled', e.target.value)}>
+            <option value="1">开启（AI 先写复现测试，healloop 在修复前后各跑一次核实）</option>
+            <option value="0">关闭</option>
+          </select>
+        </Field>
+        <div className="muted" style={{ fontSize: 12, marginBottom: 8 }}>
+          复现不了不会阻止修复，只在 PR 和通知里标注「未复现」，并且不会直推主分支。核实不成立时会让 AI 修正一次。
+        </div>
         <div className="form-grid">
           <Field label="推送前 AI 审查">
             <select value={s.review_enabled ?? '1'} onChange={e => set('review_enabled', e.target.value)}>

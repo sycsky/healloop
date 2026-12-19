@@ -13,9 +13,10 @@ import { upgrading } from './upgrade.js'
 import { FORGE_LABEL, forgeOf, openPullRequest, prNoun, repoToken } from './forge.js'
 import { triage, matchRepo } from './triage.js'
 import { materializeSkills } from './skills.js'
-import { now as ts, scanSecrets, tail, uid } from './util.js'
+import { execShell, now as ts, scanSecrets, tail, uid } from './util.js'
 import { ASK_INSTRUCTIONS, MAX_QUESTIONS, parseAsk, type Ask } from './ask.js'
 import { parseVerdict, reviewPrompt, type Verdict } from './review.js'
+import { describeSignature, label as reproLabel, MISSING_DECLARATION, parseDeclaration, REPRO_INSTRUCTIONS, reworkPrompt, signatureOf, stripTags, unmatched, type Declaration, type Repro } from './repro.js'
 import { ACTIVE_STATUSES, DIRECT_PUSH_NOTE, SELFTEST_REPO_ID } from './types.js'
 import type { EngineName, Incident, IncidentStatus, Repo, Run } from './types.js'
 
@@ -89,10 +90,13 @@ const SUMMARY_FORMAT = '完成后用中文做总结，写给没看代码的人�
 
 // 取引擎回复里的总结部分，用于通知
 function summaryOf(text: string): string {
-  const clean = text.replace(/\*\*/g, '').trim()
+  const clean = stripTags(text).replace(/\*\*/g, '').trim()
   const at = clean.lastIndexOf('原因：')
   return at >= 0 ? clean.slice(at, at + 800) : tail(clean, 600)
 }
+
+// 复现需要测试框架；自检的演示项目禁止改测试，不做复现
+const reproActive = (repo: Repo) => getSetting('repro_enabled') === '1' && !!repo.test_cmd.trim() && repo.id !== SELFTEST_REPO_ID
 
 function buildPrompt(inc: Incident, repo: Repo, engine: EngineName, canAsk: boolean): string {
   const events = eventsForIncident(inc.id, 3)
@@ -107,6 +111,7 @@ function buildPrompt(inc: Incident, repo: Repo, engine: EngineName, canAsk: bool
     d?.hypothesis ? `\n## 决策模型根因假设\n${d.hypothesis}` : '',
     d?.suspected_files?.length ? `疑似文件: ${d.suspected_files.join(', ')}` : '',
     repo.skills?.length ? `\n## 可用调查技能（先查线索再修复）\n${repo.skills.map(s => `- ${s.name}: ${s.description}`).join('\n')}\n这些技能位于 ${skillsDir(engine)}/，先阅读对应 SKILL.md 了解用法，按文档运行脚本核实根因（查数据、拉日志链路），不要仅凭单条报错猜测。脚本配置在 .devops-env.json。` : '',
+    reproActive(repo) ? `\n${REPRO_INSTRUCTIONS}` : '',
     '',
     '## 要求',
     '1. 最小改动修复根因，不做无关重构，不新增依赖',
@@ -139,7 +144,7 @@ class NeedDecision extends Error {
 }
 
 // 审查出任何问题都算不通过，宁可多让人看一眼
-async function reviewChange(inc: Incident, repo: Repo, engine: EngineName, wt: string, diff: string, run: Run): Promise<Verdict> {
+async function reviewChange(inc: Incident, repo: Repo, engine: EngineName, wt: string, diff: string, run: Run, repro: Repro | null): Promise<Verdict> {
   const e = eventsForIncident(inc.id, 1)[0]
   try {
     const before = await git.snapshot(wt)
@@ -149,7 +154,7 @@ async function reviewChange(inc: Incident, repo: Repo, engine: EngineName, wt: s
       effort: getSetting('review_effort').trim() || getSetting('fix_effort').trim() || undefined,
       timeoutSec: Number(getSetting('fix_timeout_sec')) || 1800,
       title: `review ${inc.service} ${inc.id.slice(-8)}`,
-      prompt: reviewPrompt({ error: e?.message ?? inc.title, payload: e?.payload ?? '', diff, testCmd: repo.test_cmd })
+      prompt: reviewPrompt({ error: e?.message ?? inc.title, payload: e?.payload ?? '', diff, testCmd: repo.test_cmd, repro })
     })
     run.cost += r.cost
     run.tokens += r.tokens
@@ -169,6 +174,35 @@ const NO_CHANGE_HINT = '如果核实后确认当前代码不需要修改（例�
 class NoChange extends Error {}
 class EmptyDiff extends Error {}
 
+// 独立核实 AI 声明的复现测试：修复后必须通过；业务代码换回修复前、只保留测试文件时必须失败，且失败方式与线上一致
+export async function checkRepro(inc: Incident, wt: string, decl: Declaration | null, changed: string[], timeoutSec: number, log: (l: string) => void): Promise<Repro> {
+  if (!decl) return { status: 'not_reproduced', reason: 'AI 没有说明复现情况' }
+  if (decl.kind === 'no-repro') return { status: 'skipped', reason: decl.reason }
+  if (decl.kind === 'invalid') return { status: 'not_reproduced', reason: decl.reason }
+  const base = { command: decl.command, files: decl.files }
+  if (!decl.files.some(f => changed.includes(f))) {
+    return { ...base, status: 'not_reproduced', reason: `声明的测试文件不在这次的改动里：${decl.files.join(', ')}` }
+  }
+  const e = eventsForIncident(inc.id, 1)[0]
+  const sig = signatureOf(e?.message ?? inc.title, e?.payload ?? '')
+  if (!sig.type && !sig.core) {
+    return { ...base, status: 'not_reproduced', reason: '线上报错里没有可核对的异常类型或错误信息，无法确认测试复现的是同一个问题' }
+  }
+  log(`[repro] 修复后运行复现测试：${decl.command}`)
+  const fixed = await execShell(decl.command, { cwd: wt, timeout: timeoutSec * 1000 })
+  if (fixed.code === 127) return { ...base, status: 'not_reproduced', reason: '复现命令在服务器上找不到', output: tail(fixed.stdout + fixed.stderr, 6000) }
+  if (fixed.code !== 0) return { ...base, status: 'not_reproduced', reason: `修复后复现测试仍然失败（退出码 ${fixed.code}）`, output: tail(fixed.stdout + fixed.stderr, 6000) }
+  log('[repro] 业务代码换回修复前的版本，再运行一次…')
+  const before = await git.withBaseSources(wt, decl.files, () => execShell(decl.command, { cwd: wt, timeout: timeoutSec * 1000 }))
+  const output = tail(before.stdout + before.stderr, 20000)
+  if (before.code === 0) return { ...base, status: 'not_reproduced', reason: '在修复前的代码上测试也能通过，没有复现出问题', output: tail(output, 6000) }
+  const miss = unmatched(sig, output)
+  if (miss.length) {
+    return { ...base, status: 'not_reproduced', reason: `修复前测试失败了，但失败方式和线上不一致：输出里没有${miss.join('、')}`, output: tail(output, 6000) }
+  }
+  return { ...base, status: 'reproduced', reason: `修复前失败，${describeSignature(sig)}与线上一致；修复后通过`, output: tail(output, 6000) }
+}
+
 async function processFix(inc: Incident): Promise<void> {
   // 有已回答的问题且现场还在，就接着原来的运行和会话做
   const pending = getQuestion(inc.id)
@@ -178,7 +212,7 @@ async function processFix(inc: Incident): Promise<void> {
   const resume = prior ? pending! : null
   const run: Run = prior ? { ...prior, status: 'running' } : {
     id: uid('run'), incident_id: inc.id, status: 'running', worktree: '', session_id: '',
-    diff: '', test_output: '', log: '', cost: 0, tokens: 0, error: '', review: '',
+    diff: '', test_output: '', log: '', cost: 0, tokens: 0, error: '', review: '', repro: '',
     started_at: ts(), finished_at: null
   }
   if (prior) updateRun(run.id, { status: 'running', finished_at: null })
@@ -190,6 +224,8 @@ async function processFix(inc: Incident): Promise<void> {
   let succeeded = false
   let paused = false
   let asked = resume?.round ?? 0
+  // AI 最近一次的复现说明；后续返修的回复不一定会重复
+  let declared: Declaration | null = null
   const repo = inc.repo_id ? getRepo(inc.repo_id) : null
   // 整个修复流程固定用同一引擎，中途改设置不影响会话续接
   const engine = resume?.engine ?? currentEngine()
@@ -212,6 +248,7 @@ async function processFix(inc: Incident): Promise<void> {
       run.tokens += r.tokens
       run.session_id = r.sessionId
       updateRun(run.id, { cost: run.cost, tokens: run.tokens, session_id: r.sessionId })
+      declared = parseDeclaration(r.text) ?? declared
       const ask = canAsk() ? parseAsk(r.text) : null
       if (ask) throw new NeedDecision(ask, r.sessionId)
       return r
@@ -254,6 +291,9 @@ async function processFix(inc: Incident): Promise<void> {
     let reworked = false
     let nudged = false
     let verdict: Verdict | null = null
+    const reproOn = reproActive(repo)
+    let repro: Repro | null = null
+    let reproReworked = false
     for (;;) {
       let staged: { diff: string; files: string[] }
       try {
@@ -300,10 +340,30 @@ async function processFix(inc: Incident): Promise<void> {
       updateRun(run.id, { test_output: v.output })
       if (v.ok) {
         log('[verify] 验证通过')
+        if (reproOn) {
+          try {
+            repro = await checkRepro(inc, wt, declared, staged.files, verifyTimeout, log)
+          } catch (re) {
+            // 工作区没还原就不能再往下提交；其他错误（如 git 版本太旧）只是核实没做成
+            if (re instanceof git.WorktreeNotRestored) throw re
+            repro = { status: 'not_reproduced', reason: `复现核实出错：${re instanceof Error ? re.message : String(re)}`.slice(0, 600) }
+          }
+          updateRun(run.id, { repro: JSON.stringify(repro) })
+          log(`[repro] ${reproLabel(repro)}：${repro.reason}`)
+          // 核实不成立就让 AI 修正一次；它判断复现不了（skipped）就不再追问
+          if (repro.status === 'not_reproduced' && !reproReworked) {
+            reproReworked = true
+            setStatus(inc.id, 'fixing')
+            result = await callEngine(declared
+              ? `${reworkPrompt(repro.reason, repro.output ?? '')}\n${SUMMARY_FORMAT}。`
+              : `${MISSING_DECLARATION}${SUMMARY_FORMAT}。`, result.sessionId)
+            continue
+          }
+        }
         if (getSetting('review_enabled') !== '1') break
         setStatus(inc.id, 'reviewing')
         log('[review] 另开会话审查改动…')
-        verdict = await reviewChange(inc, repo, engine, wt, staged.diff, run)
+        verdict = await reviewChange(inc, repo, engine, wt, staged.diff, run, repro)
         updateRun(run.id, { review: JSON.stringify(verdict) })
         log(`[review] ${verdict.pass ? '通过' : '未通过'}：${verdict.summary}${verdict.issues.map(i => `\n  - ${i}`).join('')}`)
         // 有具体意见就让修复引擎返工一次；审查本身出错则没什么可返工的
@@ -330,10 +390,11 @@ async function processFix(inc: Incident): Promise<void> {
 
     const forge = forgeOf(repo)
     const approved = !verdict || verdict.pass
-    // 直推主分支要同时满足：审查通过、配了测试命令（否则没有任何自动化验证兜底）
-    const direct = repo.policy === 'direct' && approved && !!repo.test_cmd.trim()
+    const reproduced = !reproOn || repro?.status === 'reproduced'
+    // 直推主分支要同时满足：审查通过、配了测试命令（否则没有任何自动化验证兜底）、开启复现时确实复现了
+    const direct = repo.policy === 'direct' && approved && !!repo.test_cmd.trim() && reproduced
     if (repo.policy === 'direct' && !direct) {
-      const why = approved ? '仓库没有配置测试命令' : 'AI 审查未通过'
+      const why = !approved ? 'AI 审查未通过' : !repo.test_cmd.trim() ? '仓库没有配置测试命令' : '没有复现出线上错误'
       audit(inc.id, 'direct_downgraded', { note: `${why}，没有推到主分支，改为提交分支待人工合并` })
       log(`[push] ${why}，不直推主分支`)
     }
@@ -358,6 +419,7 @@ async function processFix(inc: Incident): Promise<void> {
             `- 累计事件: ${inc.event_count}`,
             inc.decision?.hypothesis ? `- 根因假设: ${inc.decision.hypothesis}` : '',
             `- ${label} 会话: ${result.sessionId}`,
+            repro ? `\n## 复现：${reproLabel(repro)}\n${repro.reason}${repro.command ? `\n\n复现命令：\`${repro.command}\`` : ''}${repro.files?.length ? `\n测试文件：${repro.files.map(f => `\`${f}\``).join('、')}` : ''}` : '',
             verdict ? `\n## AI 审查：${verdict.pass ? '通过' : '未通过'}\n${verdict.summary}${verdict.issues.map(i => `\n- ${i}`).join('')}` : '',
             '',
             repo.test_cmd.trim() ? '验证命令已通过。请人工审查后合并。' : '仓库没有配置测试命令，改动未经测试。请人工审查后合并。'

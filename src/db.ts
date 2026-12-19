@@ -48,7 +48,8 @@ CREATE TABLE IF NOT EXISTS runs(
   worktree TEXT NOT NULL DEFAULT '', session_id TEXT NOT NULL DEFAULT '',
   diff TEXT NOT NULL DEFAULT '', test_output TEXT NOT NULL DEFAULT '', log TEXT NOT NULL DEFAULT '',
   cost REAL NOT NULL DEFAULT 0, tokens INTEGER NOT NULL DEFAULT 0, error TEXT NOT NULL DEFAULT '',
-  started_at TEXT NOT NULL, finished_at TEXT, review TEXT NOT NULL DEFAULT ''
+  started_at TEXT NOT NULL, finished_at TEXT, review TEXT NOT NULL DEFAULT '',
+  repro TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS audit(
   id TEXT PRIMARY KEY, incident_id TEXT NOT NULL, kind TEXT NOT NULL,
@@ -116,6 +117,7 @@ export const SETTING_DEFAULTS: Record<string, string> = {
   kill_switch: '0',
   allow_questions: '1',
   review_enabled: '1',
+  repro_enabled: '1',
   review_model: '',
   fix_effort: '',
   review_effort: ''
@@ -136,6 +138,9 @@ export function initDb(dir: string): void {
   const runCols = db.prepare('PRAGMA table_info(runs)').all() as { name: string }[]
   if (!runCols.some(c => c.name === 'review')) {
     db.exec("ALTER TABLE runs ADD COLUMN review TEXT NOT NULL DEFAULT ''")
+  }
+  if (!runCols.some(c => c.name === 'repro')) {
+    db.exec("ALTER TABLE runs ADD COLUMN repro TEXT NOT NULL DEFAULT ''")
   }
   const rcols = db.prepare('PRAGMA table_info(repos)').all() as { name: string }[]
   if (!rcols.some(c => c.name === 'tools')) {
@@ -420,7 +425,7 @@ export function insertRun(run: Run): void {
 }
 
 export function updateRun(id: string, patch: Partial<Run>): void {
-  const cols = new Set(['status', 'worktree', 'session_id', 'diff', 'test_output', 'log', 'cost', 'tokens', 'error', 'finished_at', 'review'])
+  const cols = new Set(['status', 'worktree', 'session_id', 'diff', 'test_output', 'log', 'cost', 'tokens', 'error', 'finished_at', 'review', 'repro'])
   const sets: string[] = []
   const vals: any[] = []
   for (const [k, v] of Object.entries(patch)) {

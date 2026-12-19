@@ -97,6 +97,8 @@ export interface Run {
   error: string
   // AI 审查结论（JSON），未审查为空
   review: string
+  // 复现核实结论（JSON），未开启或未核实为空
+  repro: string
   started_at: string
   finished_at: string | null
 }

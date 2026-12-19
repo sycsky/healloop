@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { exec, redact } from './util.js'
 import { authedUrl, tokenSecrets } from './forge.js'
@@ -36,7 +36,9 @@ async function git(args: string[], cwd?: string, secrets: string[] = []): Promis
     })
     return redact(stdout + stderr, secrets)
   } catch (e: any) {
-    throw new Error(redact(`git ${args[0]} 失败: ${e.stderr || e.message}`, secrets))
+    // 跳过 --literal-pathspecs、-C <目录> 这类全局参数，报出真正的子命令
+    const sub = args.find((a, i) => !a.startsWith('-') && !['-C', '--git-dir'].includes(args[i - 1])) ?? args[0]
+    throw new Error(redact(`git ${sub} 失败: ${e.stderr || e.message}`, secrets))
   }
 }
 
@@ -125,6 +127,41 @@ export async function stageAndDiff(wt: string): Promise<{ diff: string; files: s
   }
   const diff = await git(['-C', wt, 'diff', '--cached'])
   return { diff, files }
+}
+
+// 换回修复后的版本失败：工作区状态不可信，修复流程必须中止
+export class WorktreeNotRestored extends Error {}
+
+// 复现核实：业务代码临时换回修复前（HEAD）的版本，只保留 keep 里的测试文件，跑完换回修复后的版本。
+// 修复后的状态一直在暂存区里（stageAndDiff 已 add -A），换回时从暂存区取；最后核对工作区和开始时完全一致
+export async function withBaseSources<T>(wt: string, keep: string[], fn: () => Promise<T>): Promise<T> {
+  const lit = ['--literal-pathspecs', '-C', wt]
+  const changed = (await git([...lit, 'diff', '--cached', '--no-renames', '--name-only'])).split('\n').map(s => s.trim()).filter(Boolean)
+  const keepSet = new Set(keep)
+  const src = changed.filter(f => !keepSet.has(f))
+  if (!src.length) return fn()
+  const list = async (args: string[]) => new Set((await git([...lit, ...args, '--', ...src])).split('\n').map(s => s.trim()).filter(Boolean))
+  const inHead = await list(['ls-tree', '-r', '--name-only', 'HEAD'])
+  const inIndex = await list(['ls-files'])
+  // 只核对换过的文件：测试运行可能顺带生成 __pycache__、覆盖率报告之类的文件，与此无关
+  const contents = () => src.map(f => existsSync(join(wt, f)) ? readFileSync(join(wt, f)).toString('base64') : null)
+  const before = contents()
+  const swap = async (have: Set<string>, args: string[]) => {
+    for (const f of src) if (!have.has(f)) rmSync(join(wt, f), { force: true })
+    const present = src.filter(f => have.has(f))
+    if (present.length) await git([...lit, 'restore', ...args, '--worktree', '--', ...present])
+  }
+  try {
+    await swap(inHead, ['--source=HEAD'])
+    return await fn()
+  } finally {
+    try {
+      await swap(inIndex, [])
+    } catch (e) {
+      throw new WorktreeNotRestored(`复现核实后工作区没能还原成修复后的状态，已中止：${e instanceof Error ? e.message : e}`)
+    }
+    if (contents().some((c, i) => c !== before[i])) throw new WorktreeNotRestored('复现核实后工作区没能还原成修复后的状态，已中止')
+  }
 }
 
 // 工作区当前状态的快照，用来确认审查期间代码没被动过

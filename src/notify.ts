@@ -1,6 +1,7 @@
 import { audit, auditForIncident, eventsForIncident, getQuestion, getRepo, getSetting, listRepos, pushedDirectly, runsForIncident, setSetting } from './db.js'
 import { createAction } from './actions.js'
 import type { Verdict } from './review.js'
+import { label as reproLabel, type Repro } from './repro.js'
 import { matchRepo } from './triage.js'
 import { bus } from './bus.js'
 import { commitUrl, compareUrl, forgeOf, prNoun } from './forge.js'
@@ -75,6 +76,7 @@ function buildCard(inc: Incident, meta: { title: string; color: Card['color'] })
   const done = inc.status === 'pushed' || inc.status === 'pr_opened'
   const direct = inc.status === 'pushed' && pushedDirectly(inc.id)
   const verdict = done && runsForIncident(inc.id)[0]?.review ? JSON.parse(runsForIncident(inc.id)[0].review) as Verdict : null
+  const repro = done && runsForIncident(inc.id)[0]?.repro ? JSON.parse(runsForIncident(inc.id)[0].repro) as Repro : null
   const rejected = !!verdict && !verdict.pass
   const held = done ? auditForIncident(inc.id).filter(a => a.kind === 'direct_downgraded').pop() : undefined
   const reason = inc.status === 'pr_opened' || inc.status === 'waiting' ? '' : reasonOf(inc)
@@ -114,6 +116,7 @@ function buildCard(inc: Incident, meta: { title: string; color: Card['color'] })
       ...(summary ? ['', safe(summary, 800)] : []),
       ...(files.length ? ['改动文件:', ...files] : []),
       ...(held ? [`注意: ${JSON.parse(held.detail).note}`] : []),
+      ...(repro ? [`复现: ${reproLabel(repro)}。${safe(repro.reason, 400)}`] : []),
       ...(verdict ? [`审查: ${verdict.pass ? '通过' : '未通过'}。${safe(verdict.summary, 600)}`] : []),
       ...(rejected ? verdict!.issues.slice(0, 5).map(i => `- ${safe(i, 300)}`) : []),
       ...(q ? ['', `问题: ${safe(q.question, 600)}`, ...q.options.map((o, i) => `${i + 1}. ${safe(o, 300)}`), '', '都不合适的话，打开事件输入你的答复。'] : [])

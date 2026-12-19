@@ -130,3 +130,4 @@ details summary { cursor: pointer; color: var(--muted); font-size: 12px; }
 .guide-box summary { cursor: pointer; color: var(--accent); font-size: 13px; }
 .channel { border-top: 1px solid var(--border); padding: 10px 0 4px; }
 .channel-title { display: flex; align-items: center; justify-content: space-between; font-weight: 600; font-size: 13px; margin-bottom: 6px; }
+.warn-text { color: var(--orange); font-size: 12px; margin-top: 8px; }

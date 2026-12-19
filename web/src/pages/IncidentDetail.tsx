@@ -21,6 +21,18 @@ function ReviewResult({ review }: { review: string }) {
   )
 }
 
+function ReproResult({ repro }: { repro: string }) {
+  const r = JSON.parse(repro) as { status: string; reason: string; command?: string; files?: string[]; output?: string }
+  const title = r.status === 'reproduced' ? '已复现' : r.status === 'skipped' ? '未复现（AI 判断无法用测试复现）' : '未复现'
+  return (
+    <div style={{ marginBottom: 8 }}>
+      <div className={r.status === 'reproduced' ? 'ok-text' : 'warn-text'}>复现：{title}。{r.reason}</div>
+      {r.command && <div className="muted mono" style={{ fontSize: 12 }}>命令：{r.command}{r.files?.length ? `　测试文件：${r.files.join(', ')}` : ''}</div>}
+      {r.output && <details><summary>修复前代码上的运行输出</summary><pre className="pre-box">{r.output}</pre></details>}
+    </div>
+  )
+}
+
 export default function IncidentDetail({ id, tick }: { id: string; tick: number }) {
   const [data, setData] = useState<Detail | null>(null)
   const [liveLogs, setLiveLogs] = useState<Record<string, string[]>>({})
@@ -148,6 +160,7 @@ export default function IncidentDetail({ id, tick }: { id: string; tick: number 
         <Card key={run.id} title={`修复运行 ${run.id.slice(-8)}`}
           extra={<span>{run.status} · tokens {run.tokens} · ${run.cost.toFixed(4)} · {fmtTime(run.started_at)}</span>}>
           {run.error && <div className="error-text" style={{ marginBottom: 8 }}>{run.error}</div>}
+          {run.repro && <ReproResult repro={run.repro} />}
           {run.review && <ReviewResult review={run.review} />}
           <div className="section-sub">实时日志</div>
           <pre className="pre-box">{(liveLogs[run.id]?.length ? liveLogs[run.id].join('\n') : run.log) || '（无日志）'}</pre>
