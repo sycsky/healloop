@@ -32,13 +32,16 @@ export function recoverChats(): void {
   }
 }
 
-export function startChat(sessionId: string | undefined, text: string): { sessionId: string } | null {
+// 页面上下文：用户在事件或仓库页打开助手时附带。label 显示在消息下面，prompt 拼在发给模型的消息前面
+export interface ChatContext { label: string; prompt: string }
+
+export function startChat(sessionId: string | undefined, text: string, context?: ChatContext): { sessionId: string } | null {
   const existing = sessionId ? getChatSession(sessionId) : null
   if (existing && running.has(existing.id)) return null
   const session = existing ?? createChatSession(text.slice(0, 30))
   const id = session.id
   const reply = { role: 'assistant', parts: [] as ChatEvent[], status: 'running', error: '', ts: now() }
-  const messages = [...session.messages, { role: 'user', text, ts: now() }, reply]
+  const messages = [...session.messages, { role: 'user', text, ...(context ? { context: context.label } : {}), ts: now() }, reply]
   const save = () => updateChatSession(id, { messages })
   updateChatSession(id, { messages, title: session.messages.length ? session.title : text.slice(0, 30) })
 
@@ -53,7 +56,7 @@ export function startChat(sessionId: string | undefined, text: string): { sessio
     save()
   }
 
-  void authorChat(text, session.opencode_sid, {
+  void authorChat(context ? `${context.prompt}\n\n${text}` : text, session.opencode_sid, {
     onEvent,
     onSession: sid => updateChatSession(id, { opencode_sid: sid }),
     signal: abort.signal

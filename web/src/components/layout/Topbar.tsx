@@ -1,12 +1,14 @@
 import { Fragment, useState } from 'react'
+import { useIsMutating } from '@tanstack/react-query'
 import { Link, useRouterState } from '@tanstack/react-router'
-import { Menu, Sparkles } from 'lucide-react'
+import { Menu, Search, Sparkles } from 'lucide-react'
 import { useHealth, useKillSwitch, useRepo, useSource } from '@/lib/queries'
 import { useStreamStatus } from '@/lib/live'
 import { cn, shortId } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/menu'
 import { SECTIONS } from '@/features/settings/SettingsPage'
+import { useShell } from './shell'
 
 const TITLES: Record<string, string> = { '/': '概览', '/incidents': '事件', '/repos': '仓库', '/sources': '日志源', '/settings': '设置' }
 
@@ -39,10 +41,30 @@ function Crumbs() {
   )
 }
 
+// 停机 / 恢复前确认；顶栏开关和命令面板共用
+export function KillSwitchConfirm({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+  const { data: health } = useHealth()
+  const toggle = useKillSwitch()
+  const stopped = !!health?.killSwitch
+  return (
+    <ConfirmDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title={stopped ? '恢复流水线？' : '开启停机开关？'}
+      description={stopped
+        ? '恢复后会继续自动分诊和修复新的报错，停机期间收到的报错也会开始处理。'
+        : '开启后不再自动分诊和修复新的报错，报错照常记录。已经在跑的修复会继续跑完。'}
+      confirmText={stopped ? '恢复运行' : '停机'}
+      danger={!stopped}
+      onConfirm={() => toggle.mutate(!stopped)}
+    />
+  )
+}
+
 // 全局停机开关：任何页面都能看到流水线是否在运行
 function KillSwitch() {
   const { data: health } = useHealth()
-  const toggle = useKillSwitch()
+  const pending = useIsMutating({ mutationKey: ['kill-switch'] }) > 0
   const [confirm, setConfirm] = useState(false)
   if (!health) return <span className="h-9 w-36 rounded-full bg-surface-2" />
   const stopped = health.killSwitch
@@ -50,7 +72,7 @@ function KillSwitch() {
     <>
       <button
         onClick={() => setConfirm(true)}
-        disabled={toggle.isPending}
+        disabled={pending}
         aria-label={stopped ? '已停机，点击恢复流水线' : '流水线运行中，点击停机'}
         className={cn('flex h-9 items-center gap-2 rounded-full border px-3.5 text-[13px] transition-colors',
           stopped ? 'border-bad/40 bg-bad/10 text-bad hover:bg-bad/15' : 'border-line bg-surface text-fg hover:border-line-strong')}>
@@ -58,23 +80,17 @@ function KillSwitch() {
         <span>{stopped ? '已停机' : <><span className="hidden sm:inline">流水线</span>运行中</>}</span>
         <span className="hidden text-fg-3 sm:inline">· {stopped ? '恢复' : '停机'}</span>
       </button>
-      <ConfirmDialog
-        open={confirm}
-        onOpenChange={setConfirm}
-        title={stopped ? '恢复流水线？' : '开启停机开关？'}
-        description={stopped
-          ? '恢复后会继续自动分诊和修复新的报错，停机期间收到的报错也会开始处理。'
-          : '开启后不再自动分诊和修复新的报错，报错照常记录。已经在跑的修复会继续跑完。'}
-        confirmText={stopped ? '恢复运行' : '停机'}
-        danger={!stopped}
-        onConfirm={() => toggle.mutate(!stopped)}
-      />
+      <KillSwitchConfirm open={confirm} onOpenChange={setConfirm} />
     </>
   )
 }
 
-export function Topbar({ onMenu, onAskAi, aiOpen }: { onMenu: () => void; onAskAi: () => void; aiOpen: boolean }) {
+const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.userAgent)
+export const PALETTE_KEY = isMac ? '⌘K' : 'Ctrl K'
+
+export function Topbar({ onMenu }: { onMenu: () => void }) {
   const stream = useStreamStatus()
+  const shell = useShell()
   return (
     <header className="sticky top-0 z-30 flex min-h-[60px] items-center gap-3 border-b border-surface-3 bg-bg/85 px-4 backdrop-blur md:px-7">
       <Button variant="ghost" size="icon-sm" className="md:hidden" onClick={onMenu} aria-label="打开导航"><Menu /></Button>
@@ -85,8 +101,14 @@ export function Topbar({ onMenu, onAskAi, aiOpen }: { onMenu: () => void; onAskA
           <span className="size-1.5 rounded-full bg-warn" />实时连接中断，正在重连
         </span>
       )}
+      <button onClick={shell.openPalette} aria-label={`搜索或跳转（${PALETTE_KEY}）`} aria-keyshortcuts={isMac ? 'Meta+K' : 'Control+K'}
+        className="flex h-9 items-center gap-2 rounded-lg border border-line bg-surface px-2.5 text-[13px] text-fg-3 transition-colors hover:border-line-strong hover:text-fg-2 lg:w-56">
+        <Search className="size-4 shrink-0" />
+        <span className="hidden flex-1 text-left lg:inline">搜索或跳转…</span>
+        <kbd className="hidden rounded border border-line px-1.5 font-sans text-[11px] text-fg-3 lg:inline">{PALETTE_KEY}</kbd>
+      </button>
       <KillSwitch />
-      <Button onClick={onAskAi} aria-pressed={aiOpen} className={cn(aiOpen && 'border-accent/50 bg-accent/10')}>
+      <Button onClick={shell.toggleAssistant} aria-pressed={shell.assistantOpen} aria-label="问 AI" className={cn(shell.assistantOpen && 'border-accent/50 bg-accent/10')}>
         <Sparkles className="text-accent" />
         <span className="hidden sm:inline">问 AI</span>
       </Button>

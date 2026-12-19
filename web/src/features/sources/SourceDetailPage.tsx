@@ -204,7 +204,7 @@ export function SourceDetailPage() {
     return (
       <div className="flex flex-col gap-5">
         <div className="flex gap-3"><Skeleton className="size-10" /><div className="flex-1"><Skeleton className="h-6 w-56" /><Skeleton className="mt-2 h-4 w-72" /></div></div>
-        <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_340px]"><Skeleton className="h-72 rounded-xl" /><Skeleton className="h-40 rounded-xl" /></div>
+        <div className="grid gap-5 @3xl:grid-cols-[minmax(0,1fr)_340px]"><Skeleton className="h-72 rounded-xl" /><Skeleton className="h-40 rounded-xl" /></div>
       </div>
     )
   }
@@ -243,7 +243,7 @@ export function SourceDetailPage() {
 
       {search.setup && <Stepper step={3} />}
 
-      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
+      <div className="grid items-start gap-5 @3xl:grid-cols-[minmax(0,1fr)_340px]">
         <div className="flex min-w-0 flex-col gap-5">
           <Card className="flex flex-col gap-3 p-5">
             <CardHeader title="接入地址" extra={<span className="inline-flex items-center gap-1.5 text-xs text-fg-3"><KeyRound className="size-3.5" />{verifyLabel(s)}</span>} />
@@ -272,7 +272,7 @@ export function SourceDetailPage() {
           )}
         </div>
 
-        <div className="flex flex-col gap-4 lg:sticky lg:top-[76px]">
+        <div className="flex flex-col gap-4 @3xl:sticky @3xl:top-[76px]">
           <ConnectionStatus source={s}
             hint={(state === 'waiting' || state === 'ignored') && <div className="mt-1 flex flex-col gap-2 border-t border-line pt-3"><span className="text-xs font-medium text-fg">想马上验证？</span><TestHint kind={s.kind} url={url} secret={s.secret} /></div>}
             done={search.setup && <Button variant="primary" size="sm" className="self-start" onClick={finish}><Check />完成接入</Button>} />

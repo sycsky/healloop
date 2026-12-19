@@ -93,7 +93,7 @@ export function SkillsTab({ repo }: { repo: RepoView }) {
           <p className="m-0 max-w-md text-[13px] text-fg-3">没有技能也能修复。报错信息不够、需要查日志或数据才能定位的仓库，加一两个技能效果会好很多。</p>
         </Card>
       ) : (
-        <div className="grid gap-3 lg:grid-cols-2">
+        <div className="grid gap-3 @3xl:grid-cols-2">
           {skills.map(s => (
             <Card key={s.name} className="flex flex-col gap-2 p-4">
               <div className="flex items-start gap-2">

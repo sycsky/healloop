@@ -77,13 +77,13 @@ function Row({ inc, repoName, now }: { inc: IncidentListItem; repoName: string; 
         </div>
       </td>
       <td><Progress inc={inc} /></td>
-      <td>
+      <td className="hidden @4xl:table-cell">
         <div className="flex flex-wrap gap-1">
           {verdicts.length ? verdicts.map(v => <Tag key={v.label} tone={v.tone}>{v.label}</Tag>) : <span className="text-fg-3">—</span>}
         </div>
       </td>
-      <td className="text-right font-mono text-[13px]">{compactNumber(inc.event_count)}</td>
-      <td>
+      <td className="hidden @4xl:table-cell text-right font-mono text-[13px]">{compactNumber(inc.event_count)}</td>
+      <td className="hidden @4xl:table-cell">
         {inc.pr_url
           ? <a href={inc.pr_url} target="_blank" rel="noreferrer" className="font-mono text-[13px] text-accent-fg no-underline hover:underline">{prNum ? `#${prNum}` : 'PR'}</a>
           : <span className="text-fg-3">—</span>}
@@ -163,15 +163,16 @@ export function InboxPage() {
             </Card>
           ) : (
             <Card className="overflow-x-auto">
-              <table className="w-full min-w-[960px] table-fixed border-separate border-spacing-0">
+              {/* 内容区窄（手机、助手抽屉停靠）时收起核实、报错数、PR 三列，留下状态、问题、进度、更新 */}
+              <table className="w-full min-w-[700px] table-fixed border-separate border-spacing-0 @4xl:min-w-[960px]">
                 <colgroup>
-                  <col className="w-[120px]" /><col /><col className="w-[160px]" /><col className="w-[190px]" />
-                  <col className="w-[76px]" /><col className="w-[72px]" /><col className="w-[112px]" />
+                  <col className="w-[120px]" /><col /><col className="w-[160px]" /><col className="hidden w-[190px] @4xl:table-column" />
+                  <col className="hidden w-[76px] @4xl:table-column" /><col className="hidden w-[72px] @4xl:table-column" /><col className="w-[112px]" />
                 </colgroup>
                 <thead>
                   <tr className="[&>th]:border-b [&>th]:border-line [&>th]:px-4 [&>th]:py-2.5 [&>th]:text-left [&>th]:text-xs [&>th]:font-medium [&>th]:text-fg-3">
-                    <th scope="col">状态</th><th scope="col">问题</th><th scope="col">进度</th><th scope="col">核实</th>
-                    <th scope="col" className="!text-right">报错数</th><th scope="col">PR</th><th scope="col">更新</th>
+                    <th scope="col">状态</th><th scope="col">问题</th><th scope="col">进度</th><th scope="col" className="hidden @4xl:table-cell">核实</th>
+                    <th scope="col" className="hidden @4xl:table-cell !text-right">报错数</th><th scope="col" className="hidden @4xl:table-cell">PR</th><th scope="col">更新</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -180,8 +181,8 @@ export function InboxPage() {
                       <td><Skeleton className="h-5 w-16" /></td>
                       <td><Skeleton className="h-4 w-4/5" /><Skeleton className="mt-2 h-3 w-1/3" /></td>
                       <td><Skeleton className="h-1 w-24" /><Skeleton className="mt-2 h-3 w-16" /></td>
-                      <td><Skeleton className="h-5 w-24" /></td><td><Skeleton className="ml-auto h-4 w-8" /></td>
-                      <td><Skeleton className="h-4 w-10" /></td><td><Skeleton className="h-4 w-16" /></td>
+                      <td className="hidden @4xl:table-cell"><Skeleton className="h-5 w-24" /></td><td className="hidden @4xl:table-cell"><Skeleton className="ml-auto h-4 w-8" /></td>
+                      <td className="hidden @4xl:table-cell"><Skeleton className="h-4 w-10" /></td><td><Skeleton className="h-4 w-16" /></td>
                     </tr>
                   ))}
                   {data?.items.map(inc => <Row key={inc.id} inc={inc} repoName={repoName(inc.repo_id)} now={now} />)}

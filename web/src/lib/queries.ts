@@ -1,9 +1,9 @@
-import { keepPreviousData, QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, QueryClient, queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import {
   del, get, post, put,
   type Health, type IncidentDetail, type IncidentGroup, type IncidentPage, type Overview, type Repo, type RepoView, type Selftest,
-  type ClaudeAuthInfo, type SourceDetail, type SourceView, type Stats, type UpgradeInfo
+  type ChatSession, type ChatSessionMeta, type ClaudeAuthInfo, type SourceDetail, type SourceView, type Stats, type UpgradeInfo
 } from '../api.js'
 import { errorText } from './utils.js'
 
@@ -27,7 +27,8 @@ export const useClaudeAuth = (enabled = true) =>
 
 export const useRepos = () => useQuery({ queryKey: ['repos'], queryFn: () => get<RepoView[]>('/api/repos'), staleTime: 60_000 })
 
-export const useRepo = (id: string) => useQuery({ queryKey: ['repos', id], queryFn: () => get<RepoView>(`/api/repos/${id}`) })
+export const repoQuery = (id: string) => queryOptions({ queryKey: ['repos', id], queryFn: () => get<RepoView>(`/api/repos/${id}`) })
+export const useRepo = (id: string) => useQuery(repoQuery(id))
 
 interface MutationOpts<V> {
   done?: string | ((v: V) => string)
@@ -113,8 +114,8 @@ export function useIncidentPage(p: InboxParams) {
   })
 }
 
-export const useIncident = (id: string) =>
-  useQuery({ queryKey: ['incident', id], queryFn: () => get<IncidentDetail>(`/api/incidents/${id}`) })
+export const incidentQuery = (id: string) => queryOptions({ queryKey: ['incident', id], queryFn: () => get<IncidentDetail>(`/api/incidents/${id}`) })
+export const useIncident = (id: string) => useQuery(incidentQuery(id))
 
 // 事件详情页上的操作：成功后重拉这个事件和列表
 export function useIncidentAction(id: string) {
@@ -136,6 +137,7 @@ export function useIncidentAction(id: string) {
 export function useKillSwitch() {
   const qc = useQueryClient()
   return useMutation({
+    mutationKey: ['kill-switch'],
     mutationFn: (on: boolean) => put('/api/settings', { kill_switch: on ? '1' : '0' }),
     onSuccess: (_d, on) => {
       toast.success(on ? '已停机：不再自动分诊和修复新的报错' : '流水线已恢复运行')
@@ -144,3 +146,15 @@ export function useKillSwitch() {
     onError: e => { toast.error(errorText(e)) }
   })
 }
+
+// AI 助手：会话列表只在抽屉打开时拉；回复生成中每秒重拉当前会话
+export const useChatSessions = (enabled: boolean) =>
+  useQuery({ queryKey: ['chat'], queryFn: () => get<ChatSessionMeta[]>('/api/chat/sessions'), enabled })
+
+export const useChatSession = (id: string | null, enabled: boolean) => useQuery({
+  queryKey: ['chat', id],
+  queryFn: () => get<ChatSession>(`/api/chat/sessions/${id}`),
+  enabled: enabled && !!id,
+  retry: false,
+  refetchInterval: q => q.state.data?.messages.at(-1)?.status === 'running' ? 1000 : false
+})

@@ -25,7 +25,7 @@ function RepoRow({ r }: { r: RepoView }) {
   return (
     <li>
       <Link to="/repos/$id" params={{ id: r.id }}
-        className="group grid grid-cols-1 gap-x-6 gap-y-2.5 px-5 py-4 text-fg no-underline transition-colors hover:bg-surface-2/60 md:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,1fr)_auto] md:items-center">
+        className="group grid grid-cols-1 gap-x-6 gap-y-2.5 px-5 py-4 text-fg no-underline transition-colors hover:bg-surface-2/60 @2xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,1fr)_auto] @2xl:items-center">
         <div className="flex min-w-0 items-start gap-3">
           <span className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg border border-line bg-surface-2 text-fg-2"><FolderGit2 className="size-4" /></span>
           <div className="min-w-0">
@@ -55,14 +55,14 @@ function RepoRow({ r }: { r: RepoView }) {
             : <div className="flex items-center gap-1 text-warn"><AlertTriangle className="size-3.5" />没有测试命令</div>}
         </div>
 
-        <div className="flex items-center gap-4 text-xs text-fg-3 md:justify-end">
-          <div className="md:text-right">
+        <div className="flex items-center gap-4 text-xs text-fg-3 @2xl:justify-end">
+          <div className="@2xl:text-right">
             <div><span className="font-medium text-fg tabular-nums">{r.stats.incidents_30d}</span> 个事件 · 修复 <span className="text-fg tabular-nums">{r.stats.fixed_30d}</span></div>
             <div className="mt-0.5">{r.stats.attention > 0
               ? <span className="text-warn">{r.stats.attention} 个要处理</span>
               : r.stats.last_incident_at ? `最近 ${relativeTime(r.stats.last_incident_at)}` : '近 30 天没有'}</div>
           </div>
-          <ChevronRight className="hidden size-4 text-fg-3 transition-transform group-hover:translate-x-0.5 md:block" aria-hidden />
+          <ChevronRight className="hidden size-4 text-fg-3 transition-transform group-hover:translate-x-0.5 @2xl:block" aria-hidden />
         </div>
       </Link>
     </li>

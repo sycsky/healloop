@@ -48,7 +48,7 @@ export function DetailsCard({ inc, repo }: { inc: Incident; repo?: Repo }) {
 }
 
 // 各种来源把堆栈放在不同字段，挑最像的一个
-function stackOf(e: EventRow): string {
+export function stackOf(e: EventRow): string {
   const p = parseJson<Record<string, unknown>>(e.payload)
   const pick = (o: unknown): string => {
     if (!o || typeof o !== 'object') return ''

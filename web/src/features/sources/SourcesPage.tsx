@@ -17,7 +17,7 @@ function SourceRow({ s, repoName }: { s: SourceView; repoName: string }) {
   return (
     <li>
       <Link to="/sources/$id" params={{ id: s.id }}
-        className="group grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-6 gap-y-2 px-5 py-4 text-fg no-underline transition-colors hover:bg-surface-2/60 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_auto]">
+        className="group grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-6 gap-y-2 px-5 py-4 text-fg no-underline transition-colors hover:bg-surface-2/60 @2xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_auto]">
         <div className="flex min-w-0 items-center gap-3">
           <KindIcon kind={s.kind} />
           <div className="min-w-0">
@@ -25,14 +25,14 @@ function SourceRow({ s, repoName }: { s: SourceView; repoName: string }) {
             <div className="mt-0.5 truncate text-xs text-fg-3">{KINDS[s.kind]?.label ?? s.kind} · {repoName}</div>
           </div>
         </div>
-        <div className="col-span-2 row-start-2 flex min-w-0 items-center gap-2 text-xs md:col-span-1 md:row-start-auto">
+        <div className="col-span-2 row-start-2 flex min-w-0 items-center gap-2 text-xs @2xl:col-span-1 @2xl:row-start-auto">
           <span className={cn('size-2 shrink-0 rounded-full', c.dot)} aria-hidden />
           <span className={c.text}>{c.label}</span>
           {s.stats.last_at && state !== 'off' && <span className="truncate text-fg-3">· 最近 {relativeTime(s.stats.last_at)}</span>}
         </div>
         <div className="flex items-center gap-4 text-xs text-fg-3">
           <span className="text-right"><span className="font-medium text-fg tabular-nums">{s.stats.events_24h}</span> 条 / 24 小时</span>
-          <ChevronRight className="hidden size-4 transition-transform group-hover:translate-x-0.5 md:block" aria-hidden />
+          <ChevronRight className="hidden size-4 transition-transform group-hover:translate-x-0.5 @2xl:block" aria-hidden />
         </div>
       </Link>
     </li>
@@ -41,7 +41,7 @@ function SourceRow({ s, repoName }: { s: SourceView; repoName: string }) {
 
 function KindPicker({ compact }: { compact?: boolean }) {
   return (
-    <div className={cn('grid gap-3', compact ? 'sm:grid-cols-2 xl:grid-cols-4' : 'sm:grid-cols-2')}>
+    <div className={cn('grid gap-3', compact ? 'sm:grid-cols-2 @4xl:grid-cols-4' : 'sm:grid-cols-2')}>
       {KIND_ORDER.map(k => (
         <Link key={k} to="/sources/new" search={{ kind: k }}
           className="group flex items-start gap-3 rounded-xl border border-line bg-surface p-4 text-fg no-underline transition-colors hover:border-accent/60 hover:bg-accent/[0.04] focus-visible:ring-3 focus-visible:ring-accent/40 focus-visible:outline-none">

@@ -44,7 +44,7 @@ function Tiles({ d }: { d: Overview }) {
   const fixDiff = p && c.medianFixMs != null && p.medianFixMs != null ? c.medianFixMs - p.medianFixMs : NaN
   const budget = d.today.budget
   return (
-    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 @4xl:grid-cols-4">
       <StatTile label="新问题" value={c.created}
         delta={p && <Delta diff={c.created - p.created} vs={vs} text={`${c.created >= p.created ? '+' : '−'}${Math.abs(c.created - p.created)}`} />}
         foot={<Sparkline values={d.series.map(s => OUTCOMES.reduce((n, o) => n + s[o.key], 0))} label={`近 ${d.days} 天每天的新问题数`} />} />
@@ -71,8 +71,8 @@ function Tiles({ d }: { d: Overview }) {
 function OverviewSkeleton() {
   return (
     <div className="flex flex-col gap-5" aria-busy>
-      <div className="grid gap-5 lg:grid-cols-2"><Skeleton className="h-64 rounded-xl" /><Skeleton className="h-64 rounded-xl" /></div>
-      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">{[0, 1, 2, 3].map(i => <Skeleton key={i} className="h-28 rounded-xl" />)}</div>
+      <div className="grid gap-5 @3xl:grid-cols-2"><Skeleton className="h-64 rounded-xl" /><Skeleton className="h-64 rounded-xl" /></div>
+      <div className="grid grid-cols-2 gap-3 @4xl:grid-cols-4">{[0, 1, 2, 3].map(i => <Skeleton key={i} className="h-28 rounded-xl" />)}</div>
       <Skeleton className="h-80 rounded-xl" />
     </div>
   )
@@ -104,7 +104,7 @@ export function OverviewPage() {
       {d && (
         <>
           {/* 现在的状态 */}
-          <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
+          <div className="grid grid-cols-1 items-start gap-5 @3xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
             <AttentionPanel data={d} />
             <div className="flex min-w-0 flex-col gap-5">
               <ActivePanel data={d} />

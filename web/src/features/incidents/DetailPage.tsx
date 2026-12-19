@@ -123,7 +123,7 @@ function Overview({ d, run, fresh, onTab }: {
           )}
 
           {showResults && (
-            <div className="grid gap-3 md:grid-cols-3">
+            <div className="grid gap-3 @2xl:grid-cols-3">
               <ReproCard run={run} />
               <AttackCard run={run} />
               <ReviewCard run={run} />
@@ -168,7 +168,7 @@ function DetailSkeleton() {
   return (
     <div className="flex flex-col gap-5" aria-busy>
       <div className="flex flex-col gap-3"><Skeleton className="h-5 w-40" /><Skeleton className="h-7 w-2/3" /><Skeleton className="h-4 w-80" /></div>
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
+      <div className="grid gap-5 @3xl:grid-cols-[minmax(0,1fr)_320px]">
         <div className="flex flex-col gap-4"><Skeleton className="h-28 rounded-xl" /><Skeleton className="h-10 w-96" /><Skeleton className="h-64 rounded-xl" /></div>
         <div className="flex flex-col gap-4"><Skeleton className="h-72 rounded-xl" /><Skeleton className="h-48 rounded-xl" /></div>
       </div>
@@ -275,7 +275,7 @@ export function DetailPage() {
         </div>
       </header>
 
-      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
+      <div className="grid items-start gap-5 @3xl:grid-cols-[minmax(0,1fr)_320px]">
         <div className="flex min-w-0 flex-col gap-5">
           {inc.status === 'waiting' && d.question && (
             <QuestionCard question={d.question} busy={act.isPending}

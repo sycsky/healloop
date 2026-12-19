@@ -410,9 +410,12 @@ export function createApp(cfg: AppConfig): Hono {
   })
   app.post('/api/chat/sessions/:id/stop', c => { stopChat(c.req.param('id')); return c.json({ ok: true }) })
   app.post('/api/chat', async c => {
-    const b = await c.req.json().catch(() => ({})) as { sessionId?: string; message?: string }
+    const b = await c.req.json().catch(() => ({})) as { sessionId?: string; message?: string; context?: { label?: unknown; prompt?: unknown } }
     if (!b.message?.trim()) return c.json({ error: '消息为空' }, 400)
-    const started = startChat(b.sessionId, b.message)
+    const ctx = b.context && typeof b.context.label === 'string' && typeof b.context.prompt === 'string' && b.context.prompt.trim()
+      ? { label: b.context.label.slice(0, 120), prompt: b.context.prompt.slice(0, 6000) }
+      : undefined
+    const started = startChat(b.sessionId, b.message, ctx)
     return started ? c.json(started) : c.json({ error: '上一条还在回复中，请等待或先停止' }, 409)
   })
   app.put('/api/settings', async c => {

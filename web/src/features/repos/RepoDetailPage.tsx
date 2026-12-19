@@ -27,7 +27,7 @@ export const validateRepoSearch = (s: Partial<{ tab: RepoTab }> & SearchSchemaIn
 // 设置区块：左边标题和说明，右边控件；窄屏上下排
 function Section({ title, description, children, className }: { title: string; description?: ReactNode; children: ReactNode; className?: string }) {
   return (
-    <Card className={cn('grid gap-5 p-5 lg:grid-cols-[220px_minmax(0,1fr)] lg:gap-10 lg:p-6', className)}>
+    <Card className={cn('grid gap-5 p-5 @3xl:grid-cols-[220px_minmax(0,1fr)] @3xl:gap-10 @3xl:p-6', className)}>
       <div>
         <h2 className="m-0 text-sm font-semibold">{title}</h2>
         {description && <p className="mt-1.5 mb-0 text-xs leading-relaxed text-fg-3">{description}</p>}

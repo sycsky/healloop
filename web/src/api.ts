@@ -147,6 +147,24 @@ export interface ClaudeAuth {
 
 export interface ClaudeAuthInfo { auth: ClaudeAuth | null; authError: string; loginActive: boolean }
 
+// AI 助手：回复由文字片段和工具调用组成，生成过程中同一个 id 的片段会被更新
+export type ChatPart =
+  | { type: 'text'; id: string; text: string }
+  | { type: 'tool'; id: string; name?: string; detail?: string; output?: string; status: 'running' | 'done' | 'error' }
+export interface ChatMessage {
+  role: 'user' | 'assistant'
+  text?: string
+  // 发送时附带的页面上下文（事件、仓库）的标签
+  context?: string
+  ts?: string
+  parts?: ChatPart[]
+  status?: 'running' | 'done' | 'stopped' | 'error'
+  error?: string
+  tools?: string[] // 旧版本保存的消息
+}
+export interface ChatSessionMeta { id: string; title: string; count: number; updated_at: string }
+export interface ChatSession { id: string; title: string; messages: ChatMessage[]; running: boolean; updated_at: string }
+
 export async function req<T>(path: string, opts: RequestInit = {}): Promise<T> {
   const res = await fetch(path, {
     credentials: 'include',

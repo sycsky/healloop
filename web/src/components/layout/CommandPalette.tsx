@@ -1,0 +1,184 @@
+import { useEffect, useState, type ReactNode } from 'react'
+import { useNavigate } from '@tanstack/react-router'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { Command, defaultFilter } from 'cmdk'
+import { ArrowRight, CornerDownLeft, FolderGit2, Inbox, LayoutDashboard, Loader2, Plug, Power, Search, Settings2, Sparkles } from 'lucide-react'
+import { get, SELFTEST_REPO_ID, type IncidentGroup, type IncidentPage } from '@/api'
+import { StatusChip } from '@/components/ui/chip'
+import { useHealth, useRepos, useSources } from '@/lib/queries'
+import { GROUPS } from '@/lib/status'
+import { shortId } from '@/lib/utils'
+import { SECTIONS, type SettingsSection } from '@/features/settings/SettingsPage'
+import { useShell } from './shell'
+import { KillSwitchConfirm } from './Topbar'
+
+// 服务端搜出来的事件不参与本地模糊匹配，排在明确命中的页面、仓库后面；「问 AI」总在、排最后。
+// 其余按名字和关键词匹配（分数 0~1，越高越靠前）
+const filter = (value: string, search: string, keywords?: string[]) =>
+  value.startsWith('ask:') ? 0.0001 : value.startsWith('inc:') ? 0.5 : defaultFilter(value, search, keywords)
+
+function useDebounced<T>(value: T, ms: number): T {
+  const [v, setV] = useState(value)
+  useEffect(() => {
+    const t = setTimeout(() => setV(value), ms)
+    return () => clearTimeout(t)
+  }, [value, ms])
+  return v
+}
+
+function Item({ value, keywords, onSelect, icon, children, hint }: {
+  value: string; keywords?: string[]; onSelect: () => void; icon: ReactNode; children: ReactNode; hint?: ReactNode
+}) {
+  return (
+    <Command.Item value={value} keywords={keywords} onSelect={onSelect}
+      className="flex h-10 cursor-pointer items-center gap-3 rounded-lg px-2.5 text-[13px] text-fg-2 outline-none data-[selected=true]:bg-surface-2 data-[selected=true]:text-fg [&_svg]:size-4 [&_svg]:shrink-0">
+      <span className="text-fg-3">{icon}</span>
+      <span className="flex min-w-0 flex-1 items-center gap-2">{children}</span>
+      {hint && <span className="shrink-0 text-xs text-fg-3">{hint}</span>}
+    </Command.Item>
+  )
+}
+
+const groupClass = '[&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:pt-2 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-fg-3'
+
+const INBOX_KEYWORDS: Record<IncidentGroup, string[]> = {
+  attention: ['incidents', 'todo', 'shijian', '待人工', '失败', '提问'],
+  active: ['incidents', 'running', 'shijian', '修复中'],
+  review: ['incidents', 'pr', 'review', 'shijian', '合并'],
+  done: ['incidents', 'done', 'shijian', '已修复', '跳过'],
+  all: ['incidents', 'shijian']
+}
+const SECTION_KEYWORDS: Record<string, string[]> = {
+  engine: ['settings', 'shezhi', 'engine', 'opencode', 'claude', 'model', '模型'],
+  decision: ['settings', 'shezhi', 'triage', 'llm', 'jev', '分诊'],
+  pipeline: ['settings', 'shezhi', 'review', 'repro', 'attack', '审查', '复现', '对抗'],
+  limits: ['settings', 'shezhi', 'budget', 'timeout', 'concurrency', '预算', '超时', '并发'],
+  git: ['settings', 'shezhi', 'github', 'token', 'webhook', '令牌'],
+  notify: ['settings', 'shezhi', 'feishu', 'dingtalk', 'wecom', 'slack', 'discord', '飞书', '钉钉', '企业微信'],
+  about: ['settings', 'shezhi', 'version', 'upgrade', '升级', '更新']
+}
+
+// 面板内容只在打开时挂载：查询、计时都随之开始和结束
+function Body({ close, onKillSwitch }: { close: () => void; onKillSwitch: () => void }) {
+  const navigate = useNavigate()
+  const shell = useShell()
+  const [search, setSearch] = useState('')
+  const q = useDebounced(search.trim(), 200)
+  const incidents = useQuery({
+    queryKey: ['incidents', 'palette', q],
+    queryFn: () => get<IncidentPage>(`/api/incidents?${new URLSearchParams({ paged: '1', group: 'all', limit: '6', q })}`),
+    enabled: q.length >= 2,
+    placeholderData: keepPreviousData
+  })
+  const repos = (useRepos().data ?? []).filter(r => r.id !== SELFTEST_REPO_ID)
+  const sources = useSources().data ?? []
+  const stopped = !!useHealth().data?.killSwitch
+  const go = (fn: () => void) => { close(); fn() }
+  const typing = search.trim().length > 0
+  const found = q.length >= 2 && search.trim().length >= 2 ? incidents.data?.items ?? [] : []
+
+  return (
+    <>
+      <div className="flex items-center gap-2.5 border-b border-line px-4">
+        <Search className="size-4 shrink-0 text-fg-3" />
+        <Command.Input value={search} onValueChange={setSearch} placeholder="搜事件、仓库、日志源，或跳到某个页面…"
+          className="h-12 min-w-0 flex-1 bg-transparent text-sm text-fg outline-none placeholder:text-fg-3" />
+        {incidents.isFetching && <Loader2 className="size-4 shrink-0 animate-spin text-fg-3" aria-label="搜索中" />}
+      </div>
+      <Command.List className="max-h-[min(60vh,440px)] scroll-py-2 overflow-y-auto p-2">
+        <Command.Empty className="px-3 py-8 text-center text-[13px] text-fg-3">没有找到</Command.Empty>
+
+        {found.length > 0 && (
+          <Command.Group heading="事件" className={groupClass}>
+            {found.map(i => (
+              <Item key={i.id} value={`inc:${i.id}`} icon={<Inbox />} onSelect={() => go(() => navigate({ to: '/incidents/$id', params: { id: i.id } }))}
+                hint={<span className="font-mono">{shortId(i.id)}</span>}>
+                <StatusChip status={i.status} direct={i.direct} className="h-5" />
+                <span className="truncate font-mono text-xs text-fg">{i.title}</span>
+                <span className="hidden shrink-0 text-xs text-fg-3 sm:inline">{i.service}</span>
+              </Item>
+            ))}
+            {incidents.data && incidents.data.total > found.length && (
+              <Item value={`inc:more:${q}`} icon={<ArrowRight />} onSelect={() => go(() => navigate({ to: '/incidents', search: { q } }))}>
+                在事件里搜「{q}」，共 {incidents.data.total} 个
+              </Item>
+            )}
+          </Command.Group>
+        )}
+
+        <Command.Group heading="跳转" className={groupClass}>
+          <Item value="概览" keywords={['overview', 'home', 'gailan']} icon={<LayoutDashboard />} onSelect={() => go(() => navigate({ to: '/' }))}>概览</Item>
+          {GROUPS.map(g => (
+            <Item key={g.key} value={`事件 · ${g.label}`} keywords={INBOX_KEYWORDS[g.key]} icon={<Inbox />}
+              onSelect={() => go(() => navigate({ to: '/incidents', search: { tab: g.key } }))}>
+              事件 <span className="text-fg-3">·</span> {g.label}
+            </Item>
+          ))}
+          <Item value="仓库" keywords={['repos', 'repositories', 'cangku']} icon={<FolderGit2 />} onSelect={() => go(() => navigate({ to: '/repos' }))}>仓库</Item>
+          <Item value="日志源" keywords={['sources', 'logs', 'rizhi']} icon={<Plug />} onSelect={() => go(() => navigate({ to: '/sources' }))}>日志源</Item>
+          <Item value="接入日志源" keywords={['new source', 'sentry', 'alertmanager', 'otlp', 'webhook']} icon={<Plug />}
+            onSelect={() => go(() => navigate({ to: '/sources/new' }))}>接入日志源</Item>
+          {SECTIONS.map(s => (
+            <Item key={s.key} value={`设置 · ${s.label}`} keywords={SECTION_KEYWORDS[s.key]} icon={<Settings2 />}
+              onSelect={() => go(() => navigate({ to: '/settings', search: { section: s.key as SettingsSection } }))}>
+              设置 <span className="text-fg-3">·</span> {s.label}
+            </Item>
+          ))}
+        </Command.Group>
+
+        {typing && repos.length > 0 && (
+          <Command.Group heading="仓库" className={groupClass}>
+            {repos.map(r => (
+              <Item key={r.id} value={`仓库 ${r.name}`} keywords={r.services} icon={<FolderGit2 />}
+                onSelect={() => go(() => navigate({ to: '/repos/$id', params: { id: r.id } }))}
+                hint={r.services.slice(0, 2).join('、')}>
+                <span className="truncate">{r.name}</span>
+              </Item>
+            ))}
+          </Command.Group>
+        )}
+        {typing && sources.length > 0 && (
+          <Command.Group heading="日志源" className={groupClass}>
+            {sources.map(s => (
+              <Item key={s.id} value={`日志源 ${s.name}`} keywords={[s.kind]} icon={<Plug />}
+                onSelect={() => go(() => navigate({ to: '/sources/$id', params: { id: s.id } }))}>
+                <span className="truncate">{s.name}</span>
+              </Item>
+            ))}
+          </Command.Group>
+        )}
+
+        <Command.Group heading="操作" className={groupClass}>
+          {typing
+            ? <Item value={`ask:${search}`} icon={<Sparkles />} onSelect={() => go(() => shell.openAssistant(search.trim()))}>
+                <span className="truncate">问 AI：{search.trim()}</span>
+              </Item>
+            : <Item value="问 AI" keywords={['ai', 'assistant', 'chat', 'skill', '技能', '助手']} icon={<Sparkles />} onSelect={() => go(() => shell.openAssistant())}>问 AI</Item>}
+          <Item value={stopped ? '恢复流水线' : '停机'} keywords={['kill switch', 'stop', 'pause', 'resume', '停止', '暂停', '恢复']} icon={<Power />}
+            onSelect={() => go(onKillSwitch)}>
+            {stopped ? '恢复流水线' : '停机：暂停自动修复'}
+          </Item>
+        </Command.Group>
+      </Command.List>
+      <div className="flex items-center gap-4 border-t border-line px-4 py-2 text-[11px] text-fg-3">
+        <span className="flex items-center gap-1"><kbd className="font-sans">↑↓</kbd>选择</span>
+        <span className="flex items-center gap-1"><CornerDownLeft className="size-3" />打开</span>
+        <span className="flex items-center gap-1"><kbd className="font-sans">Esc</kbd>关闭</span>
+      </div>
+    </>
+  )
+}
+
+export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+  const [killConfirm, setKillConfirm] = useState(false)
+  return (
+    <>
+      <Command.Dialog open={open} onOpenChange={onOpenChange} label="搜索或跳转" filter={filter} loop
+        overlayClassName="fixed inset-0 z-50 bg-black/60 backdrop-blur-[2px] data-[state=open]:animate-in data-[state=open]:fade-in-0"
+        contentClassName="fixed top-[12vh] left-1/2 z-50 flex w-[calc(100vw-32px)] max-w-xl -translate-x-1/2 flex-col overflow-hidden rounded-2xl border border-line-strong bg-surface shadow-2xl shadow-black/60 outline-none data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95">
+        <Body close={() => onOpenChange(false)} onKillSwitch={() => setKillConfirm(true)} />
+      </Command.Dialog>
+      <KillSwitchConfirm open={killConfirm} onOpenChange={setKillConfirm} />
+    </>
+  )
+}

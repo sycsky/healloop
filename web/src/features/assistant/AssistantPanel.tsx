@@ -1,0 +1,253 @@
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { Link } from '@tanstack/react-router'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { AlertTriangle, ArrowUp, Check, ChevronDown, Link2, Plus, Sparkles, Square, Trash2, X } from 'lucide-react'
+import { del, post } from '@/api'
+import { Button } from '@/components/ui/button'
+import { ConfirmDialog, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/menu'
+import { useChatSession, useChatSessions, useHealth, useRepos } from '@/lib/queries'
+import { relativeTime } from '@/lib/time'
+import { errorText } from '@/lib/utils'
+import { MessageList } from './Messages'
+import { usePageContext, type PageContext } from './pageContext'
+
+const ACTIVE_KEY = 'ad-chat-active'
+
+function suggestions(ctx: PageContext | null, firstRepo: string): string[] {
+  if (ctx?.kind === 'incident') {
+    return ctx.repoName
+      ? [`给 ${ctx.repoName} 加一个能查这类报错相关日志的技能`, '排查这个报错还缺什么技能？帮我写一个']
+      : ['这个报错的服务还没有对应的仓库，列出现有的仓库看看']
+  }
+  if (ctx?.kind === 'repo') return ['给这个仓库加一个查生产日志的技能，地址从环境变量 LOG_URL 读', '这个仓库现在有哪些技能和环境变量？']
+  return [
+    `给 ${firstRepo || 'order-api'} 仓库加个查生产日志的技能，地址从环境变量 LOG_URL 读`,
+    '列出所有仓库和它们已有的技能'
+  ]
+}
+
+// 编码引擎没准备好时助手也用不了：和修复用的是同一个引擎
+function EngineWarning() {
+  const e = useHealth().data?.engine
+  if (!e || e.name !== 'claude' || (e.running && !e.needsLogin)) return null
+  return (
+    <div className="mx-4 mt-3 flex gap-2.5 rounded-lg border border-warn/30 bg-warn/[0.06] px-3 py-2.5 text-xs leading-relaxed text-[#fcd34d]">
+      <AlertTriangle className="mt-px size-3.5 shrink-0" />
+      <div>
+        {e.running ? 'Claude Code 要重新登录' : '没找到 claude 命令'}，AI 助手和修复都用不了。
+        <Link to="/settings" search={{ section: 'engine' }} className="ml-1 text-[#fcd34d] underline">去设置</Link>
+      </div>
+    </div>
+  )
+}
+
+// 右侧抽屉：顶栏「问 AI」或 ⌘K 打开。回复在服务端后台生成，收起抽屉、刷新页面都不会中断
+export function AssistantPanel({ open, onClose, draft }: { open: boolean; onClose: () => void; draft: { text: string; n: number } | null }) {
+  const qc = useQueryClient()
+  const [activeId, setActiveId] = useState<string | null>(() => localStorage.getItem(ACTIVE_KEY))
+  const [input, setInput] = useState('')
+  const [err, setErr] = useState('')
+  const [detached, setDetached] = useState<string[]>([])
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const sessions = useChatSessions(open).data ?? []
+  const sq = useChatSession(activeId, open)
+  const session = sq.data
+  const messages = session?.messages ?? []
+  const ctx = usePageContext()
+  const firstRepo = useRepos().data?.find(r => r.id !== 'repo_selftest')?.name ?? ''
+  const asideRef = useRef<HTMLElement>(null)
+  const bodyRef = useRef<HTMLDivElement>(null)
+  const inputRef = useRef<HTMLTextAreaElement>(null)
+  const follow = useRef(true)
+
+  const select = (id: string | null) => {
+    setActiveId(id)
+    if (id) localStorage.setItem(ACTIVE_KEY, id)
+    else localStorage.removeItem(ACTIVE_KEY)
+    setErr('')
+    follow.current = true
+  }
+  // 会话被删了（别的标签页、或数据目录换了）：回到新会话
+  useEffect(() => { if (sq.isError && /not found|404/i.test(errorText(sq.error))) select(null) }, [sq.isError, sq.error])
+
+  // 同一个会话里已经带过这个上下文就不再重复带
+  const sentBefore = !!ctx && messages.some(m => m.context === ctx.label)
+  const attach = !!ctx && !sentBefore && !detached.includes(ctx.key)
+
+  const send = useMutation({
+    mutationFn: (v: { text: string; context?: PageContext }) => post<{ sessionId: string }>('/api/chat', {
+      sessionId: activeId, message: v.text, context: v.context && { label: v.context.label, prompt: v.context.prompt }
+    }),
+    onSuccess: r => {
+      select(r.sessionId)
+      void qc.invalidateQueries({ queryKey: ['chat'] })
+    },
+    onError: (e, v) => { setInput(v.text); setErr(errorText(e, '发送失败')) }
+  })
+  const running = messages.at(-1)?.status === 'running'
+  const busy = running || send.isPending
+
+  const submit = () => {
+    const text = input.trim()
+    if (!text || busy) return
+    setInput(''); setErr('')
+    follow.current = true
+    send.mutate({ text, context: attach ? ctx! : undefined })
+  }
+  const stop = async () => {
+    if (!activeId) return
+    await post(`/api/chat/sessions/${activeId}/stop`).catch(() => {})
+    void qc.invalidateQueries({ queryKey: ['chat', activeId] })
+  }
+  const remove = async () => {
+    if (!activeId) return
+    try {
+      await del(`/api/chat/sessions/${activeId}`)
+      qc.removeQueries({ queryKey: ['chat', activeId] })
+      select(null)
+      void qc.invalidateQueries({ queryKey: ['chat'], exact: true })
+    } catch (e) {
+      setErr(errorText(e, '删除失败'))
+    }
+  }
+
+  // 停在底部时跟着新内容走，往上翻看时不打扰
+  useEffect(() => {
+    const el = bodyRef.current
+    if (el && follow.current) el.scrollTop = el.scrollHeight
+  }, [messages, send.isPending, open])
+  // 打开时、从别处带着草稿打开时，把焦点放到输入框
+  useEffect(() => { if (open) inputRef.current?.focus() }, [open])
+  useEffect(() => {
+    if (!draft) return
+    setInput(draft.text)
+    requestAnimationFrame(() => {
+      const el = inputRef.current
+      if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length) }
+    })
+  }, [draft])
+  // 输入框随内容长高，最多 8 行左右
+  useEffect(() => {
+    const el = inputRef.current
+    if (!el) return
+    el.style.height = 'auto'
+    el.style.height = `${Math.min(el.scrollHeight, 200)}px`
+  }, [input, open])
+
+  const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    // 中文输入法选词时的回车不算发送
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) {
+      e.preventDefault()
+      submit()
+    }
+  }
+
+  if (!open) return null
+  const title = session?.title || (activeId ? '…' : '新会话')
+  const pending = send.isPending ? send.variables : undefined
+  const shown = pending
+    ? [...messages, { role: 'user' as const, text: pending.text, context: pending.context?.label }]
+    : messages
+
+  return (
+    <aside ref={asideRef} aria-label="AI 助手"
+      className="fixed inset-y-0 right-0 z-40 flex w-full flex-col border-l border-line-strong bg-surface shadow-2xl shadow-black/50 animate-in slide-in-from-right duration-200 motion-reduce:animate-none sm:w-[420px] lg:shadow-none"
+      onKeyDown={e => {
+        // 只处理抽屉自己里面的 Esc：菜单、对话框是挂在别处的，它们自己关
+        if (e.key === 'Escape' && asideRef.current?.contains(e.target as Node)) { e.stopPropagation(); onClose() }
+      }}>
+      <div className="flex h-[60px] shrink-0 items-center gap-1 border-b border-surface-3 pr-2 pl-4">
+        <Sparkles className="mr-1 size-4 shrink-0 text-accent-fg" aria-hidden />
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button className="flex h-8 min-w-0 items-center gap-1 rounded-lg px-2 text-[13px] font-medium hover:bg-surface-2" aria-label={`切换会话，当前：${title}`}>
+              <span className="truncate">{title}</span><ChevronDown className="size-3.5 shrink-0 text-fg-3" />
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="w-72">
+            {sessions.length === 0 && <div className="px-2.5 py-2 text-xs text-fg-3">还没有会话</div>}
+            <div className="max-h-72 overflow-y-auto">
+              {sessions.map(s => (
+                <DropdownMenuItem key={s.id} onSelect={() => select(s.id)}>
+                  <span className="grid size-4 shrink-0 place-items-center">{s.id === activeId && <Check className="size-3.5" />}</span>
+                  <span className="min-w-0 flex-1 truncate">{s.title}</span>
+                  <span className="shrink-0 text-[11px] text-fg-3">{relativeTime(s.updated_at)}</span>
+                </DropdownMenuItem>
+              ))}
+            </div>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={() => select(null)}><Plus />新会话</DropdownMenuItem>
+            <DropdownMenuItem danger disabled={!activeId} onSelect={() => setConfirmDelete(true)}><Trash2 />删除当前会话</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <div className="flex-1" />
+        <Button variant="ghost" size="icon-sm" onClick={() => select(null)} disabled={!activeId} aria-label="新会话" title="新会话"><Plus /></Button>
+        <Button variant="ghost" size="icon-sm" onClick={onClose} aria-label="收起 AI 助手" title="收起（Esc）"><X /></Button>
+      </div>
+
+      <EngineWarning />
+
+      <div ref={bodyRef} className="min-h-0 flex-1 overflow-y-auto px-4 py-4"
+        onScroll={e => { const el = e.currentTarget; follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60 }}>
+        {shown.length === 0 ? (
+          <div className="flex flex-col gap-4 pt-6">
+            <span className="grid size-10 place-items-center rounded-xl border border-line bg-surface-2"><Sparkles className="size-5 text-accent-fg" /></span>
+            <div>
+              <h2 className="m-0 text-[15px] font-semibold">让 AI 给仓库写技能</h2>
+              <p className="mt-1.5 mb-0 text-[13px] leading-relaxed text-fg-2">
+                技能是修复时 AI 可以调用的小工具：查生产日志、查数据库、调内部接口……直接说需求，AI 会写好脚本和说明，试跑通过后注册到仓库。
+              </p>
+            </div>
+            <div className="flex flex-col gap-2">
+              {suggestions(ctx, firstRepo).map(s => (
+                <button key={s} type="button" onClick={() => { setInput(s); inputRef.current?.focus() }}
+                  className="rounded-lg border border-line bg-bg/50 px-3 py-2 text-left text-[13px] text-fg-2 transition-colors hover:border-line-strong hover:text-fg">
+                  {s}
+                </button>
+              ))}
+            </div>
+            <p className="m-0 text-xs text-fg-3">收起抽屉、刷新页面都不会打断回复。</p>
+          </div>
+        ) : <MessageList messages={shown} />}
+      </div>
+
+      <div className="shrink-0 border-t border-surface-3 p-3">
+        {err && <div role="alert" className="mb-2 text-xs text-bad">{err}</div>}
+        <div className="rounded-xl border border-line-strong bg-bg focus-within:border-accent focus-within:ring-3 focus-within:ring-accent/25">
+          {ctx && !sentBefore && (
+            <div className="px-2.5 pt-2.5">
+              {attach ? (
+                <span className="inline-flex h-6 max-w-full items-center gap-1.5 rounded-md bg-surface-2 pr-1 pl-2 text-xs text-fg-2">
+                  <Link2 className="size-3 shrink-0" /><span className="truncate">附带{ctx.label}</span>
+                  <button type="button" onClick={() => setDetached(d => [...d, ctx.key])} aria-label={`不附带${ctx.label}`}
+                    className="grid size-4 shrink-0 place-items-center rounded text-fg-3 hover:bg-surface-3 hover:text-fg"><X className="size-3" /></button>
+                </span>
+              ) : (
+                <button type="button" onClick={() => setDetached(d => d.filter(k => k !== ctx.key))}
+                  className="inline-flex h-6 max-w-full items-center gap-1.5 rounded-md border border-dashed border-line-strong px-2 text-xs text-fg-3 hover:text-fg">
+                  <Plus className="size-3 shrink-0" /><span className="truncate">附带{ctx.label}</span>
+                </button>
+              )}
+            </div>
+          )}
+          <textarea ref={inputRef} rows={1} value={input} aria-label="消息"
+            placeholder={busy ? '等这条回复完再发…' : '说说要什么技能'}
+            onChange={e => setInput(e.target.value)} onKeyDown={onKeyDown}
+            className="block max-h-[200px] w-full resize-none bg-transparent px-3 pt-2.5 pb-1 text-[13px] leading-relaxed text-fg outline-none placeholder:text-fg-3" />
+          <div className="flex items-center gap-2 px-2 pb-2">
+            <span className="flex-1 pl-1 text-[11px] text-fg-3">Enter 发送 · Shift+Enter 换行</span>
+            {running ? (
+              <Button size="sm" onClick={() => void stop()} aria-label="停止回复"><Square className="size-3 fill-current" />停止</Button>
+            ) : (
+              <Button size="icon-sm" variant="primary" onClick={submit} disabled={!input.trim() || busy} aria-label="发送">
+                <ArrowUp />
+              </Button>
+            )}
+          </div>
+        </div>
+      </div>
+      <ConfirmDialog open={confirmDelete} onOpenChange={setConfirmDelete} danger title="删除这个会话？"
+        description={`「${title}」的对话记录会被删掉，已经注册的技能不受影响。`} confirmText="删除" onConfirm={() => void remove()} />
+    </aside>
+  )
+}

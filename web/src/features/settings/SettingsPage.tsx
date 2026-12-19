@@ -159,9 +159,9 @@ export function SettingsPage() {
         <h1 className="m-0 text-2xl font-semibold tracking-tight">设置</h1>
         <p className="mt-1 mb-0 text-[13px] text-fg-3">全局设置，对所有仓库生效。仓库自己的配置在「<Link to="/repos" className="text-accent-fg">仓库</Link>」里。</p>
       </div>
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[200px_minmax(0,1fr)] lg:gap-10">
-        <nav ref={navRef} aria-label="设置分节" className="-mx-4 overflow-x-auto px-4 lg:mx-0 lg:overflow-visible lg:px-0">
-          <ul className="m-0 flex list-none gap-1 p-0 lg:sticky lg:top-20 lg:flex-col">
+      <div className="grid grid-cols-1 gap-6 @3xl:grid-cols-[200px_minmax(0,1fr)] @3xl:gap-10">
+        <nav ref={navRef} aria-label="设置分节" className="-mx-4 overflow-x-auto px-4 @3xl:mx-0 @3xl:overflow-visible @3xl:px-0">
+          <ul className="m-0 flex list-none gap-1 p-0 @3xl:sticky @3xl:top-20 @3xl:flex-col">
             {SECTIONS.map(s => {
               const changed = s.keys.some(k => dirtyKeys.includes(k))
               const active = s.key === section

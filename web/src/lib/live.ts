@@ -39,7 +39,7 @@ export function useLiveLines(incidentId: string, since: number): Record<string, 
   return out
 }
 
-export function connectStream(qc: QueryClient, onChange: () => void): () => void {
+export function connectStream(qc: QueryClient): () => void {
   let timer: ReturnType<typeof setTimeout> | null = null
   // 报错合并会连续推很多次，列表和统计攒一下再重拉
   const refreshLists = () => {
@@ -51,7 +51,6 @@ export function connectStream(qc: QueryClient, onChange: () => void): () => void
       void qc.invalidateQueries({ queryKey: ['overview'] })
       void qc.invalidateQueries({ queryKey: ['repos'] })
       void qc.invalidateQueries({ queryKey: ['sources'] })
-      onChange()
     }, 400)
   }
   let dropped = false
