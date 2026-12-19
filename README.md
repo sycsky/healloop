@@ -47,6 +47,35 @@ npm start
 
 首次启动会生成配置文件，并在终端打印管理密码。打开 http://127.0.0.1:8787 登录。
 
+### 用 Docker 运行
+
+镜像自带 git、OpenCode 和 Claude Code，数据（配置、数据库、仓库缓存、引擎登录信息）都在 `/data` 卷里：
+
+```bash
+git clone https://github.com/sycsky/healloop.git && cd healloop
+docker compose up -d
+docker compose logs healloop   # 查看首次生成的管理密码
+```
+
+或者直接运行发布的镜像：
+
+```bash
+docker run -d --name healloop -p 127.0.0.1:8787:8787 -v healloop-data:/data ghcr.io/sycsky/healloop:latest
+```
+
+- 首次启动前设置环境变量 `HEALLOOP_PASSWORD` 可以指定管理密码。
+- Claude Code 在仪表盘上[网页登录](#在仪表盘登录-claude-code)即可；OpenCode 在设置页选「项目隔离」并填 API Key。
+- 镜像里只有 Node.js。仓库的构建、测试命令需要别的语言环境时，以它为基础再装一层，例如：
+
+```dockerfile
+FROM ghcr.io/sycsky/healloop:latest
+USER root
+RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-pip && rm -rf /var/lib/apt/lists/*
+USER node
+```
+
+- 容器内不能在控制台升级，拉取新镜像后重建容器即可。
+
 ## 快速上手
 
 1. **设置**：选择编码引擎并「保存设置」，再点「测试连接」。按需填写决策模型和 GitHub Token。
@@ -176,6 +205,7 @@ PR 合并后需要让事件关闭，复发时才能新建：配置[合并 Webhoo
 | `HEALLOOP_PORT` | `8787` | 监听端口 |
 | `OPENCODE_BIN` | `opencode` | OpenCode 可执行文件 |
 | `OPENCODE_PORT` | `4096` | OpenCode 服务端口 |
+| `HEALLOOP_PASSWORD` | 随机生成 | 管理密码 |
 
 每次启动都读取：
 
@@ -195,7 +225,7 @@ PR 合并后需要让事件关闭，复发时才能新建：配置[合并 Webhoo
 - **日志内容会进入提示词。** 能向 Webhook 发请求的人，就能影响 AI 的行为（提示词注入）。请为日志源配置 HMAC 密钥，不要公开 Webhook 地址。
 - **git 写操作只按命令前缀拦截**，不是安全边界。
 - **只接入你信任的仓库。** 仓库里的引擎配置（如 `.claude/` 下的 hooks）和测试脚本都会被执行。
-- 建议在独立的虚拟机或容器里用低权限账号运行，访问令牌只授权需要修复的仓库，主分支开启保护，提交策略用「开 PR」。
+- 建议在独立的虚拟机或容器里用低权限账号运行（[Docker 镜像](#用-docker-运行)默认用非 root 用户），访问令牌只授权需要修复的仓库，主分支开启保护，提交策略用「开 PR」。
 - 默认只监听本机。对外开放时请放在带 TLS 的反向代理之后。
 
 ## 开发
@@ -214,7 +244,7 @@ npm version patch
 git push --follow-tags
 ```
 
-推送标签后由 GitHub Actions 发布到 npm。
+推送标签后由 GitHub Actions 发布到 npm，同时构建 Docker 镜像发布到 `ghcr.io/sycsky/healloop`。
 
 ## License
 

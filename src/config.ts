@@ -37,7 +37,8 @@ export function loadConfig(dir: string): AppConfig {
   const cfg: AppConfig = {
     host: process.env.HEALLOOP_HOST || process.env.AGENT_DEVOPS_HOST || '127.0.0.1',
     port: Number(process.env.HEALLOOP_PORT || process.env.AGENT_DEVOPS_PORT || 8787),
-    adminPassword: randomBytes(6).toString('base64url'),
+    // 容器里方便预先指定，只在首次生成配置时读取
+    adminPassword: process.env.HEALLOOP_PASSWORD || randomBytes(6).toString('base64url'),
     secret: randomBytes(32).toString('hex'),
     internalToken: randomBytes(24).toString('hex'),
     opencode: {

@@ -49,6 +49,35 @@ npm start
 
 The first start generates a config file and prints the admin password. Open http://127.0.0.1:8787.
 
+### Docker
+
+The image includes git, OpenCode and Claude Code. Everything (config, database, repository cache, engine logins) lives in the `/data` volume:
+
+```bash
+git clone https://github.com/sycsky/healloop.git && cd healloop
+docker compose up -d
+docker compose logs healloop   # shows the generated admin password
+```
+
+Or run the published image:
+
+```bash
+docker run -d --name healloop -p 127.0.0.1:8787:8787 -v healloop-data:/data ghcr.io/sycsky/healloop:latest
+```
+
+- Set `HEALLOOP_PASSWORD` before the first start to choose the admin password.
+- Sign in to Claude Code [from the dashboard](#signing-in-to-claude-code-from-the-dashboard); for OpenCode pick isolated mode in settings and enter an API key.
+- The image only has Node.js. If your build or test commands need another toolchain, extend it:
+
+```dockerfile
+FROM ghcr.io/sycsky/healloop:latest
+USER root
+RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-pip && rm -rf /var/lib/apt/lists/*
+USER node
+```
+
+- Upgrading from the console is not available in a container: pull the new image and recreate the container.
+
 ## Quick start
 
 1. **Settings (设置)**: pick the coding engine, save, then test the connection. Add the triage model and GitHub token if needed.
@@ -178,6 +207,7 @@ Read only on the **first start**, when `config.json` is generated (edit that fil
 | `HEALLOOP_PORT` | `8787` | Listen port |
 | `OPENCODE_BIN` | `opencode` | OpenCode executable |
 | `OPENCODE_PORT` | `4096` | OpenCode server port |
+| `HEALLOOP_PASSWORD` | random | Admin password |
 
 Read on every start:
 
@@ -197,7 +227,7 @@ Read this before deploying.
 - **Log content goes into the prompt.** Anyone who can call your webhook can influence the agent (prompt injection). Set an HMAC secret and keep webhook URLs private.
 - **Blocking git write commands is prefix matching**, not a security boundary.
 - **Only connect repositories you trust.** Engine settings in the repo (such as hooks under `.claude/`) and test scripts are executed.
-- Run it in a dedicated VM or container under a low-privilege account, scope access tokens to the repositories being fixed, protect the default branch, and use the PR policy.
+- Run it in a dedicated VM or container under a low-privilege account (the [Docker image](#docker) runs as a non-root user), scope access tokens to the repositories being fixed, protect the default branch, and use the PR policy.
 - It listens on localhost by default. Put it behind a TLS reverse proxy before exposing it.
 
 ## Development
@@ -216,7 +246,7 @@ npm version patch
 git push --follow-tags
 ```
 
-GitHub Actions publishes to npm when the tag is pushed.
+GitHub Actions publishes to npm when the tag is pushed, and builds the Docker image to `ghcr.io/sycsky/healloop`.
 
 ## License
 
