@@ -35,7 +35,8 @@ import { getSelftest, startSelftest } from './selftest.js'
 import { SELFTEST_REPO_ID } from './types.js'
 import type { AppConfig, EventRow, Incident, Repo, Source, SourceKind } from './types.js'
 
-const SECRET_KEYS = new Set(['llm_api_key', 'jev_api_key', 'oc_api_key', 'cc_api_key', 'github_token', 'github_webhook_secret', 'feishu_webhook', 'feishu_secret'])
+const SECRET_KEYS = new Set(['llm_api_key', 'jev_api_key', 'oc_api_key', 'cc_api_key', 'github_token', 'github_webhook_secret',
+  'feishu_webhook', 'feishu_secret', 'dingtalk_webhook', 'dingtalk_secret', 'wecom_webhook', 'slack_webhook', 'discord_webhook'])
 
 const maskRepo = (r: Repo): Repo => ({ ...r, token: r.token ? '***' : '' })
 const userRepos = () => listRepos().filter(r => r.id !== SELFTEST_REPO_ID)
@@ -258,7 +259,8 @@ export function createApp(cfg: AppConfig): Hono {
 
   app.post('/api/notify/test', async c => {
     rememberOrigin(c.req.header('origin'))
-    return c.json(await testNotify())
+    const b = await c.req.json().catch(() => ({})) as { channel?: string }
+    return c.json(await testNotify(b.channel ?? 'feishu'))
   })
 
   app.get('/api/tools/resolve', c => {

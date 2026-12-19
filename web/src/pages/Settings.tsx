@@ -12,7 +12,7 @@ export default function Settings({ tick }: { tick: number }) {
   const [testing, setTesting] = useState(false)
   const [testMsg, setTestMsg] = useState('')
   const [testOk, setTestOk] = useState(false)
-  const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null)
+  const [notice, setNotice] = useState<{ channel: string; ok: boolean; text: string } | null>(null)
 
   useEffect(() => { get<Record<string, string>>('/api/settings').then(setS).catch(() => {}) }, [tick])
   if (!s) return <div className="empty">加载中…</div>
@@ -56,15 +56,20 @@ export default function Settings({ tick }: { tick: number }) {
       setTesting(false)
     }
   }
-  const testFeishu = async () => {
-    setNotice(null)
+  const testNotify = async (channel: string, label: string) => {
+    setNotice({ channel, ok: true, text: '正在发送…' })
     try {
-      const r = await post<{ ok: boolean; error?: string }>('/api/notify/test')
-      setNotice({ ok: r.ok, text: r.ok ? '已发送，请到飞书群里查看' : `发送失败：${r.error}` })
+      const r = await post<{ ok: boolean; error?: string }>('/api/notify/test', { channel })
+      setNotice({ channel, ok: r.ok, text: r.ok ? `已发送，请到${label}里查看` : `发送失败：${r.error}` })
     } catch (e) {
-      setNotice({ ok: false, text: e instanceof Error ? e.message : '发送失败' })
+      setNotice({ channel, ok: false, text: e instanceof Error ? e.message : '发送失败' })
     }
   }
+  const testBtn = (channel: string, label: string) => (
+    <button className="btn" onClick={() => testNotify(channel, label)}>测试</button>
+  )
+  const noticeOf = (channel: string) => notice?.channel === channel
+    ? <div className={notice.ok ? 'ok-text' : 'error-text'}>{notice.text}</div> : null
   const text = (k: string, ph = '') => (
     <input value={s[k] ?? ''} placeholder={ph} onChange={e => set(k, e.target.value)} />
   )
@@ -187,15 +192,48 @@ export default function Settings({ tick }: { tick: number }) {
         )}
         {testMsg && <div className={testOk ? 'ok-text' : 'error-text'} style={{ marginTop: 8 }}>{testMsg}</div>}
       </Card>
-      <Card title="飞书通知" extra={<button className="btn" onClick={testFeishu}>发送测试消息</button>}>
-        <Field label="群机器人 Webhook 地址（先保存，再发测试消息；留空则不通知）">{secret('feishu_webhook')}</Field>
-        <Field label="签名密钥（机器人开启了「签名校验」时填写）">{secret('feishu_secret')}</Field>
-        <Field label="消息链接地址（一般留空，自动使用你访问本页的地址）">{text('public_url', s.seen_url || location.origin)}</Field>
-        <div className="muted" style={{ fontSize: 12 }}>
-          飞书群 → 设置 → 群机器人 → 添加「自定义机器人」。安全设置选「签名校验」，或把自定义关键词设为 healloop。
-          待人工、修复失败、PR 待审查、修复已推送和仅通知的事件会发消息；Claude Code 登录失效时也会提醒。
+      <Card title="通知">
+        <div className="muted" style={{ fontSize: 12, marginBottom: 8 }}>
+          填了地址的渠道都会收到通知。改完先「保存设置」再测试。待人工、修复失败、PR 待审查、修复已推送和仅通知的事件会发消息，
+          Claude Code 登录失效时也会提醒。消息里的「确认修复」「选项」按钮免登录即可执行，请只把机器人放在可信的群里。
         </div>
-        {notice && <div className={notice.ok ? 'ok-text' : 'error-text'}>{notice.text}</div>}
+        <div className="channel">
+          <div className="channel-title">飞书{testBtn('feishu', '飞书群')}</div>
+          <div className="form-grid">
+            <Field label="群机器人 Webhook 地址">{secret('feishu_webhook')}</Field>
+            <Field label="签名密钥（开启了「签名校验」时填写）">{secret('feishu_secret')}</Field>
+          </div>
+          <div className="muted" style={{ fontSize: 12 }}>群设置 → 群机器人 → 添加「自定义机器人」。安全设置选「签名校验」，或把自定义关键词设为 healloop。</div>
+          {noticeOf('feishu')}
+        </div>
+        <div className="channel">
+          <div className="channel-title">钉钉{testBtn('dingtalk', '钉钉群')}</div>
+          <div className="form-grid">
+            <Field label="群机器人 Webhook 地址">{secret('dingtalk_webhook')}</Field>
+            <Field label="加签密钥（SEC 开头，安全设置选「加签」时填写）">{secret('dingtalk_secret')}</Field>
+          </div>
+          <div className="muted" style={{ fontSize: 12 }}>群设置 → 机器人 → 添加机器人 → 自定义。安全设置选「加签」，或把自定义关键词设为 healloop。</div>
+          {noticeOf('dingtalk')}
+        </div>
+        <div className="channel">
+          <div className="channel-title">企业微信{testBtn('wecom', '企业微信群')}</div>
+          <Field label="群机器人 Webhook 地址（https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=…）">{secret('wecom_webhook')}</Field>
+          <div className="muted" style={{ fontSize: 12 }}>群聊 → 右上角 → 消息推送 / 群机器人 → 添加。消息以 Markdown 发送，操作用文字链接代替按钮。</div>
+          {noticeOf('wecom')}
+        </div>
+        <div className="form-grid">
+          <div className="channel">
+            <div className="channel-title">Slack{testBtn('slack', 'Slack 频道')}</div>
+            <Field label="Incoming Webhook 地址（https://hooks.slack.com/services/…）">{secret('slack_webhook')}</Field>
+            {noticeOf('slack')}
+          </div>
+          <div className="channel">
+            <div className="channel-title">Discord{testBtn('discord', 'Discord 频道')}</div>
+            <Field label="频道 Webhook 地址（频道设置 → 整合 → Webhook）">{secret('discord_webhook')}</Field>
+            {noticeOf('discord')}
+          </div>
+        </div>
+        <Field label="消息链接地址（一般留空，自动使用你访问本页的地址）">{text('public_url', s.seen_url || location.origin)}</Field>
       </Card>
       <Card title="流水线">
         <div className="form-grid">

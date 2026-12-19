@@ -19,6 +19,7 @@ error log → dedup → triage model → coding engine → guardrails → build/
 - **Guardrails**: diff size limit, protected paths, secret scanning, concurrency and daily run/cost limits, global kill switch.
 - **Verification**: runs build, lint and test commands, and sends failures back to the engine for up to 3 rounds.
 - **Delivery policy**: open a PR (recommended), notify only, or push to the default branch. Works with GitHub (including Enterprise), GitLab (including self-hosted) and Gitea / Forgejo.
+- **Chat notifications**: Feishu (Lark), DingTalk, WeCom, Slack and Discord, with links to approve a fix or answer the AI's question from the message.
 - **Repository skills**: per-repo investigation scripts (query logs or data) offered to the engine. The built-in assistant can write them for you.
 
 ## Requirements
@@ -102,15 +103,25 @@ Once the models are configured, click 「开始自检」 (start self-test) on th
 
 The self-test does not cover: network access and field mapping from your production services to the webhook, your code host token's push and pull request permissions, or your own repository's verify commands.
 
-### Feishu (Lark) notifications
+### Chat notifications
 
-Add a custom bot to a Feishu group, enable signature verification (or set the keyword to `healloop`), then enter the webhook URL and signing secret under 「飞书通知」 on the settings page, save, and send a test message.
+Every channel with a URL under 「通知」 (notifications) on the settings page gets messages. Save, then test each one:
 
-A card is sent when an incident needs a human, fails, opens a PR, pushes a fix, or is notify-only. It includes the service name, error title and reason (these leave your machine; text that looks like it contains secrets is omitted). Incident links use the address you were visiting when you signed in or saved settings (your domain or reverse proxy); you can override it on the settings page.
+| Channel | How to add | Security |
+|---|---|---|
+| Feishu (Lark) | Group settings → Bots → Custom bot | Signature verification, or keyword `healloop` |
+| DingTalk | Group settings → Bots → Custom | Signing, or keyword `healloop` |
+| WeCom | Group chat → Message push / group bot | The key in the webhook URL |
+| Slack | Incoming Webhook | The webhook URL |
+| Discord | Channel settings → Integrations → Webhooks | The webhook URL |
+
+Feishu, DingTalk and Slack messages have buttons; WeCom and Discord use text links instead. Log text is sent as plain text, with link, mention and tag syntax escaped.
+
+A card is sent when an incident needs a human, fails, opens a PR, pushes a fix, or is notify-only. It includes the service name, error title and reason (these are sent to those services; text that looks like it contains secrets is omitted). Incident links use the address you were visiting when you signed in or saved settings (your domain or reverse proxy); you can override it on the settings page.
 
 When the Claude Code login stops working, a reminder card links to the dashboard so you can [sign in again from the browser](#signing-in-to-claude-code-from-the-dashboard). It is sent once per outage and at most once every 30 minutes.
 
-### Approving and answering from Feishu
+### Approving and answering from chat
 
 - Cards for incidents that need a human or failed carry a fix button that runs on click, without signing in.
 - When the AI hits a choice that needs a business decision it pauses the fix and sends the options; clicking one resumes the same session. Free-text answers require the incident page. Questions can be turned off in settings.
@@ -131,7 +142,7 @@ An incident must be closed after its PR is merged for a recurrence to open a new
 
 ### AI review before pushing
 
-After verification passes, a fresh read-only session reviews the change: is the root cause fixed, and are other callers affected. Concrete findings send the fix back for one rework; if it still fails (or the review itself errors), the PR title is marked and a Feishu notification is sent. Review can be turned off or given its own model in settings. Thinking effort can be set separately for fixing and review (empty = model default).
+After verification passes, a fresh read-only session reviews the change: is the root cause fixed, and are other callers affected. Concrete findings send the fix back for one rework; if it still fails (or the review itself errors), the PR title is marked and a chat notification is sent. Review can be turned off or given its own model in settings. Thinking effort can be set separately for fixing and review (empty = model default).
 
 The direct-push policy only pushes to the main branch when the review passes and the repository has a test command; otherwise it pushes a branch or opens a PR. AI review misses things and does not replace tests.
 

@@ -1,15 +1,15 @@
-import { createHmac } from 'node:crypto'
 import { audit, auditForIncident, eventsForIncident, getQuestion, getRepo, getSetting, listRepos, pushedDirectly, runsForIncident, setSetting } from './db.js'
 import { createAction } from './actions.js'
 import type { Verdict } from './review.js'
 import { matchRepo } from './triage.js'
 import { bus } from './bus.js'
 import { commitUrl, compareUrl, forgeOf, prNoun } from './forge.js'
-import { redact, scanSecrets, tail } from './util.js'
+import { CHANNELS, configuredChannels, type Card } from './channels.js'
+import { scanSecrets } from './util.js'
 import { SELFTEST_REPO_ID } from './types.js'
 import type { AppConfig, Incident, IncidentStatus } from './types.js'
 
-// 飞书群自定义机器人通知：事件进入需要人处理的状态时推一张卡片
+// 群机器人通知（飞书、钉钉、企业微信、Slack、Discord）：事件进入需要人处理的状态时推一张卡片
 
 let localUrl = ''
 
@@ -27,71 +27,13 @@ function linkBase(): { url: string; local: boolean } {
   return url ? { url, local: false } : { url: localUrl, local: true }
 }
 
-const TITLES: Partial<Record<IncidentStatus, { title: string; color: string }>> = {
+const TITLES: Partial<Record<IncidentStatus, { title: string; color: Card['color'] }>> = {
   waiting: { title: 'AI 需要你选择', color: 'purple' },
   escalated: { title: '待人工处理', color: 'orange' },
   failed: { title: '修复失败', color: 'red' },
   pr_opened: { title: 'PR 等待审查', color: 'green' },
   pushed: { title: '修复已推送', color: 'green' },
   notified: { title: '线上报错（仅通知）', color: 'blue' }
-}
-
-interface Card {
-  title: string
-  color: string
-  lines: string[]
-  buttons: { text: string; url: string }[]
-}
-
-async function post(card: Card): Promise<void> {
-  const webhook = getSetting('feishu_webhook').trim()
-  if (!/^https?:\/\//.test(webhook)) throw new Error('飞书 Webhook 地址未配置或格式不对')
-  const secret = getSetting('feishu_secret').trim()
-  const body: Record<string, unknown> = {
-    msg_type: 'interactive',
-    card: {
-      schema: '2.0',
-      // 机器人若设置了「自定义关键词」安全校验，标题里固定带 healloop 便于匹配
-      header: { template: card.color, title: { tag: 'plain_text', content: `[healloop] ${card.title}` } },
-      body: {
-        elements: [
-          // 日志内容不可信，只用纯文本，避免被当成 @所有人或链接解析
-          { tag: 'div', text: { tag: 'plain_text', content: card.lines.join('\n') } },
-          ...card.buttons.map(b => ({
-            tag: 'button', type: 'default',
-            text: { tag: 'plain_text', content: b.text },
-            behaviors: [{ type: 'open_url', default_url: b.url }]
-          }))
-        ]
-      }
-    }
-  }
-  if (secret) {
-    const timestamp = String(Math.floor(Date.now() / 1000))
-    body.timestamp = timestamp
-    // 飞书的签名方式：以 "时间戳\n密钥" 作为 HMAC 密钥，对空内容求摘要
-    body.sign = createHmac('sha256', `${timestamp}\n${secret}`).digest('base64')
-  }
-  let res: Response
-  try {
-    res = await fetch(webhook, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(15_000)
-    })
-  } catch (e: any) {
-    throw new Error(redact(`无法连接飞书: ${e?.cause?.message ?? e?.message ?? e}`, [webhook]))
-  }
-  const text = await res.text()
-  let json: { code?: number; msg?: string } = {}
-  try { json = JSON.parse(text) } catch { /* 非 JSON 响应按失败处理 */ }
-  if (!res.ok || json.code !== 0) {
-    const hint = json.code === 19021 ? '（签名密钥不对，或本机时间偏差过大）'
-      : json.code === 19024 ? '（关键词校验未通过，请把关键词设为 healloop）'
-        : json.code === 19022 ? '（本机 IP 不在机器人白名单内）' : ''
-    throw new Error(`飞书返回错误: ${json.msg ?? `HTTP ${res.status} ${tail(text, 200)}`}${hint}`)
-  }
 }
 
 // 日志和错误输出会发到外部服务，疑似带密钥的内容整段不发
@@ -128,7 +70,7 @@ function changedFiles(diff: string): string[] {
   return files.length > 8 ? [...files.slice(0, 8), `- 另有 ${files.length - 8} 个文件`] : files
 }
 
-function buildCard(inc: Incident, meta: { title: string; color: string }): Card {
+function buildCard(inc: Incident, meta: { title: string; color: Card['color'] }): Card {
   const repo = inc.repo_id ? getRepo(inc.repo_id) : null
   const done = inc.status === 'pushed' || inc.status === 'pr_opened'
   const direct = inc.status === 'pushed' && pushedDirectly(inc.id)
@@ -182,20 +124,30 @@ function buildCard(inc: Incident, meta: { title: string; color: string }): Card 
 
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
 
+// 发到所有已配置的渠道，每个渠道失败后隔 5 秒重试一次；返回失败的渠道和原因
+async function broadcast(card: Card): Promise<string[]> {
+  const results = await Promise.all(configuredChannels().map(async ch => {
+    try {
+      await ch.send(card).catch(async () => { await sleep(5000); await ch.send(card) })
+      return ''
+    } catch (e) {
+      return `${ch.label}: ${e instanceof Error ? e.message : String(e)}`
+    }
+  }))
+  return results.filter(Boolean)
+}
+
 async function onIncident(inc: Incident): Promise<void> {
   const meta = TITLES[inc.status]
-  if (!meta || inc.repo_id === SELFTEST_REPO_ID || !getSetting('feishu_webhook').trim()) return
+  const channels = configuredChannels()
+  if (!meta || inc.repo_id === SELFTEST_REPO_ID || !channels.length) return
   // 同一状态只发一次（新日志合并进来也会广播事件）；重试修复后再次失败算新的一次
   const key = `${inc.status}:${runsForIncident(inc.id).length}:${inc.status === 'waiting' ? getQuestion(inc.id)?.round : 0}`
   if (auditForIncident(inc.id).some(a => a.kind === 'notify' && JSON.parse(a.detail).key === key)) return
-  audit(inc.id, 'notify', { key, note: `发送飞书通知：${meta.title}` })
-  const card = buildCard(inc, meta)
-  try {
-    await post(card).catch(async () => { await sleep(5000); await post(card) })
-  } catch (e) {
-    const message = e instanceof Error ? e.message : String(e)
-    console.warn(`[healloop] 飞书通知失败: ${message}`)
-    audit(inc.id, 'notify_failed', { note: message })
+  audit(inc.id, 'notify', { key, note: `发送通知（${channels.map(c => c.label).join('、')}）：${meta.title}` })
+  for (const failure of await broadcast(buildCard(inc, meta))) {
+    console.warn(`[healloop] 通知失败 ${failure}`)
+    audit(inc.id, 'notify_failed', { note: failure })
   }
 }
 
@@ -204,7 +156,7 @@ const AUTH_NOTICE_COOLDOWN_MS = 30 * 60_000
 let lastAuthNotice = 0
 
 async function onClaudeAuthLost(e: { message: string; envCredential: string }): Promise<void> {
-  if (!getSetting('feishu_webhook').trim()) return
+  if (!configuredChannels().length) return
   // 登录状态反复横跳时不刷屏
   if (Date.now() - lastAuthNotice < AUTH_NOTICE_COOLDOWN_MS) return
   lastAuthNotice = Date.now()
@@ -224,11 +176,7 @@ async function onClaudeAuthLost(e: { message: string; envCredential: string }): 
     ],
     buttons: [{ text: base.local ? '打开仪表盘（仅本机可访问）' : '打开仪表盘', url: `${base.url}/#/` }]
   }
-  try {
-    await post(card).catch(async () => { await sleep(5000); await post(card) })
-  } catch (err) {
-    console.warn(`[healloop] 飞书通知失败: ${err instanceof Error ? err.message : String(err)}`)
-  }
+  for (const failure of await broadcast(card)) console.warn(`[healloop] 通知失败 ${failure}`)
 }
 
 export function initNotify(cfg: AppConfig): void {
@@ -242,11 +190,14 @@ export function initNotify(cfg: AppConfig): void {
   })
 }
 
-export async function testNotify(): Promise<{ ok: boolean; error?: string }> {
+// 只测一个渠道：按已保存的设置发送
+export async function testNotify(channel: string): Promise<{ ok: boolean; error?: string }> {
+  const ch = CHANNELS.find(c => c.id === channel)
+  if (!ch) return { ok: false, error: '未知的通知渠道' }
   try {
     const base = linkBase()
-    await post({
-      title: '测试消息', color: 'blue', lines: ['飞书通知已接通。事件需要人工处理时会发到这里。'],
+    await ch.send({
+      title: '测试消息', color: 'blue', lines: [`${ch.label}通知已接通。事件需要人工处理时会发到这里。`],
       buttons: [{ text: base.local ? '打开 healloop（仅本机可访问）' : '打开 healloop', url: base.url }]
     })
     return { ok: true }
