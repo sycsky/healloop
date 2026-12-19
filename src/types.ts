@@ -37,9 +37,13 @@ export interface Repo {
   created_at: string
 }
 
+// generic：自定义 JSON；其余为监控平台的原生 webhook 格式
+export type SourceKind = 'generic' | 'sentry' | 'alertmanager' | 'otlp'
+
 export interface Source {
   id: string
   name: string
+  kind: SourceKind
   token: string
   secret: string
   mapping: Record<string, string>

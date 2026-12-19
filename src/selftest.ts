@@ -168,7 +168,7 @@ async function createDemo(): Promise<void> {
 async function sendErrorLog(app: Hono): Promise<string> {
   const token = randomBytes(16).toString('hex')
   const secret = randomBytes(16).toString('hex')
-  insertSource({ id: SOURCE_ID, name: '链路自检', token, secret, mapping: {}, repo_id: SELFTEST_REPO_ID, enabled: 1, created_at: now() })
+  insertSource({ id: SOURCE_ID, name: '链路自检', kind: 'generic', token, secret, mapping: {}, repo_id: SELFTEST_REPO_ID, enabled: 1, created_at: now() })
   try {
     const body = JSON.stringify({ ...ERROR_LOG, traceId: uid('trace') })
     const res = await app.request(`/api/webhook/${token}`, {

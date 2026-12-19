@@ -1,10 +1,11 @@
-import { Hono } from 'hono'
+import { Hono, type Context } from 'hono'
 import { streamSSE } from 'hono/streaming'
 import { serveStatic } from '@hono/node-server/serve-static'
 import { existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { randomBytes } from 'node:crypto'
+import { gunzipSync } from 'node:zlib'
 import {
   allSettings, audit, auditForIncident, countEventsToday, costToday, deleteRepo, deleteSource,
   eventsForIncident, findDuplicateIncident, findIncidentByPrUrl, getIncident, getRepo,
@@ -17,7 +18,8 @@ import { authMiddleware, login, loginLockedMinutes, logout, recordLoginFailure }
 import { VERSION } from './config.js'
 import { startUpgrade, upgradeInfo } from './upgrade.js'
 import { bus, emitIncident, runLogBuffer } from './bus.js'
-import { dotGet, fingerprint, hmacHex, now, safeEqual, uid } from './util.js'
+import { fingerprint, now, uid } from './util.js'
+import { parseSource, SOURCE_KINDS, verifySource, type LogItem } from './sources.js'
 import { gitVersion } from './git.js'
 import { engineStatus, restartEngine, testEngine } from './engine.js'
 import { cancelClaudeLogin, checkClaudeAuth, claudeAuthInfo, startClaudeLogin, submitClaudeLoginCode } from './claude.js'
@@ -31,7 +33,7 @@ import { runSkill } from './skills.js'
 import { rememberOrigin, testNotify } from './notify.js'
 import { getSelftest, startSelftest } from './selftest.js'
 import { SELFTEST_REPO_ID } from './types.js'
-import type { AppConfig, EventRow, Incident, Repo, Source } from './types.js'
+import type { AppConfig, EventRow, Incident, Repo, Source, SourceKind } from './types.js'
 
 const SECRET_KEYS = new Set(['llm_api_key', 'jev_api_key', 'oc_api_key', 'cc_api_key', 'github_token', 'github_webhook_secret', 'feishu_webhook', 'feishu_secret'])
 
@@ -180,8 +182,9 @@ export function createApp(cfg: AppConfig): Hono {
   app.post('/api/sources', async c => {
     const b = await c.req.json().catch(() => ({})) as Partial<Source>
     if (!b.name?.trim()) return c.json({ error: 'name 必填' }, 400)
+    if (b.kind && !SOURCE_KINDS.includes(b.kind)) return c.json({ error: 'kind 非法' }, 400)
     const s: Source = {
-      id: uid('src'), name: b.name.trim(),
+      id: uid('src'), name: b.name.trim(), kind: b.kind ?? 'generic',
       token: randomBytes(16).toString('hex'),
       secret: b.secret ?? '',
       mapping: b.mapping && typeof b.mapping === 'object' ? b.mapping : {},
@@ -193,8 +196,10 @@ export function createApp(cfg: AppConfig): Hono {
   })
   app.put('/api/sources/:id', async c => {
     const b = await c.req.json().catch(() => ({})) as Partial<Source>
+    if (b.kind && !SOURCE_KINDS.includes(b.kind)) return c.json({ error: 'kind 非法' }, 400)
     updateSource(c.req.param('id'), {
       ...(b.name !== undefined ? { name: b.name } : {}),
+      ...(b.kind ? { kind: b.kind as SourceKind } : {}),
       ...(b.secret !== undefined ? { secret: b.secret } : {}),
       ...(b.mapping !== undefined ? { mapping: b.mapping } : {}),
       ...(b.repo_id !== undefined ? { repo_id: b.repo_id || null } : {}),
@@ -347,12 +352,9 @@ export function createApp(cfg: AppConfig): Hono {
     })
   })
 
-  const ingestOne = (source: Source, payload: any): { incidentId: string; deduped: boolean } => {
-    const m = { service: 'service', message: 'message', level: 'level', stack: 'stack', ...source.mapping }
-    const service = String(dotGet(payload, m.service) ?? 'unknown')
-    const message = String(dotGet(payload, m.message) ?? JSON.stringify(payload).slice(0, 500))
-    const level = String(dotGet(payload, m.level) ?? 'error')
-    const stack = String(dotGet(payload, m.stack) ?? '')
+  const ingestOne = (source: Source, item: LogItem): { incidentId: string; deduped: boolean } => {
+    const { service, message, level, stack } = item
+    const payload = JSON.stringify(item.payload)
     const fp = fingerprint(service, message, stack)
     const windowSec = Number(getSetting('dedup_window_sec')) || 300
     // 链路自检每次都要新建事件
@@ -361,7 +363,7 @@ export function createApp(cfg: AppConfig): Hono {
     if (existing) {
       insertEvent({
         id: eventId, source_id: source.id, incident_id: existing.id, fingerprint: fp,
-        service, level, message, payload: JSON.stringify(payload), received_at: now()
+        service, level, message, payload, received_at: now()
       })
       updateIncident(existing.id, { event_count: existing.event_count + 1, updated_at: now() })
       audit(existing.id, 'event_merged', { eventId })
@@ -377,27 +379,41 @@ export function createApp(cfg: AppConfig): Hono {
     insertIncident(inc)
     insertEvent({
       id: eventId, source_id: source.id, incident_id: inc.id, fingerprint: fp,
-      service, level, message, payload: JSON.stringify(payload), received_at: now()
+      service, level, message, payload, received_at: now()
     })
     audit(inc.id, 'received', { source: source.name })
     emitIncident(inc)
     return { incidentId: inc.id, deduped: false }
   }
 
-  app.post('/api/webhook/:token', async c => {
-    const source = getSourceByToken(c.req.param('token'))
+  const webhook = async (c: Context) => {
+    const source = getSourceByToken(c.req.param('token') ?? '')
     if (!source || !source.enabled) return c.json({ error: 'unknown source' }, 404)
-    const raw = await c.req.text()
-    if (source.secret) {
-      const sig = (c.req.header('x-signature') ?? '').replace(/^sha256=/, '')
-      if (!safeEqual(sig, hmacHex(source.secret, raw))) return c.json({ error: 'bad signature' }, 401)
+    if ((c.req.header('content-type') ?? '').includes('protobuf')) {
+      return c.json({ error: 'healloop 只接收 JSON，请在 OTel Collector 的 otlphttp 导出器里设置 encoding: json' }, 415)
+    }
+    let raw: string
+    try {
+      const buf = Buffer.from(await c.req.arrayBuffer())
+      // OTel Collector 默认 gzip 压缩请求体
+      raw = /gzip/i.test(c.req.header('content-encoding') ?? '') ? gunzipSync(buf).toString('utf8') : buf.toString('utf8')
+    } catch {
+      return c.json({ error: '请求体解压失败' }, 400)
+    }
+    if (!verifySource(source, raw, n => c.req.header(n))) {
+      return c.json({ error: source.kind === 'alertmanager' || source.kind === 'otlp' ? 'bad token' : 'bad signature' }, 401)
     }
     let payload: any
     try { payload = JSON.parse(raw) } catch { return c.json({ error: 'invalid JSON' }, 400) }
-    const items = Array.isArray(payload) ? payload.slice(0, 100) : [payload]
-    const results = items.map((p: any) => ingestOne(source, p))
-    return c.json({ ok: true, results })
-  })
+    const parsed = parseSource(source, payload, n => c.req.header(n))
+    const results = parsed.items.map(item => ingestOne(source, item))
+    // OTLP 导出器按 ExportLogsServiceResponse 解析响应，多余字段可能被当成错误
+    if (source.kind === 'otlp') return c.json({})
+    return c.json({ ok: true, results, ...(parsed.ignored ? { ignored: parsed.ignored } : {}) })
+  }
+  app.post('/api/webhook/:token', webhook)
+  // OTel Collector 只填 endpoint 时会在后面拼 /v1/logs
+  app.post('/api/webhook/:token/v1/logs', webhook)
 
   app.post('/api/github/webhook', async c => {
     const secret = getSetting('github_webhook_secret')

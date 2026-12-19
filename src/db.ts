@@ -26,7 +26,7 @@ CREATE TABLE IF NOT EXISTS repos(
 CREATE TABLE IF NOT EXISTS sources(
   id TEXT PRIMARY KEY, name TEXT NOT NULL, token TEXT NOT NULL UNIQUE,
   secret TEXT NOT NULL DEFAULT '', mapping TEXT NOT NULL DEFAULT '{}',
-  repo_id TEXT,
+  repo_id TEXT, kind TEXT NOT NULL DEFAULT 'generic',
   enabled INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS events(
@@ -123,6 +123,9 @@ export function initDb(dir: string): void {
   const cols = db.prepare('PRAGMA table_info(sources)').all() as { name: string }[]
   if (!cols.some(c => c.name === 'repo_id')) {
     db.exec('ALTER TABLE sources ADD COLUMN repo_id TEXT')
+  }
+  if (!cols.some(c => c.name === 'kind')) {
+    db.exec("ALTER TABLE sources ADD COLUMN kind TEXT NOT NULL DEFAULT 'generic'")
   }
   const runCols = db.prepare('PRAGMA table_info(runs)').all() as { name: string }[]
   if (!runCols.some(c => c.name === 'review')) {
@@ -228,8 +231,8 @@ export function getSourceByToken(token: string): Source | null {
 }
 
 export function insertSource(s: Source): void {
-  db.prepare('INSERT INTO sources(id,name,token,secret,mapping,repo_id,enabled,created_at) VALUES(?,?,?,?,?,?,?,?)')
-    .run(s.id, s.name, s.token, s.secret, JSON.stringify(s.mapping), s.repo_id, s.enabled, s.created_at)
+  db.prepare('INSERT INTO sources(id,name,kind,token,secret,mapping,repo_id,enabled,created_at) VALUES(?,?,?,?,?,?,?,?,?)')
+    .run(s.id, s.name, s.kind, s.token, s.secret, JSON.stringify(s.mapping), s.repo_id, s.enabled, s.created_at)
 }
 
 export function updateSource(id: string, patch: Partial<Source>): void {
@@ -237,8 +240,8 @@ export function updateSource(id: string, patch: Partial<Source>): void {
   if (!r) return
   const cur = rowToSource(r)
   const next = { ...cur, ...patch }
-  db.prepare('UPDATE sources SET name=?, secret=?, mapping=?, enabled=?, token=?, repo_id=? WHERE id=?')
-    .run(next.name, next.secret, JSON.stringify(next.mapping), next.enabled, next.token, next.repo_id, id)
+  db.prepare('UPDATE sources SET name=?, kind=?, secret=?, mapping=?, enabled=?, token=?, repo_id=? WHERE id=?')
+    .run(next.name, next.kind, next.secret, JSON.stringify(next.mapping), next.enabled, next.token, next.repo_id, id)
 }
 
 export function deleteSource(id: string): void {

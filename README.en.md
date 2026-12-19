@@ -13,7 +13,7 @@ error log → dedup → triage model → coding engine → guardrails → build/
 
 ## Features
 
-- **Log ingestion**: JSON webhook with batching, field mapping and HMAC verification. Repeated errors are merged within a time window.
+- **Log ingestion**: native webhooks for Sentry, Prometheus Alertmanager / Grafana alerts and the OpenTelemetry Collector, plus custom JSON (batching, field mapping, HMAC verification). Repeated errors are merged.
 - **Triage**: an OpenAI-compatible model or the Jev decision model chooses fix / skip / escalate. Without one, every incident is escalated and you can start a fix by hand.
 - **Two coding engines**: [OpenCode](https://opencode.ai) or [Claude Code](https://claude.com/claude-code), using your local login or a separate API key.
 - **Guardrails**: diff size limit, protected paths, secret scanning, concurrency and daily run/cost limits, global kill switch.
@@ -52,8 +52,8 @@ The first start generates a config file and prints the admin password. Open http
 
 1. **Settings (设置)**: pick the coding engine, save, then test the connection. Add the triage model and GitHub token if needed.
 2. **Repositories (仓库)**: add a git URL, bind service names, set the test command.
-3. **Log sources (日志源)**: create one and copy its webhook URL.
-4. Send errors to it:
+3. **Log sources (日志源)**: create one, pick its type (Sentry, Alertmanager / Grafana, OpenTelemetry or custom JSON), save, and follow 「接入说明」 (setup guide), which has the URL and token filled in.
+4. For custom JSON, send errors to it:
 
 ```bash
 curl -X POST http://127.0.0.1:8787/api/webhook/<token> \
@@ -64,6 +64,17 @@ curl -X POST http://127.0.0.1:8787/api/webhook/<token> \
 If the source has a secret, send `X-Signature: sha256=<HMAC-SHA256(secret, body)>`.
 
 To close incidents when a PR is merged, add a GitHub webhook pointing to `<your-url>/api/github/webhook` with the Pull requests event and the same secret as in Settings.
+
+### Monitoring integrations
+
+| Type | Where to configure | Verification | Service name from |
+|---|---|---|---|
+| Sentry | Internal Integration webhook URL + alert rule action; the legacy WebHooks plugin on older self-hosted Sentry | Client Secret checks `Sentry-Hook-Signature` | Project slug |
+| Alertmanager / Grafana | `webhook_configs`, or a Grafana Webhook contact point | `Authorization: Bearer <token>` | Labels service, app, job, … |
+| OpenTelemetry | Collector `otlphttp` exporter with `encoding: json` | `Authorization: Bearer <token>` | Resource attribute `service.name` |
+| Custom JSON | Your code or log shipper | `X-Signature: sha256=<HMAC>` | Field `service` (mappable) |
+
+Only errors open incidents: Sentry installation callbacks, resolved alerts and OTLP logs below ERROR are ignored. Sentry events keep only the title, environment, release, tags and in-app stack frames, so request headers and breadcrumbs don't end up in prompts.
 
 ### Self-test
 

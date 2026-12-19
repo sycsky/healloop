@@ -9,8 +9,10 @@ export interface Repo {
   last_failed_at: string | null; created_at: string
 }
 
+export type SourceKind = 'generic' | 'sentry' | 'alertmanager' | 'otlp'
+
 export interface Source {
-  id: string; name: string; token: string; secret: string
+  id: string; name: string; kind: SourceKind; token: string; secret: string
   mapping: Record<string, string>; repo_id: string | null; enabled: number; created_at: string
 }
 

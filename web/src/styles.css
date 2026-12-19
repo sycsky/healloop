@@ -122,3 +122,9 @@ details summary { cursor: pointer; color: var(--muted); font-size: 12px; }
 .chat-input { display: flex; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--border); }
 .chat-input textarea { flex: 1; resize: none; }
 .chat-input .btn { align-self: flex-end; }
+.guide { font-size: 13px; line-height: 1.6; }
+.guide p { margin: 8px 0; }
+.guide ol { margin: 4px 0 8px; padding-left: 20px; }
+.guide code { background: #0d1117; border: 1px solid var(--border); border-radius: 4px; padding: 0 4px; word-break: break-all; }
+.guide-box { margin: 8px 0; }
+.guide-box summary { cursor: pointer; color: var(--accent); font-size: 13px; }

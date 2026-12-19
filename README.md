@@ -11,7 +11,7 @@
 
 ## 功能
 
-- **日志接入**：Webhook 推送 JSON，支持批量、字段映射和 HMAC 验签；相同错误在时间窗内自动合并。
+- **日志接入**：直接对接 Sentry、Prometheus Alertmanager / Grafana 告警、OpenTelemetry Collector，也可以推自定义 JSON（支持批量、字段映射和 HMAC 验签）；相同错误自动合并。
 - **分诊**：用 OpenAI 兼容接口的模型或 Jev 决策模型判断「修复 / 跳过 / 转人工」。未配置时全部转人工，可手动触发修复。
 - **两种编码引擎**：[OpenCode](https://opencode.ai) 或 [Claude Code](https://claude.com/claude-code)，可复用本机登录，也可单独配置 key。
 - **护栏**：改动行数上限、禁改路径、密钥扫描、并发与每日次数/成本上限、全局停机开关。
@@ -50,8 +50,8 @@ npm start
 
 1. **设置**：选择编码引擎并「保存设置」，再点「测试连接」。按需填写决策模型和 GitHub Token。
 2. **仓库**：添加 Git 地址，绑定服务名，填写测试命令。
-3. **日志源**：新建日志源，复制 Webhook 地址。
-4. 让线上服务推送错误日志：
+3. **日志源**：新建日志源，选择类型（Sentry、Alertmanager / Grafana、OpenTelemetry 或自定义 JSON），保存后按「接入说明」配置监控平台，地址和令牌已经填好。
+4. 用自定义 JSON 时，让线上服务推送错误日志：
 
 ```bash
 curl -X POST http://127.0.0.1:8787/api/webhook/<token> \
@@ -62,6 +62,17 @@ curl -X POST http://127.0.0.1:8787/api/webhook/<token> \
 日志源配置了密钥时，需带请求头 `X-Signature: sha256=<HMAC-SHA256(密钥, 请求体)>`。
 
 要在 PR 合并后自动关闭事件，请在 GitHub 仓库添加 Webhook：地址 `<你的地址>/api/github/webhook`，事件选 Pull requests，Secret 与设置页一致。
+
+### 对接监控平台
+
+| 类型 | 配置位置 | 校验方式 | 服务名取自 |
+|---|---|---|---|
+| Sentry | Internal Integration 的 Webhook URL + 告警规则动作；旧版自建可用 WebHooks 插件 | Client Secret 校验 `Sentry-Hook-Signature` | 项目 slug |
+| Alertmanager / Grafana | `webhook_configs` 或 Grafana 的 Webhook 联系点 | `Authorization: Bearer <令牌>` | 标签 service、app、job 等 |
+| OpenTelemetry | Collector 的 `otlphttp` 导出器，`encoding: json` | `Authorization: Bearer <令牌>` | 资源属性 `service.name` |
+| 自定义 JSON | 自己的代码或日志采集器 | `X-Signature: sha256=<HMAC>` | 字段 `service`（可映射） |
+
+只有错误会建事件：Sentry 的安装回调、已恢复的告警、低于 ERROR 级别的 OTLP 日志都会忽略。Sentry 事件只保留标题、环境、版本、标签和业务代码的堆栈，不会把请求头、面包屑等原样塞进提示词。
 
 ### 链路自检
 
