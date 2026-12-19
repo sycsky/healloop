@@ -427,6 +427,12 @@ export function eventsForIncident(incidentId: string, limit = 20): EventRow[] {
   return db.prepare('SELECT * FROM events WHERE incident_id = ? ORDER BY received_at DESC LIMIT ?').all(incidentId, limit) as unknown as EventRow[]
 }
 
+// 某个时间之后又收到的同类报错，复盘时判断修复后是否复发
+export function countEventsSince(incidentId: string, since: string): number {
+  const r = db.prepare('SELECT COUNT(*) AS c FROM events WHERE incident_id = ? AND received_at > ?').get(incidentId, since) as { c: number }
+  return r.c
+}
+
 export function insertRun(run: Run): void {
   db.prepare(`INSERT INTO runs(id,incident_id,status,worktree,session_id,diff,test_output,log,cost,tokens,error,started_at,finished_at)
     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`)

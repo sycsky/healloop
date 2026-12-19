@@ -21,6 +21,7 @@ error log → dedup → triage model → coding engine → guardrails → build/
 - **Reproduce before fixing**: the AI first writes a test that reproduces the production error; healloop runs it against the code before and after the fix to check, and the PR says whether the error was reproduced.
 - **Adversarial tests**: after the fix passes, a second AI writes tests aimed at what the fix missed. If one fails, the fixing engine patches the gap, and the tests are committed with the fix.
 - **Learning from your edits**: when you change an AI pull request before merging it, healloop works out the repository's conventions from your edits; once you approve them, later fixes follow them.
+- **Postmortems**: one click turns the incident record into a postmortem (impact, root cause, timeline, verification, prevention, follow-ups) you can copy or download as Markdown.
 - **Delivery policy**: open a PR (recommended), notify only, or push to the default branch. Works with GitHub (including Enterprise), GitLab (including self-hosted) and Gitea / Forgejo.
 - **Chat notifications**: Feishu (Lark), DingTalk, WeCom, Slack and Discord, with links to approve a fix or answer the AI's question from the message.
 - **Repository skills**: per-repo investigation scripts (query logs or data) offered to the engine. The built-in assistant can write them for you.
@@ -207,6 +208,17 @@ Maintainers often adjust an AI pull request before merging it. When the merge ar
 - Each repository keeps up to 50 rules; prompts include the 30 most recently approved.
 
 It can be turned off in settings.
+
+### Postmortems
+
+The 「事故复盘」 (postmortem) button on the incident page builds a report from what healloop already recorded, without calling the AI:
+
+- Summary: service, severity, impact (event count, first and last seen), time to fix and time to resolve, AI cost
+- Error, root cause, timeline, the change, and verification (reproduction, adversarial tests, AI review)
+- Prevention: the AI's prevention note, the reproduction and adversarial tests committed with the fix, and rules learned from this pull request
+- Follow-ups: unmerged pull request, not reproduced, disputed adversarial tests, the same error arriving after the merge, and so on
+
+Times are shown in the browser's time zone. Copy the Markdown or download a `.md` file for your docs, tickets or chat. The API is `GET /api/incidents/<incident id>/postmortem`.
 
 ### AI review before pushing
 

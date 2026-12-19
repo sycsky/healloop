@@ -32,6 +32,7 @@ import { executeTool, repoFromCwd, toolSchemas } from './tools.js'
 import { runSkill } from './skills.js'
 import { rememberOrigin, testNotify } from './notify.js'
 import { addRules, deleteRule, learnFromMerge, MAX_RULE_LEN, updateRule } from './learn.js'
+import { buildPostmortem } from './postmortem.js'
 import { getSelftest, startSelftest } from './selftest.js'
 import { SELFTEST_REPO_ID } from './types.js'
 import type { AppConfig, EventRow, Incident, Repo, Source, SourceKind } from './types.js'
@@ -94,6 +95,11 @@ export function createApp(cfg: AppConfig): Hono {
     return c.json(listIncidents(status, limit))
   })
 
+  // 复盘报告：tz 是浏览器的时区，时间按看报告的人的本地时间写
+  app.get('/api/incidents/:id/postmortem', c => {
+    const md = buildPostmortem(c.req.param('id'), (c.req.query('tz') ?? '').slice(0, 64))
+    return md ? c.json({ markdown: md }) : c.json({ error: 'not found' }, 404)
+  })
   app.get('/api/incidents/:id', c => {
     const inc = getIncident(c.req.param('id'))
     if (!inc) return c.json({ error: 'not found' }, 404)

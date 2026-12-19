@@ -51,7 +51,7 @@ function reasonOf(inc: Incident): string {
 }
 
 // 日志里最后一条 Caused by 通常才是真正的原因（Java 等），日志字段名不固定，逐个字符串找
-function rootCause(payload: string): string {
+export function rootCause(payload: string): string {
   const found: string[] = []
   const walk = (v: unknown): void => {
     if (typeof v === 'string') found.push(...v.split('\n').map(l => l.trim()).filter(l => l.startsWith('Caused by:')))
@@ -61,7 +61,7 @@ function rootCause(payload: string): string {
   return found.pop()?.slice('Caused by:'.length).trim() ?? ''
 }
 
-function changedFiles(diff: string): string[] {
+export function changedFiles(diff: string): string[] {
   const files = diff.split(/^diff --git /m).slice(1).map(part => {
     const lines = part.split('\n')
     const name = lines[0].replace(/^a\/.* b\//, '').trim()

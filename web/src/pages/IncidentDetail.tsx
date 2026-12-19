@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { fmtTime, get, post, del, SELFTEST_REPO_ID, type AuditRow, type EventRow, type Incident, type Run } from '../api.js'
 import { Card, DiffView, StatusBadge } from '../components.js'
+import Markdown from './Markdown.js'
 
 interface Detail {
   incident: Incident
@@ -53,6 +54,40 @@ function AttackResult({ attack }: { attack: string }) {
       ))}
       {a.output && <details><summary>{a.status === 'disputed' ? '补修后的运行输出' : '最初失败时的运行输出'}</summary><pre className="pre-box">{a.output}</pre></details>}
     </div>
+  )
+}
+
+// 复盘报告：根据处理记录拼出来，不调用 AI
+function Postmortem({ id, tick }: { id: string; tick: number }) {
+  const [md, setMd] = useState('')
+  const [open, setOpen] = useState(false)
+  const [msg, setMsg] = useState('')
+  const load = () => {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone
+    get<{ markdown: string }>(`/api/incidents/${id}/postmortem?tz=${encodeURIComponent(tz)}`)
+      .then(r => { setMd(r.markdown); setMsg('') })
+      .catch(e => setMsg(String(e)))
+  }
+  // 展开时跟着事件更新
+  useEffect(() => { if (open) load() }, [id, tick, open])
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(md); setMsg('已复制 Markdown') } catch { setMsg('复制失败，请手动选择文本复制') }
+  }
+  const download = () => {
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(new Blob([md], { type: 'text/markdown;charset=utf-8' }))
+    a.download = `postmortem-${id}.md`
+    a.click()
+    URL.revokeObjectURL(a.href)
+  }
+  return (
+    <Card title="事故复盘" extra={open
+      ? <span className="btn-row"><button className="btn" onClick={copy} disabled={!md}>复制 Markdown</button><button className="btn" onClick={download} disabled={!md}>下载 .md</button></span>
+      : <button className="btn" onClick={() => setOpen(true)}>生成复盘</button>}>
+      {!open && <div className="muted">根据这个事件的处理记录生成复盘报告：影响、根因、处理过程、修复、验证、预防措施和待跟进事项。不调用 AI。</div>}
+      {open && (md ? <div className="chat-msg"><Markdown text={md} /></div> : <div className="muted">生成中…</div>)}
+      {msg && <div className="muted" style={{ marginTop: 6 }}>{msg}</div>}
+    </Card>
   )
 }
 
@@ -205,6 +240,8 @@ export default function IncidentDetail({ id, tick }: { id: string; tick: number 
           </details>
         ))}
       </Card>
+
+      <Postmortem id={id} tick={tick} />
 
       <Card title="时间线">
         <ul className="timeline">

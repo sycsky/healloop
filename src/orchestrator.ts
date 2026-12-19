@@ -89,7 +89,7 @@ function setStatus(id: string, status: IncidentStatus, note?: string): void {
   if (fresh) emitIncident(fresh)
 }
 
-const SUMMARY_FORMAT = '完成后用中文做总结，写给没看代码的人，分两行：「原因：为什么会出这个错」「改动：改了什么、对功能有什么影响」'
+const SUMMARY_FORMAT = '完成后用中文做总结，写给没看代码的人，分三行：「原因：为什么会出这个错」「改动：改了什么、对功能有什么影响」「预防：以后怎样避免同类问题（如加校验、补测试、改流程），想不到就写无」'
 
 // 取引擎回复里的总结部分，用于通知
 function summaryOf(text: string): string {
