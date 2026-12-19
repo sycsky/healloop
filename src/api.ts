@@ -7,9 +7,9 @@ import { fileURLToPath } from 'node:url'
 import { randomBytes } from 'node:crypto'
 import { gunzipSync } from 'node:zlib'
 import {
-  allSettings, audit, auditForIncident, countEventsToday, costToday, deleteRepo, deleteSource,
+  allSettings, audit, auditForIncident, bumpRepoFailure, countEventsToday, costToday, deleteRepo, deleteSource,
   eventsForIncident, findDuplicateIncident, findIncidentByPrUrl, getIncident, getRepo,
-  getQuestion, getSetting, getSourceByToken, insertEvent, insertIncident, insertRepo, insertSource,
+  getQuestion, getSetting, getSource, getSourceByToken, recentSourceEvents, repoStats, sourceStats, insertEvent, insertIncident, insertRepo, insertSource,
   listIncidents, listRepos, listSources, queryIncidents, runsForIncident, setSetting, SETTING_DEFAULTS,
   statusCounts, updateIncident, updateRepo, updateSource, setRepoEnv, deleteIncident,
   listChatSessions, getChatSession, createChatSession, deleteChatSession
@@ -19,12 +19,12 @@ import { VERSION } from './config.js'
 import { startUpgrade, upgradeInfo } from './upgrade.js'
 import { bus, emitIncident, runLogBuffer } from './bus.js'
 import { fingerprint, now, uid } from './util.js'
-import { parseSource, SOURCE_KINDS, verifySource, type LogItem } from './sources.js'
+import { lastRequest, noteRequest, parseSource, rejectNote, SOURCE_KINDS, verifySource, type LogItem } from './sources.js'
 import { gitVersion } from './git.js'
 import { engineStatus, restartEngine, testEngine } from './engine.js'
 import { cancelClaudeLogin, checkClaudeAuth, claudeAuthInfo, startClaudeLogin, submitClaudeLoginCode } from './claude.js'
 import { isChatRunning, startChat, stopChat } from './chat.js'
-import { decisionConfigured, decisionProvider, triageLogId } from './triage.js'
+import { COOLDOWN_MS, decisionConfigured, decisionProvider, triageLogId } from './triage.js'
 import { FORGE_KINDS, mergedFromWebhook } from './forge.js'
 import { abandonQuestion, answerQuestion, manualFix, resolveIncident, skipIncident } from './orchestrator.js'
 import { ACTION_PAGE, runAction } from './actions.js'
@@ -42,6 +42,16 @@ const SECRET_KEYS = new Set(['llm_api_key', 'jev_api_key', 'oc_api_key', 'cc_api
   'feishu_webhook', 'feishu_secret', 'dingtalk_webhook', 'dingtalk_secret', 'wecom_webhook', 'slack_webhook', 'discord_webhook'])
 
 const maskRepo = (r: Repo): Repo => ({ ...r, token: r.token ? '***' : '' })
+// 列表和详情带上近期统计和冷却结束时间（连续失败 2 次后冷却 30 分钟，期间新事件转人工）
+const repoView = (r: Repo, stats = repoStats()) => {
+  const until = r.consecutive_fails >= 2 && r.last_failed_at ? Date.parse(r.last_failed_at) + COOLDOWN_MS : 0
+  return {
+    ...maskRepo(r),
+    stats: stats.get(r.id) ?? { incidents_30d: 0, fixed_30d: 0, attention: 0, last_incident_at: null },
+    cooling_until: until > Date.now() ? new Date(until).toISOString() : null
+  }
+}
+const sourceView = (s: Source) => ({ ...s, stats: sourceStats(s.id), last_request: lastRequest(s.id) })
 const userRepos = () => listRepos().filter(r => r.id !== SELFTEST_REPO_ID)
 
 function maskedSettings(): Record<string, string> {
@@ -170,7 +180,20 @@ export function createApp(cfg: AppConfig): Hono {
     return startSelftest(app) ? c.json(getSelftest()) : c.json({ error: '自检正在进行中' }, 409)
   })
 
-  app.get('/api/repos', c => c.json(userRepos().map(maskRepo)))
+  app.get('/api/repos', c => {
+    const stats = repoStats()
+    return c.json(userRepos().map(r => repoView(r, stats)))
+  })
+  app.get('/api/repos/:id', c => {
+    const r = getRepo(c.req.param('id'))
+    return r && r.id !== SELFTEST_REPO_ID ? c.json(repoView(r)) : c.json({ error: 'not found' }, 404)
+  })
+  // 提前结束冷却：问题已经排查好时不用干等 30 分钟
+  app.post('/api/repos/:id/cooldown/reset', c => {
+    if (!getRepo(c.req.param('id'))) return c.json({ error: 'not found' }, 404)
+    bumpRepoFailure(c.req.param('id'), false)
+    return c.json({ ok: true })
+  })
   app.post('/api/repos', async c => {
     const b = await c.req.json().catch(() => ({})) as Partial<Repo>
     if (!b.name?.trim() || !b.url?.trim()) return c.json({ error: 'name 和 url 必填' }, 400)
@@ -241,7 +264,13 @@ export function createApp(cfg: AppConfig): Hono {
     return deleteRule(c.req.param('id'), c.req.param('rid')) ? c.json({ ok: true }) : c.json({ error: 'not found' }, 404)
   })
 
-  app.get('/api/sources', c => c.json(listSources()))
+  // 链路自检的临时日志源不列出来
+  app.get('/api/sources', c => c.json(listSources().filter(s => s.repo_id !== SELFTEST_REPO_ID).map(sourceView)))
+  app.get('/api/sources/:id', c => {
+    const s = getSource(c.req.param('id'))
+    if (!s || s.repo_id === SELFTEST_REPO_ID) return c.json({ error: 'not found' }, 404)
+    return c.json({ ...sourceView(s), events: recentSourceEvents(s.id, 20) })
+  })
   app.post('/api/sources', async c => {
     const b = await c.req.json().catch(() => ({})) as Partial<Source>
     if (!b.name?.trim()) return c.json({ error: 'name 必填' }, 400)
@@ -452,9 +481,16 @@ export function createApp(cfg: AppConfig): Hono {
 
   const webhook = async (c: Context) => {
     const source = getSourceByToken(c.req.param('token') ?? '')
-    if (!source || !source.enabled) return c.json({ error: 'unknown source' }, 404)
+    if (!source) return c.json({ error: 'unknown source' }, 404)
+    // 每个分支都记下这次请求的结果，接入页据此提示「到了没有、为什么没建事件」
+    const reject = (status: 400 | 401 | 404 | 415, error: string, note: string) => {
+      noteRequest(source.id, { ok: false, status, note })
+      return c.json({ error }, status)
+    }
+    if (!source.enabled) return reject(404, 'unknown source', '日志源已停用，请求被拒绝')
     if ((c.req.header('content-type') ?? '').includes('protobuf')) {
-      return c.json({ error: 'healloop 只接收 JSON，请在 OTel Collector 的 otlphttp 导出器里设置 encoding: json' }, 415)
+      const msg = 'healloop 只接收 JSON，请在 OTel Collector 的 otlphttp 导出器里设置 encoding: json'
+      return reject(415, msg, msg)
     }
     let raw: string
     try {
@@ -462,15 +498,17 @@ export function createApp(cfg: AppConfig): Hono {
       // OTel Collector 默认 gzip 压缩请求体
       raw = /gzip/i.test(c.req.header('content-encoding') ?? '') ? gunzipSync(buf).toString('utf8') : buf.toString('utf8')
     } catch {
-      return c.json({ error: '请求体解压失败' }, 400)
+      return reject(400, '请求体解压失败', '请求体解压失败：声明了 gzip 但内容不是 gzip')
     }
     if (!verifySource(source, raw, n => c.req.header(n))) {
-      return c.json({ error: source.kind === 'alertmanager' || source.kind === 'otlp' ? 'bad token' : 'bad signature' }, 401)
+      return reject(401, source.kind === 'alertmanager' || source.kind === 'otlp' ? 'bad token' : 'bad signature', rejectNote(source.kind))
     }
     let payload: any
-    try { payload = JSON.parse(raw) } catch { return c.json({ error: 'invalid JSON' }, 400) }
+    try { payload = JSON.parse(raw) } catch { return reject(400, 'invalid JSON', '请求体不是合法的 JSON') }
     const parsed = parseSource(source, payload, n => c.req.header(n))
     const results = parsed.items.map(item => ingestOne(source, item))
+    const merged = results.filter(r => r.deduped).length
+    noteRequest(source.id, { ok: true, status: 200, note: parsed.ignored ?? '', created: results.length - merged, merged })
     // OTLP 导出器按 ExportLogsServiceResponse 解析响应，多余字段可能被当成错误
     if (source.kind === 'otlp') return c.json({})
     return c.json({ ok: true, results, ...(parsed.ignored ? { ignored: parsed.ignored } : {}) })

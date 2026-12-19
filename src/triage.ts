@@ -14,7 +14,7 @@ import { SELFTEST_REPO_ID } from './types.js'
 import type { Decision, EventRow, Incident, Repo } from './types.js'
 
 const ERROR_LEVELS = new Set(['error', 'fatal', 'critical', 'emergency', 'alert', 'err'])
-const COOLDOWN_MS = 30 * 60 * 1000
+export const COOLDOWN_MS = 30 * 60 * 1000
 
 // engine：用当前编码引擎（Claude Code / OpenCode）拉仓库代码判断；llm / jev 只看日志
 export function decisionProvider(): 'engine' | 'llm' | 'jev' {

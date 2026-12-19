@@ -73,6 +73,7 @@ CREATE TABLE IF NOT EXISTS action_tokens(
 CREATE INDEX IF NOT EXISTS idx_incidents_fp ON incidents(fingerprint, status);
 CREATE INDEX IF NOT EXISTS idx_incidents_status ON incidents(status);
 CREATE INDEX IF NOT EXISTS idx_events_incident ON events(incident_id);
+CREATE INDEX IF NOT EXISTS idx_events_source ON events(source_id, received_at);
 CREATE INDEX IF NOT EXISTS idx_runs_incident ON runs(incident_id);
 `
 
@@ -250,6 +251,30 @@ export function listSources(): Source[] {
   return (db.prepare('SELECT * FROM sources ORDER BY created_at').all() as any[]).map(rowToSource)
 }
 
+export function getSource(id: string): Source | null {
+  const r = db.prepare('SELECT * FROM sources WHERE id = ?').get(id)
+  return r ? rowToSource(r) : null
+}
+
+export interface SourceStats { last_at: string | null; events_24h: number }
+export function sourceStats(id: string): SourceStats {
+  const last = db.prepare('SELECT MAX(received_at) AS t FROM events WHERE source_id = ?').get(id) as { t: string | null }
+  const day = db.prepare('SELECT COUNT(*) AS c FROM events WHERE source_id = ? AND received_at >= ?')
+    .get(id, new Date(Date.now() - 86_400_000).toISOString()) as { c: number }
+  return { last_at: last.t, events_24h: day.c }
+}
+
+export interface SourceEvent {
+  id: string; incident_id: string; service: string; level: string; message: string; received_at: string
+  incident_title: string | null; incident_status: string | null
+}
+export function recentSourceEvents(id: string, limit = 20): SourceEvent[] {
+  return db.prepare(`SELECT e.id, e.incident_id, e.service, e.level, e.message, e.received_at,
+      i.title AS incident_title, i.status AS incident_status
+    FROM events e LEFT JOIN incidents i ON i.id = e.incident_id
+    WHERE e.source_id = ? ORDER BY e.received_at DESC LIMIT ?`).all(id, limit) as unknown as SourceEvent[]
+}
+
 export function getSourceByToken(token: string): Source | null {
   const r = db.prepare('SELECT * FROM sources WHERE token = ?').get(token)
   return r ? rowToSource(r) : null
@@ -299,6 +324,22 @@ export const INCIDENT_GROUPS: Record<string, string> = {
   // 推到分支等合并的算待合并，直接推到主分支的算已完成
   review: `(status = 'pr_opened' OR (status = 'pushed' AND ${DIRECT_NOTE_SQL} <> :direct))`,
   done: `(status IN ('resolved', 'skipped', 'notified') OR (status = 'pushed' AND ${DIRECT_NOTE_SQL} = :direct))`
+}
+
+// 仓库列表和详情页用：近 30 天的事件数、其中开出修复的数，和现在要人处理的数
+export interface RepoStats { incidents_30d: number; fixed_30d: number; attention: number; last_incident_at: string | null }
+export function repoStats(): Map<string, RepoStats> {
+  const rows = db.prepare(`SELECT repo_id,
+      SUM(created_at >= :since) AS incidents_30d,
+      SUM(created_at >= :since AND EXISTS (SELECT 1 FROM audit a WHERE a.incident_id = incidents.id
+        AND a.kind IN ('status_pr_opened', 'status_pushed'))) AS fixed_30d,
+      SUM(${INCIDENT_GROUPS.attention}) AS attention,
+      MAX(created_at) AS last_incident_at
+    FROM incidents WHERE repo_id IS NOT NULL GROUP BY repo_id`)
+    .all({ since: new Date(Date.now() - 30 * 86_400_000).toISOString() }) as any[]
+  return new Map(rows.map(r => [r.repo_id as string, {
+    incidents_30d: r.incidents_30d ?? 0, fixed_30d: r.fixed_30d ?? 0, attention: r.attention ?? 0, last_incident_at: r.last_incident_at
+  }]))
 }
 
 export interface IncidentFilter { q: string; service: string; repo: string }

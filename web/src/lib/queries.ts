@@ -2,8 +2,8 @@ import { keepPreviousData, QueryClient, useMutation, useQuery, useQueryClient } 
 import { toast } from 'sonner'
 import {
   del, get, post, put,
-  type Health, type IncidentDetail, type IncidentGroup, type IncidentPage, type Overview, type Repo, type Selftest, type Source,
-  type Stats, type UpgradeInfo
+  type Health, type IncidentDetail, type IncidentGroup, type IncidentPage, type Overview, type Repo, type RepoView, type Selftest,
+  type SourceDetail, type SourceView, type Stats, type UpgradeInfo
 } from '../api.js'
 import { errorText } from './utils.js'
 
@@ -19,9 +19,52 @@ export const useStats = () => useQuery({ queryKey: ['stats'], queryFn: () => get
 
 export const useUpgrade = () => useQuery({ queryKey: ['upgrade'], queryFn: () => get<UpgradeInfo>('/api/upgrade'), staleTime: 10 * 60_000 })
 
-export const useRepos = () => useQuery({ queryKey: ['repos'], queryFn: () => get<Repo[]>('/api/repos'), staleTime: 60_000 })
+export const useRepos = () => useQuery({ queryKey: ['repos'], queryFn: () => get<RepoView[]>('/api/repos'), staleTime: 60_000 })
 
-export const useSources = () => useQuery({ queryKey: ['sources'], queryFn: () => get<Source[]>('/api/sources'), staleTime: 60_000 })
+export const useRepo = (id: string) => useQuery({ queryKey: ['repos', id], queryFn: () => get<RepoView>(`/api/repos/${id}`) })
+
+interface MutationOpts<V> {
+  done?: string | ((v: V) => string)
+  onSuccess?: (data: unknown, v: V) => void
+  // 删除：立刻从列表缓存里去掉，丢掉详情的缓存，只重拉列表（重拉详情会 404）
+  removed?: string
+}
+
+// 仓库、日志源的增删改：成功后重拉列表和详情（键都以 repos / sources 开头）
+function useListMutation<V>(key: 'repos' | 'sources', fn: (v: V) => Promise<unknown>, opts: MutationOpts<V>) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: fn,
+    onSuccess: (data, v) => {
+      const msg = typeof opts.done === 'function' ? opts.done(v) : opts.done
+      if (msg) toast.success(msg)
+      if (opts.removed) {
+        qc.removeQueries({ queryKey: [key, opts.removed], exact: true })
+        qc.setQueryData<{ id: string }[]>([key], list => list?.filter(x => x.id !== opts.removed))
+        void qc.invalidateQueries({ queryKey: [key], exact: true })
+      } else {
+        void qc.invalidateQueries({ queryKey: [key] })
+      }
+      opts.onSuccess?.(data, v)
+    },
+    onError: e => { toast.error(errorText(e)) }
+  })
+}
+
+export const useRepoMutation = <V>(fn: (v: V) => Promise<unknown>, opts: MutationOpts<V> = {}) => useListMutation('repos', fn, opts)
+
+export const saveRepo = (id: string, patch: Partial<Repo>) => put<Repo>(`/api/repos/${id}`, patch)
+
+export const useSources = () => useQuery({ queryKey: ['sources'], queryFn: () => get<SourceView[]>('/api/sources'), staleTime: 60_000 })
+
+// 等第一条报错时每 2 秒拉一次：最近一次请求只在内存里，没有推送
+export const useSource = (id: string, poll = false) => useQuery({
+  queryKey: ['sources', id],
+  queryFn: () => get<SourceDetail>(`/api/sources/${id}`),
+  refetchInterval: poll ? 2000 : false
+})
+
+export const useSourceMutation = <V>(fn: (v: V) => Promise<unknown>, opts: MutationOpts<V> = {}) => useListMutation('sources', fn, opts)
 
 // 概览按浏览器所在时区切分「天」
 export const useOverview = (days: number) => useQuery({

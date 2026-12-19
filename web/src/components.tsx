@@ -28,7 +28,3 @@ export function Field({ label, children }: { label: string; children: ReactNode 
     </label>
   )
 }
-
-export function Empty({ text }: { text: string }) {
-  return <div className="empty">{text}</div>
-}

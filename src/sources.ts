@@ -1,4 +1,4 @@
-import { dotGet, hmacHex, safeEqual } from './util.js'
+import { dotGet, hmacHex, now, safeEqual } from './util.js'
 import type { Source, SourceKind } from './types.js'
 
 // 各监控平台推来的数据格式不同，这里统一成「服务名 / 错误信息 / 级别 / 堆栈」，
@@ -21,6 +21,28 @@ export interface Parsed {
 }
 
 type Header = (name: string) => string | undefined
+
+// 每个日志源最近一次收到的请求，不落库、重启清空。接入时靠它回答「请求到了没有、为什么没建事件」
+export interface SourceRequest {
+  at: string
+  ok: boolean
+  status: number
+  note: string
+  created: number
+  merged: number
+}
+const lastRequests = new Map<string, SourceRequest>()
+export function noteRequest(id: string, r: Omit<SourceRequest, 'at' | 'created' | 'merged'> & Partial<Pick<SourceRequest, 'created' | 'merged'>>): void {
+  lastRequests.set(id, { created: 0, merged: 0, ...r, at: now() })
+}
+export const lastRequest = (id: string): SourceRequest | null => lastRequests.get(id) ?? null
+
+// 校验没通过时告诉用户该查哪里
+export function rejectNote(kind: SourceKind): string {
+  if (kind === 'sentry') return '签名不对：密钥要填这个 Sentry 集成页面上的 Client Secret；用旧版 WebHooks 插件时密钥请留空'
+  if (kind === 'alertmanager' || kind === 'otlp') return '令牌不对：请求头要带 Authorization: Bearer <令牌>，令牌和这里填的一致'
+  return '签名不对：请求头 X-Signature 要等于 sha256=HMAC-SHA256(密钥, 原始请求体)'
+}
 
 const MAX_ITEMS = 100
 const MAX_FRAMES = 20
@@ -277,7 +299,7 @@ function parseOtlp(payload: any): Parsed {
       }
     }
   }
-  if (!items.length) return { items: [], ignored: total ? `${total} 条日志都低于 ERROR 级别` : '没有 resourceLogs，不是 OTLP 日志格式' }
+  if (!items.length) return { items: [], ignored: total ? (total === 1 ? '这条日志低于 ERROR 级别' : `${total} 条日志都低于 ERROR 级别`) : '没有 resourceLogs，不是 OTLP 日志格式' }
   return { items }
 }
 

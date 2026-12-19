@@ -12,6 +12,11 @@ export interface Repo {
   last_failed_at: string | null; created_at: string
 }
 
+export interface RepoStats { incidents_30d: number; fixed_30d: number; attention: number; last_incident_at: string | null }
+// 接口返回的仓库带近期统计；冷却中时 cooling_until 是结束时间
+export interface RepoView extends Repo { stats: RepoStats; cooling_until: string | null }
+export type Skill = Repo['skills'][number]
+
 export interface RepoRule {
   id: string; text: string; why: string; status: 'pending' | 'active'
   incident_id: string; pr_url: string; created_at: string
@@ -23,6 +28,18 @@ export interface Source {
   id: string; name: string; kind: SourceKind; token: string; secret: string
   mapping: Record<string, string>; repo_id: string | null; enabled: number; created_at: string
 }
+
+// 最近一次打到接入地址的请求（服务端只记在内存里，重启后清空）
+export interface SourceRequest { at: string; ok: boolean; status: number; note: string; created: number; merged: number }
+export interface SourceView extends Source {
+  stats: { last_at: string | null; events_24h: number }
+  last_request: SourceRequest | null
+}
+export interface SourceEvent {
+  id: string; incident_id: string; service: string; level: string; message: string; received_at: string
+  incident_title: string | null; incident_status: string | null
+}
+export interface SourceDetail extends SourceView { events: SourceEvent[] }
 
 export interface Decision {
   action: string; confidence: number; severity: string

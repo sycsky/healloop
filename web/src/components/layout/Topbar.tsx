@@ -1,7 +1,7 @@
 import { Fragment, useState } from 'react'
 import { Link, useRouterState } from '@tanstack/react-router'
 import { Menu, Sparkles } from 'lucide-react'
-import { useHealth, useKillSwitch } from '@/lib/queries'
+import { useHealth, useKillSwitch, useRepo, useSource } from '@/lib/queries'
 import { useStreamStatus } from '@/lib/live'
 import { cn, shortId } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -9,12 +9,24 @@ import { ConfirmDialog } from '@/components/ui/menu'
 
 const TITLES: Record<string, string> = { '/': '概览', '/incidents': '事件', '/repos': '仓库', '/sources': '日志源', '/settings': '设置' }
 
+// 详情页的最后一级显示名字：仓库、日志源取自详情页同一个查询的缓存，不多发请求
+function RepoCrumb({ id }: { id: string }) {
+  return <span className="truncate text-fg">{useRepo(id).data?.name ?? '…'}</span>
+}
+function SourceCrumb({ id }: { id: string }) {
+  return <span className="truncate text-fg">{useSource(id).data?.name ?? '…'}</span>
+}
+
 function Crumbs() {
   const path = useRouterState({ select: s => s.location.pathname })
-  const detail = path.match(/^\/incidents\/(.+)$/)
-  const crumbs = detail
-    ? [<Link key="i" to="/incidents" className="text-fg-3 no-underline hover:text-fg">事件</Link>, <span key="d" className="font-mono text-fg">{shortId(decodeURIComponent(detail[1]))}</span>]
-    : [<span key="t" className="text-fg">{TITLES[path] ?? ''}</span>]
+  const m = path.match(/^\/(incidents|repos|sources)\/([^/]+)$/)
+  const parent = m && <Link key="p" to={`/${m[1]}` as '/incidents'} className="shrink-0 text-fg-3 no-underline hover:text-fg">{TITLES[`/${m[1]}`]}</Link>
+  const id = m ? decodeURIComponent(m[2]) : ''
+  const crumbs = !m ? [<span key="t" className="text-fg">{TITLES[path] ?? ''}</span>]
+    : m[1] === 'incidents' ? [parent, <span key="d" className="font-mono text-fg">{shortId(id)}</span>]
+      : m[1] === 'repos' ? [parent, <RepoCrumb key="d" id={id} />]
+        : id === 'new' ? [parent, <span key="d" className="text-fg">接入日志源</span>]
+          : [parent, <SourceCrumb key="d" id={id} />]
   return (
     <nav aria-label="位置" className="flex min-w-0 items-center gap-2 text-[13px] text-fg-3">
       {crumbs.map((c, i) => <Fragment key={i}>{i > 0 && <span aria-hidden>/</span>}{c}</Fragment>)}

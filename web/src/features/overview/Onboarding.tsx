@@ -6,7 +6,7 @@ import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 
 type StepKey = 'engine' | 'decision' | 'repo' | 'source' | 'selftest'
-interface Step { key: StepKey; label: string; done: boolean; hint: string; to?: '/settings' | '/repos' | '/sources'; action: string }
+interface Step { key: StepKey; label: string; done: boolean; hint: string; to?: '/settings' | '/repos' | '/sources/new'; action: string }
 
 function engineHint(h: Health): string {
   if (h.engine.name !== 'claude') return ''
@@ -29,7 +29,7 @@ export function useSetupSteps(): { steps: Step[]; loading: boolean; selftest: Se
       { key: 'engine', label: '编码引擎', done: engineOk, hint: engineHint(health), to: '/settings', action: '去设置' },
       { key: 'decision', label: '决策模型', done: health.llmConfigured, hint: '配置决策模型，AI 才能自己判断要不要修；没配置时事件都会转人工。', to: '/settings', action: '去设置' },
       { key: 'repo', label: '仓库', done: repos.some(r => r.id !== SELFTEST_REPO_ID), hint: '添加要自动修复的仓库，填好验证命令。', to: '/repos', action: '添加仓库' },
-      { key: 'source', label: '日志源', done: sources.length > 0, hint: '创建日志源，把接入地址填到 Sentry、Alertmanager 或你的服务里。', to: '/sources', action: '创建日志源' },
+      { key: 'source', label: '日志源', done: sources.length > 0, hint: '创建日志源，把接入地址填到 Sentry、Alertmanager 或你的服务里。', to: '/sources/new', action: '接入日志源' },
       { key: 'selftest', label: '链路自检', done: selftest?.ok === true, hint: '跑一次链路自检，确认从报错到 PR 整条链路可用。会真实调用模型，产生少量费用。', action: '开始自检' }
     ]
   }
