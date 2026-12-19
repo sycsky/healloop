@@ -214,7 +214,7 @@ export default {
   '同时修复几个': 'Concurrent fixes',
   '其余的排队。': 'The rest wait in the queue.',
   '单次改动上限': 'Max lines per fix',
-  '改动超过这么多行就不提交，转人工。': 'Fixes that change more lines are not committed; they are escalated.',
+  '改动超过这么多行就不提交，转人工。对抗测试新增的测试文件不计入。': 'Fixes that change more lines are not committed; they are escalated. New test files from adversarial testing don’t count.',
   '复发判断窗口': 'Recurrence window',
   '已经了结的事件，在这段时间内再报同样的错，算同一个事件。': 'If the same error comes back within this window after an incident is closed, it counts as the same incident.',
   '修复@@timeout': 'Fix',

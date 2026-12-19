@@ -130,6 +130,10 @@ export const patterns: [RegExp, (m: RegExpMatchArray) => string][] = [
   [/^修复后复现测试仍然失败（退出码 (-?\d+)）$/, (m) => `The reproduction test still fails after the fix (exit code ${m[1]})`],
   [/^(\d+) 个对抗测试文件都通过了，随修复一起提交作为回归测试$/,
     (m) => `${m[1] === '1' ? 'The adversarial test file passes' : `All ${m[1]} adversarial test files pass`}; committed with the fix as regression tests`],
+  [/^(\d+) 个对抗测试文件都通过了，但触发护栏，没有提交：([\s\S]*)$/,
+    (m) => `${m[1] === '1' ? 'The adversarial test file passes' : `All ${m[1]} adversarial test files pass`}, but they tripped a guardrail and weren’t committed: ${m[2]}`],
+  [/^对抗测试发现修复不完整，修复引擎已补修；测试触发护栏，没有提交：([\s\S]*)$/,
+    (m) => `The adversarial tests found a gap in the fix and the fixing engine patched it, but the tests tripped a guardrail and weren’t committed: ${m[1]}`],
   // 链路自检每一步的说明（src/selftest.ts）
   [/^判定修复（置信度 (\S+)）$/, (m) => `Decided to fix (confidence ${m[1]})`],
   [/^模型可用，但没有判定为自动修复：([\s\S]*)。自检继续手动触发修复$/,

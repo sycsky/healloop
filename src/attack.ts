@@ -163,6 +163,24 @@ export function attackLabel(a: Attack): string {
   })[a.status]
 }
 
+// 测试随修复提交时触发了护栏（禁止路径、疑似密钥）：测试改记为没提交，修复照常继续。调用方负责删掉文件
+export function blockAttack(a: Attack, why: string): Attack {
+  const files = a.files ?? []
+  const n = files.length
+  return {
+    ...a, files: [], dropped: [...(a.dropped ?? []), ...files],
+    reason: a.status === 'found_and_fixed'
+      ? L({
+        zh: `对抗测试发现修复不完整，修复引擎已补修；测试触发护栏，没有提交：${why}`,
+        en: `The adversarial tests found a gap in the fix and the fixing engine patched it, but the tests tripped a guardrail and weren’t committed: ${why}`
+      })
+      : L({
+        zh: `${n} 个对抗测试文件都通过了，但触发护栏，没有提交：${why}`,
+        en: `${n === 1 ? 'The adversarial test file passes' : `All ${n} adversarial test files pass`}, but they tripped a guardrail and weren’t committed: ${why}`
+      })
+  }
+}
+
 // 代码块围栏要比内容里最长的一串反引号还长
 const fence = (s: string) => '`'.repeat(Math.max(3, ...[...s.matchAll(/`+/g)].map(m => m[0].length + 1)))
 
@@ -173,19 +191,24 @@ export function attackSection(a: Attack): string {
       title: '对抗测试：',
       committed: '随修复提交的测试：',
       sep: '、',
-      dropped: '下面的测试在修复后仍然失败，没有提交，请人工判断是测试预期不对还是修复不完整：'
+      dropped: '下面的测试在修复后仍然失败，没有提交，请人工判断是测试预期不对还是修复不完整：',
+      blocked: '触发护栏、没有随修复提交的测试：'
     },
     en: {
       title: 'Adversarial tests: ',
       committed: 'Tests committed with the fix: ',
       sep: ', ',
-      dropped: 'The tests below still fail after the fix and were not committed. Please decide whether the tests expect the wrong behavior or the fix is incomplete:'
+      dropped: 'The tests below still fail after the fix and were not committed. Please decide whether the tests expect the wrong behavior or the fix is incomplete:',
+      blocked: 'Tests that tripped a guardrail and were not committed with the fix: '
     }
   })
   const out = [`\n## ${w.title}${attackLabel(a)}`, a.reason]
   if (a.findings?.length) out.push('', ...a.findings.map(f => `- ${f}`))
   if (a.files?.length) out.push('', `${w.committed}${a.files.map(f => `\`${f}\``).join(w.sep)}`)
-  if (a.dropped?.length) {
+  // 有争议时测试全部不提交；其他状态下没提交的，只可能是随修复提交时被护栏拦下的，它们是通过了的
+  if (a.dropped?.length && a.status !== 'disputed') {
+    out.push('', `${w.blocked}${a.dropped.map(f => `\`${f}\``).join(w.sep)}`)
+  } else if (a.dropped?.length) {
     out.push('', w.dropped)
     for (const [f, c] of Object.entries(a.snippets ?? {})) {
       const fc = fence(c)

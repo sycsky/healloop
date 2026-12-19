@@ -252,7 +252,7 @@ export function LimitsSection() {
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <NumberField k="daily_cost_budget" label={t('每日预算')} unit="美元" hint={t('0 表示不限。超过后当天新的报错转人工。按 UTC 零点（北京时间早上 8 点）重新计算。')} />
           <NumberField k="max_concurrent" label={t('同时修复几个')} hint={t('其余的排队。')} />
-          <NumberField k="max_diff_lines" label={t('单次改动上限')} unit="行" hint={t('改动超过这么多行就不提交，转人工。')} />
+          <NumberField k="max_diff_lines" label={t('单次改动上限')} unit="行" hint={t('改动超过这么多行就不提交，转人工。对抗测试新增的测试文件不计入。')} />
           <NumberField k="dedup_window_sec" label={t('复发判断窗口')} unit="秒" hint={t('已经了结的事件，在这段时间内再报同样的错，算同一个事件。')} />
         </div>
       </Block>

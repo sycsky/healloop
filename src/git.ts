@@ -174,6 +174,11 @@ export async function stageAndDiff(wt: string): Promise<{ diff: string; files: s
   return { diff, files }
 }
 
+// 暂存改动里去掉这些文件后的 diff，在 stageAndDiff 之后调用
+export async function stagedDiffExcept(wt: string, paths: string[]): Promise<string> {
+  return git(['-C', wt, 'diff', '--cached', '--', '.', ...paths.map(p => `:(exclude,literal)${p}`)])
+}
+
 // 换回修复后的版本失败：工作区状态不可信，修复流程必须中止
 export class WorktreeNotRestored extends Error {}
 const notRestored = () => L({

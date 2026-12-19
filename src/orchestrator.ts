@@ -18,7 +18,7 @@ import { execShell, now as ts, scanSecrets, tail, uid } from './util.js'
 import { ASK_INSTRUCTIONS, MAX_QUESTIONS, parseAsk, type Ask } from './ask.js'
 import { parseVerdict, reviewPrompt, type Verdict } from './review.js'
 import { describeSignature, label as reproLabel, MISSING_DECLARATION, parseDeclaration, REPRO_INSTRUCTIONS, reworkPrompt, signatureOf, stripTags, unmatched, type Declaration, type Repro } from './repro.js'
-import { attackLabel, attackSection, runAttack, stripAttackTags, type Attack } from './attack.js'
+import { attackLabel, attackSection, blockAttack, runAttack, stripAttackTags, type Attack } from './attack.js'
 import { rulesBlock } from './learn.js'
 import { L } from './i18n.js'
 import { ACTIVE_STATUSES, DIRECT_PUSH_NOTE, SELFTEST_REPO_ID } from './types.js'
@@ -167,9 +167,9 @@ function buildPrompt(inc: Incident, repo: Repo, engine: EngineName, canAsk: bool
   }).filter(Boolean).join('\n')
 }
 
-function checkGuardrails(diff: string, files: string[], repo: Repo): void {
+function checkGuardrails(diff: string, files: string[], repo: Repo, limitLines = true): void {
   const maxLines = Number(getSetting('max_diff_lines')) || 400
-  if (diff.split('\n').length > maxLines) {
+  if (limitLines && diff.split('\n').length > maxLines) {
     throw new Error(L({ zh: `改动超过 ${maxLines} 行上限，转人工处理`, en: `The change exceeds the ${maxLines}-line limit, so it was escalated` }))
   }
   for (const pattern of repo.deny_paths) {
@@ -180,6 +180,9 @@ function checkGuardrails(diff: string, files: string[], repo: Repo): void {
   const secrets = scanSecrets(diff)
   if (secrets.length) throw new Error(L({ zh: `diff 中检测到疑似密钥: ${secrets.join(', ')}，已阻止提交`, en: `The diff looks like it contains secrets: ${secrets.join(', ')}. The commit was blocked.` }))
 }
+
+// 对抗测试文件触发了护栏（禁止路径、疑似密钥）
+class AttackRejected extends Error {}
 
 // 引擎停下来提问时抛出，中断当前流程但保留 worktree 和会话
 class NeedDecision extends Error {
@@ -434,7 +437,17 @@ async function processFix(inc: Incident): Promise<void> {
       try {
         staged = await git.stageAndDiff(wt)
         if (!staged.diff.trim()) throw new EmptyDiff(L({ zh: `${label} 未产生任何代码改动`, en: `${label} made no code changes` }))
-        checkGuardrails(staged.diff, staged.files, repo)
+        // 对抗测试只新建测试文件，后面还有审查，不计入行数上限；它和修复分开查，免得一方触发护栏连累另一方
+        const tests = (attack as Attack | null)?.files ?? []
+        const fixDiff = tests.length ? await git.stagedDiffExcept(wt, tests) : staged.diff
+        checkGuardrails(fixDiff, staged.files.filter(f => !tests.includes(f)), repo)
+        if (tests.length) {
+          try {
+            checkGuardrails(staged.diff, tests, repo, false)
+          } catch (te) {
+            throw new AttackRejected(te instanceof Error ? te.message : String(te))
+          }
+        }
       } catch (ge) {
         if (ge instanceof EmptyDiff) {
           const why = [...result.text.matchAll(/<no-change>\s*([\s\S]*?)\s*<\/no-change>/g)].pop()?.[1]
@@ -452,11 +465,11 @@ async function processFix(inc: Incident): Promise<void> {
         }
         const gmsg = ge instanceof Error ? ge.message : String(ge)
         const baselineLost = ge instanceof git.BaselineLost
-        // 对抗测试让改动超出护栏（行数上限、疑似密钥）时只是不提交这些测试，不让修复引擎为此返工
+        // 对抗测试触发护栏时只是不提交这些测试，不让修复引擎为此返工
         const prev = attack as Attack | null
-        if (prev?.files?.length && !baselineLost) {
+        if (ge instanceof AttackRejected && prev?.files?.length) {
           for (const f of prev.files) rmSync(join(wt, f), { force: true })
-          attack = { ...prev, files: [], dropped: [...(prev.dropped ?? []), ...prev.files], reason: L({ zh: `${prev.reason}（测试没有提交：${gmsg}）`, en: `${prev.reason} (tests not committed: ${gmsg})` }) }
+          attack = blockAttack(prev, gmsg)
           updateRun(run.id, { attack: JSON.stringify(attack) })
           log(L({ zh: `[attack] 对抗测试触发护栏，不提交这些测试：${gmsg}`, en: `[attack] The adversarial tests tripped a guardrail, so they won’t be committed: ${gmsg}` }))
           continue
