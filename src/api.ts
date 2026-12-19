@@ -31,6 +31,7 @@ import { ACTION_PAGE, runAction } from './actions.js'
 import { executeTool, repoFromCwd, toolSchemas } from './tools.js'
 import { runSkill } from './skills.js'
 import { rememberOrigin, testNotify } from './notify.js'
+import { addRules, deleteRule, learnFromMerge, MAX_RULE_LEN, updateRule } from './learn.js'
 import { getSelftest, startSelftest } from './selftest.js'
 import { SELFTEST_REPO_ID } from './types.js'
 import type { AppConfig, EventRow, Incident, Repo, Source, SourceKind } from './types.js'
@@ -164,6 +165,7 @@ export function createApp(cfg: AppConfig): Hono {
       deny_paths: Array.isArray(b.deny_paths) ? b.deny_paths.map(String) : [],
       tools: Array.isArray(b.tools) ? b.tools : [],
       skills: Array.isArray(b.skills) ? b.skills : [],
+      rules: [],
       env: b.env && typeof b.env === 'object' ? b.env : {},
       max_daily_fixes: Number(b.max_daily_fixes) > 0 ? Number(b.max_daily_fixes) : 5,
       enabled: b.enabled === 0 ? 0 : 1,
@@ -181,10 +183,42 @@ export function createApp(cfg: AppConfig): Hono {
     // 列表里令牌显示为 ***，原样提交回来表示不改
     if (b.token === '***') delete b.token
     else if (typeof b.token === 'string') b.token = b.token.trim()
+    // 规范只通过 /rules 接口改，避免编辑表单把刚学到的规范覆盖掉
+    delete b.rules
     updateRepo(id, b)
     return c.json(maskRepo(getRepo(id)!))
   })
   app.delete('/api/repos/:id', c => { deleteRepo(c.req.param('id')); return c.json({ ok: true }) })
+
+  // 修复规范：手动添加的直接生效；从人工修改中学到的待确认
+  const ruleText = (v: unknown) => typeof v === 'string' ? v.trim().slice(0, MAX_RULE_LEN) : ''
+  app.post('/api/repos/:id/rules', async c => {
+    const id = c.req.param('id')
+    if (!getRepo(id)) return c.json({ error: 'not found' }, 404)
+    const b = await c.req.json().catch(() => ({})) as { text?: unknown; why?: unknown }
+    const text = ruleText(b.text)
+    if (!text) return c.json({ error: '规范内容必填' }, 400)
+    const [rule] = addRules(id, [{ text, why: ruleText(b.why) }], { status: 'active', incident_id: '', pr_url: '' })
+    return rule ? c.json(rule) : c.json({ error: '规范已存在，或已达到 50 条上限' }, 409)
+  })
+  app.put('/api/repos/:id/rules/:rid', async c => {
+    const b = await c.req.json().catch(() => ({})) as { text?: unknown; why?: unknown; status?: unknown }
+    const patch: Parameters<typeof updateRule>[2] = {}
+    if (b.text !== undefined) {
+      patch.text = ruleText(b.text)
+      if (!patch.text) return c.json({ error: '规范内容不能为空' }, 400)
+    }
+    if (b.why !== undefined) patch.why = ruleText(b.why)
+    if (b.status !== undefined) {
+      if (b.status !== 'active' && b.status !== 'pending') return c.json({ error: 'status 非法' }, 400)
+      patch.status = b.status
+    }
+    const rule = updateRule(c.req.param('id'), c.req.param('rid'), patch)
+    return rule ? c.json(rule) : c.json({ error: 'not found' }, 404)
+  })
+  app.delete('/api/repos/:id/rules/:rid', c => {
+    return deleteRule(c.req.param('id'), c.req.param('rid')) ? c.json({ ok: true }) : c.json({ error: 'not found' }, 404)
+  })
 
   app.get('/api/sources', c => c.json(listSources()))
   app.post('/api/sources', async c => {
@@ -429,15 +463,18 @@ export function createApp(cfg: AppConfig): Hono {
     const secret = getSetting('github_webhook_secret')
     if (!secret) return c.json({ error: 'not configured' }, 404)
     const raw = await c.req.text()
-    const url = mergedFromWebhook(secret, raw, n => c.req.header(n))
-    if (url === null) return c.json({ error: 'bad signature' }, 401)
+    const merged = mergedFromWebhook(secret, raw, n => c.req.header(n))
+    if (merged === null) return c.json({ error: 'bad signature' }, 401)
+    const { url, head } = merged
     if (url) {
       const inc = findIncidentByPrUrl(url)
       if (inc && inc.status !== 'resolved') {
         updateIncident(inc.id, { status: 'resolved', updated_at: now() })
-        audit(inc.id, 'pr_merged', { url })
+        audit(inc.id, 'pr_merged', { url, head })
         const fresh = getIncident(inc.id)
         if (fresh) emitIncident(fresh)
+        // 平台等的是这个响应，学习放到后台
+        if (head) void learnFromMerge(inc.id, url, head)
       }
     }
     return c.json({ ok: true })

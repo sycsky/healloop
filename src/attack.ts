@@ -30,7 +30,7 @@ export type AttackDeclaration =
   | { kind: 'none'; reason: string }
   | { kind: 'invalid'; reason: string }
 
-export function attackPrompt(opts: { error: string; payload: string; diff: string; testCmd: string; repro: Repro | null }): string {
+export function attackPrompt(opts: { error: string; payload: string; diff: string; testCmd: string; repro: Repro | null; rules: string }): string {
   return [
     '你是测试攻击者。另一个 AI 刚修复了下面的线上错误，改动已经通过了测试。你的任务是写测试证明这个修复不完整：找出它没覆盖到的情况。你没有参与修复，不要假设改动是对的。',
     '',
@@ -43,6 +43,7 @@ export function attackPrompt(opts: { error: string; payload: string; diff: strin
     tail(opts.diff, 12000),
     '```',
     opts.repro?.files?.length ? `\n修复者已经写了复现测试：${opts.repro.files.join(', ')}，不要重复它覆盖的情况。` : '',
+    opts.rules ? `\n${opts.rules}` : '',
     '',
     '## 找漏洞的方向',
     '1. 同一个根因的其他输入：别的字段为空或缺失、空集合、边界值、类型不同的值',
@@ -129,7 +130,7 @@ export function attackSection(a: Attack): string {
 // 跑一轮对抗测试。attacker 在新会话里写测试；fixer 是修复引擎原来的会话，测试失败时让它补修。
 // 测试通过就随修复提交作回归测试；补不好或修复引擎不认同的不提交，列为有争议
 export async function runAttack(o: {
-  wt: string; diff: string; error: string; payload: string; testCmd: string; repro: Repro | null
+  wt: string; diff: string; error: string; payload: string; testCmd: string; repro: Repro | null; rules: string
   denyPaths: string[]; timeoutSec: number; log: (l: string) => void
   attacker: (prompt: string) => Promise<{ text: string }>
   fixer: (prompt: string) => Promise<{ text: string }>
@@ -148,7 +149,7 @@ export async function runAttack(o: {
   }
   let text: string
   try {
-    text = (await o.attacker(attackPrompt({ error: o.error, payload: o.payload, diff: o.diff, testCmd: o.testCmd, repro: o.repro }))).text
+    text = (await o.attacker(attackPrompt({ error: o.error, payload: o.payload, diff: o.diff, testCmd: o.testCmd, repro: o.repro, rules: o.rules }))).text
   } catch (err) {
     await cleanup([])
     return { status: 'errored', reason: `攻击者调用失败：${err instanceof Error ? err.message : String(err)}`.slice(0, 600) }

@@ -9,7 +9,7 @@ import { commitUrl, compareUrl, forgeOf, prNoun } from './forge.js'
 import { CHANNELS, configuredChannels, type Card } from './channels.js'
 import { scanSecrets } from './util.js'
 import { SELFTEST_REPO_ID } from './types.js'
-import type { AppConfig, Incident, IncidentStatus } from './types.js'
+import type { AppConfig, Incident, IncidentStatus, Repo, RepoRule } from './types.js'
 
 // 群机器人通知（飞书、钉钉、企业微信、Slack、Discord）：事件进入需要人处理的状态时推一张卡片
 
@@ -152,6 +152,31 @@ async function onIncident(inc: Incident): Promise<void> {
   if (auditForIncident(inc.id).some(a => a.kind === 'notify' && JSON.parse(a.detail).key === key)) return
   audit(inc.id, 'notify', { key, note: `发送通知（${channels.map(c => c.label).join('、')}）：${meta.title}` })
   for (const failure of await broadcast(buildCard(inc, meta))) {
+    console.warn(`[healloop] 通知失败 ${failure}`)
+    audit(inc.id, 'notify_failed', { note: failure })
+  }
+}
+
+// 从人工修改中学到新规范：提醒去仓库页确认
+export async function notifyRulesLearned(repo: Repo, inc: Incident, prUrl: string, rules: RepoRule[]): Promise<void> {
+  if (!configuredChannels().length) return
+  const base = linkBase()
+  const card: Card = {
+    title: `从你的修改中学到 ${rules.length} 条修复规范，待确认`, color: 'blue',
+    lines: [
+      `仓库: ${repo.name}`,
+      `来源: ${safe(inc.title, 300)}`,
+      '',
+      ...rules.map(r => `- ${safe(r.text, 300)}`),
+      '',
+      '确认后，以后修复这个仓库时 AI 会遵守这些规范；不对的可以改掉或删掉。'
+    ],
+    buttons: [
+      { text: forgeOf(repo)?.kind === 'gitlab' ? `查看${prNoun('gitlab')}` : '查看 PR', url: prUrl },
+      { text: base.local ? '去确认（仅本机可访问）' : '去确认', url: `${base.url}/#/repos` }
+    ]
+  }
+  for (const failure of await broadcast(card)) {
     console.warn(`[healloop] 通知失败 ${failure}`)
     audit(inc.id, 'notify_failed', { note: failure })
   }

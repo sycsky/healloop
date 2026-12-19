@@ -268,6 +268,15 @@ export default function Settings({ tick }: { tick: number }) {
         <div className="muted" style={{ fontSize: 12, marginBottom: 8 }}>
           攻击者只能新建测试文件。测试通过就随修复提交，作为回归测试；失败就交给修复引擎补修；补不好或修复引擎认为测试不对，就不提交这些测试，在 PR 里列为「有争议」，并且不会直推主分支。每次修复会多一轮 AI 调用。
         </div>
+        <Field label="从人工修改中学习（需要配置合并 Webhook）">
+          <select value={s.learn_enabled ?? '1'} onChange={e => set('learn_enabled', e.target.value)}>
+            <option value="1">开启（PR 被修改后合并时，总结出修复规范，等你确认）</option>
+            <option value="0">关闭</option>
+          </select>
+        </Field>
+        <div className="muted" style={{ fontSize: 12, marginBottom: 8 }}>
+          原样合并的不花钱；有修改时多一次只读的 AI 调用。规范在「仓库 → 规范」里确认、编辑，确认后才会用于以后的修复。
+        </div>
         <div className="form-grid">
           <Field label="推送前 AI 审查">
             <select value={s.review_enabled ?? '1'} onChange={e => set('review_enabled', e.target.value)}>

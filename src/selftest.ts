@@ -159,7 +159,7 @@ async function createDemo(): Promise<void> {
   insertRepo({
     id: SELFTEST_REPO_ID, name: '自检演示项目', url: originPath(), forge: '', token: '', default_branch: 'main',
     services: [SERVICE], test_cmd: 'node --test', lint_cmd: '', build_cmd: '',
-    policy: 'pr', deny_paths: ['test/**'], tools: [], skills: [], env: {},
+    policy: 'pr', deny_paths: ['test/**'], tools: [], skills: [], rules: [], env: {},
     max_daily_fixes: 1_000_000, enabled: 1, consecutive_fails: 0, last_failed_at: null, created_at: now()
   })
 }

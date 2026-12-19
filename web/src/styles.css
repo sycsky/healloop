@@ -131,3 +131,5 @@ details summary { cursor: pointer; color: var(--muted); font-size: 12px; }
 .channel { border-top: 1px solid var(--border); padding: 10px 0 4px; }
 .channel-title { display: flex; align-items: center; justify-content: space-between; font-weight: 600; font-size: 13px; margin-bottom: 6px; }
 .warn-text { color: var(--orange); font-size: 12px; margin-top: 8px; }
+.rule { border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; margin-bottom: 8px; }
+.rule textarea { width: 100%; }

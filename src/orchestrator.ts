@@ -19,6 +19,7 @@ import { ASK_INSTRUCTIONS, MAX_QUESTIONS, parseAsk, type Ask } from './ask.js'
 import { parseVerdict, reviewPrompt, type Verdict } from './review.js'
 import { describeSignature, label as reproLabel, MISSING_DECLARATION, parseDeclaration, REPRO_INSTRUCTIONS, reworkPrompt, signatureOf, stripTags, unmatched, type Declaration, type Repro } from './repro.js'
 import { attackLabel, attackSection, runAttack, stripAttackTags, type Attack } from './attack.js'
+import { rulesBlock } from './learn.js'
 import { ACTIVE_STATUSES, DIRECT_PUSH_NOTE, SELFTEST_REPO_ID } from './types.js'
 import type { EngineName, Incident, IncidentStatus, Repo, Run } from './types.js'
 
@@ -115,6 +116,7 @@ function buildPrompt(inc: Incident, repo: Repo, engine: EngineName, canAsk: bool
     d?.suspected_files?.length ? `疑似文件: ${d.suspected_files.join(', ')}` : '',
     repo.skills?.length ? `\n## 可用调查技能（先查线索再修复）\n${repo.skills.map(s => `- ${s.name}: ${s.description}`).join('\n')}\n这些技能位于 ${skillsDir(engine)}/，先阅读对应 SKILL.md 了解用法，按文档运行脚本核实根因（查数据、拉日志链路），不要仅凭单条报错猜测。脚本配置在 .devops-env.json。` : '',
     reproActive(repo) ? `\n${REPRO_INSTRUCTIONS}` : '',
+    rulesBlock(repo) ? `\n${rulesBlock(repo)}` : '',
     '',
     '## 要求',
     '1. 最小改动修复根因，不做无关重构，不新增依赖',
@@ -157,7 +159,7 @@ async function reviewChange(inc: Incident, repo: Repo, engine: EngineName, wt: s
       effort: getSetting('review_effort').trim() || getSetting('fix_effort').trim() || undefined,
       timeoutSec: Number(getSetting('fix_timeout_sec')) || 1800,
       title: `review ${inc.service} ${inc.id.slice(-8)}`,
-      prompt: reviewPrompt({ error: e?.message ?? inc.title, payload: e?.payload ?? '', diff, testCmd: repo.test_cmd, repro, attack })
+      prompt: reviewPrompt({ error: e?.message ?? inc.title, payload: e?.payload ?? '', diff, testCmd: repo.test_cmd, repro, attack, rules: rulesBlock(repo) })
     })
     run.cost += r.cost
     run.tokens += r.tokens
@@ -181,7 +183,7 @@ async function attackChange(ctx: {
   const e = eventsForIncident(inc.id, 1)[0]
   return runAttack({
     wt, diff: ctx.diff, error: e?.message ?? inc.title, payload: e?.payload ?? '', testCmd: repo.test_cmd,
-    repro: ctx.repro, denyPaths: repo.deny_paths, timeoutSec: ctx.timeoutSec, log: ctx.log,
+    repro: ctx.repro, rules: rulesBlock(repo), denyPaths: repo.deny_paths, timeoutSec: ctx.timeoutSec, log: ctx.log,
     attacker: async prompt => {
       const r = await runFix(engine, {
         worktree: wt, runId: run.id, incidentId: inc.id, prompt,

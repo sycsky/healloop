@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { del, get, post, put, type ForgeKind, type Repo } from '../api.js'
 import { Card, Empty, Field, Modal } from '../components.js'
 import Tools from './Tools.js'
+import Rules from './Rules.js'
 
 const FORGE_LABEL: Record<ForgeKind, string> = { github: 'GitHub', gitlab: 'GitLab', gitea: 'Gitea / Forgejo' }
 
@@ -35,6 +36,7 @@ export default function Repos({ tick }: { tick: number }) {
   const [show, setShow] = useState(false)
   const [err, setErr] = useState('')
   const [toolsRepo, setToolsRepo] = useState<Repo | null>(null)
+  const [rulesRepo, setRulesRepo] = useState<Repo | null>(null)
 
   useEffect(() => { get<Repo[]>('/api/repos').then(setList).catch(() => {}) }, [tick])
 
@@ -108,6 +110,10 @@ export default function Repos({ tick }: { tick: number }) {
                   <td>{r.enabled ? '启用' : '停用'}{r.consecutive_fails >= 2 ? '（冷却中）' : ''}</td>
                   <td>
                     <button className="btn" onClick={() => setToolsRepo(r)}>技能{r.skills?.length ? `(${r.skills.length})` : ''}</button>{' '}
+                    <button className="btn" onClick={() => setRulesRepo(r)}>
+                      规范{r.rules?.some(x => x.status === 'active') ? `(${r.rules.filter(x => x.status === 'active').length})` : ''}
+                      {r.rules?.some(x => x.status === 'pending') && <span className="badge orange" style={{ marginLeft: 4 }}>{r.rules.filter(x => x.status === 'pending').length} 待确认</span>}
+                    </button>{' '}
                     <button className="btn" onClick={() => open(r)}>编辑</button>{' '}
                     <button className="btn danger" onClick={() => remove(r)}>删除</button>
                   </td>
@@ -173,6 +179,7 @@ export default function Repos({ tick }: { tick: number }) {
           </div>
         </Modal>
       )}
+      {rulesRepo && <Rules repo={rulesRepo} onClose={() => setRulesRepo(null)} onChanged={() => get<Repo[]>('/api/repos').then(setList)} />}
       {toolsRepo && <Tools repo={toolsRepo} onClose={() => setToolsRepo(null)} onSaved={() => { setToolsRepo(null); get<Repo[]>('/api/repos').then(setList) }} />}
     </div>
   )

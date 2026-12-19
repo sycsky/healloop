@@ -150,7 +150,8 @@ export async function openPullRequest(f: Forge, token: string, opts: { title: st
 }
 
 // 合并 webhook：返回已合并的 PR / 合并请求网页地址；验签失败返回 null，其他事件返回空串
-export function mergedFromWebhook(secret: string, raw: string, header: (n: string) => string | undefined): string | null {
+// 签名不对返回 null；不是合并事件时 url 为空；head 是合并时 PR 分支的最新提交
+export function mergedFromWebhook(secret: string, raw: string, header: (n: string) => string | undefined): { url: string; head: string } | null {
   const hex = (h: string | undefined) => !!h && safeEqual(h.trim().replace(/^sha256=/, ''), hmacHex(secret, raw))
   let kind: ForgeKind
   if (header('x-gitlab-event') || header('x-gitlab-token')) {
@@ -164,11 +165,23 @@ export function mergedFromWebhook(secret: string, raw: string, header: (n: strin
     if (!sig?.startsWith('sha256=') || !hex(sig)) return null
     kind = 'github'
   }
+  const none = { url: '', head: '' }
   let p: any
-  try { p = JSON.parse(raw) } catch { return '' }
+  try { p = JSON.parse(raw) } catch { return none }
+  const sha = (v: unknown) => typeof v === 'string' && /^[0-9a-f]{40,64}$/i.test(v) ? v : ''
   if (kind === 'gitlab') {
     const a = p?.object_attributes
-    return p?.object_kind === 'merge_request' && (a?.action === 'merge' || a?.state === 'merged') && a?.url ? String(a.url) : ''
+    return p?.object_kind === 'merge_request' && (a?.action === 'merge' || a?.state === 'merged') && a?.url
+      ? { url: String(a.url), head: sha(a.last_commit?.id) }
+      : none
   }
-  return p?.action === 'closed' && p?.pull_request?.merged && p.pull_request.html_url ? String(p.pull_request.html_url) : ''
+  const pr = p?.pull_request
+  return p?.action === 'closed' && pr?.merged && pr.html_url ? { url: String(pr.html_url), head: sha(pr.head?.sha) } : none
+}
+
+// 合并后分支可能被删，学习时按 PR 编号拉取最终版本
+export function prHeadRef(prUrl: string): string {
+  const m = prUrl.match(/\/(?:pull|pulls|merge_requests)\/(\d+)/)
+  if (!m) return ''
+  return /\/merge_requests\//.test(prUrl) ? `refs/merge-requests/${m[1]}/head` : `refs/pull/${m[1]}/head`
 }

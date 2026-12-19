@@ -48,12 +48,44 @@ const nulList = (out: string) => out.split('\0').filter(Boolean)
 // 分诊和修复可能同时拉同一个仓库，同一缓存仓库的 clone/fetch 排队执行，避免抢 git 锁
 const cacheLocks = new Map<string, Promise<unknown>>()
 
-export function ensureCache(repo: Repo, token: string): Promise<string> {
-  const prev = cacheLocks.get(repo.id) ?? Promise.resolve()
-  const next = prev.catch(() => {}).then(() => fetchCache(repo, token))
-  cacheLocks.set(repo.id, next)
-  void next.catch(() => {}).finally(() => { if (cacheLocks.get(repo.id) === next) cacheLocks.delete(repo.id) })
+function queued<T>(repoId: string, fn: () => Promise<T>): Promise<T> {
+  const prev = cacheLocks.get(repoId) ?? Promise.resolve()
+  const next = prev.catch(() => {}).then(fn)
+  cacheLocks.set(repoId, next)
+  void next.catch(() => {}).finally(() => { if (cacheLocks.get(repoId) === next) cacheLocks.delete(repoId) })
   return next
+}
+
+export function ensureCache(repo: Repo, token: string): Promise<string> {
+  return queued(repo.id, () => fetchCache(repo, token))
+}
+
+// 确保缓存里有这个提交。PR 合并后分支常被删掉，先按提交号拉，再试 refs 里给的引用（如 refs/pull/12/head）
+export function ensureCommit(repo: Repo, cache: string, token: string, sha: string, refs: string[]): Promise<boolean> {
+  const has = () => git(['--git-dir', cache, 'cat-file', '-e', `${sha}^{commit}`]).then(() => true, () => false)
+  return queued(repo.id, async () => {
+    if (await has()) return true
+    const url = authedUrl(repo, token)
+    for (const ref of [sha, ...refs]) {
+      const ok = await git(['--git-dir', cache, 'fetch', '--no-tags', url, ref], undefined, tokenSecrets(token)).then(() => true, () => false)
+      if (ok && await has()) return true
+    }
+    return false
+  })
+}
+
+// 学习用：AI 提交自己的改动，以及合并时 PR 最终版本相对它的差异。
+// 只比较 AI 改过的文件和之后 PR 分支上的提交改过的文件。沿第一父提交走、跳过合并提交：
+// PR 分支合并过主分支时，主分支带进来的提交不算人工修改
+export async function humanEdits(cache: string, aiSha: string, headSha: string): Promise<{ ai: string; human: string; files: string[] }> {
+  const g = (args: string[]) => git(['--literal-pathspecs', '--git-dir', cache, ...args])
+  const ai = await g(['show', '--format=', '--no-renames', aiSha])
+  const aiFiles = nulList(await g(['diff-tree', '-z', '--no-commit-id', '--name-only', '-r', '--no-renames', aiSha]))
+  const ancestor = await g(['merge-base', '--is-ancestor', aiSha, headSha]).then(() => true, () => false)
+  const later = ancestor ? nulList(await g(['log', '-z', '--first-parent', '--no-merges', '--format=', '--name-only', '--no-renames', `${aiSha}..${headSha}`])) : []
+  const files = [...new Set([...aiFiles, ...later])]
+  const human = files.length ? await g(['diff', '--no-renames', aiSha, headSha, '--', ...files]) : ''
+  return { ai, human, files }
 }
 
 async function fetchCache(repo: Repo, token: string): Promise<string> {
@@ -85,14 +117,14 @@ export async function createWorktree(repo: Repo, cache: string, incidentId: stri
   return { path, branch }
 }
 
-// 分诊用的只读现场：默认分支最新代码，游离 HEAD，不建分支
-export async function createSnapshot(repo: Repo, cache: string, incidentId: string): Promise<string> {
-  const path = join(rootDir, 'workspaces', repo.id, `triage-${incidentId}`)
+// 分诊、学习用的只读现场：游离 HEAD，不建分支；默认取默认分支最新代码
+export async function createSnapshot(repo: Repo, cache: string, incidentId: string, ref = repo.default_branch, prefix = 'triage'): Promise<string> {
+  const path = join(rootDir, 'workspaces', repo.id, `${prefix}-${incidentId}`)
   if (existsSync(path)) {
     await git(['--git-dir', cache, 'worktree', 'remove', '--force', path]).catch(() => {})
   }
   await git(['--git-dir', cache, 'worktree', 'prune']).catch(() => {})
-  await git(['--git-dir', cache, 'worktree', 'add', '--detach', path, repo.default_branch])
+  await git(['--git-dir', cache, 'worktree', 'add', '--detach', path, ref])
   return path
 }
 

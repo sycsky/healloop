@@ -6,9 +6,15 @@ export interface Repo {
   policy: 'notify' | 'pr' | 'direct'; deny_paths: string[]
   tools: { name: string; type: string; description: string; config: Record<string, any> }[]
   skills: { name: string; description: string; doc: string; script: string }[]
+  rules: RepoRule[]
   env: Record<string, string>
   max_daily_fixes: number; enabled: number; consecutive_fails: number
   last_failed_at: string | null; created_at: string
+}
+
+export interface RepoRule {
+  id: string; text: string; why: string; status: 'pending' | 'active'
+  incident_id: string; pr_url: string; created_at: string
 }
 
 export type SourceKind = 'generic' | 'sentry' | 'alertmanager' | 'otlp'

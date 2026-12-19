@@ -17,6 +17,7 @@ CREATE TABLE IF NOT EXISTS repos(
   deny_paths TEXT NOT NULL DEFAULT '[]',
   tools TEXT NOT NULL DEFAULT '[]',
   skills TEXT NOT NULL DEFAULT '[]',
+  rules TEXT NOT NULL DEFAULT '[]',
   env TEXT NOT NULL DEFAULT '{}',
   max_daily_fixes INTEGER NOT NULL DEFAULT 5,
   enabled INTEGER NOT NULL DEFAULT 1,
@@ -119,6 +120,7 @@ export const SETTING_DEFAULTS: Record<string, string> = {
   review_enabled: '1',
   repro_enabled: '1',
   attack_enabled: '1',
+  learn_enabled: '1',
   review_model: '',
   fix_effort: '',
   review_effort: ''
@@ -156,6 +158,9 @@ export function initDb(dir: string): void {
   if (!rcols.some(c => c.name === 'skills')) {
     db.exec("ALTER TABLE repos ADD COLUMN skills TEXT NOT NULL DEFAULT '[]'")
   }
+  if (!rcols.some(c => c.name === 'rules')) {
+    db.exec("ALTER TABLE repos ADD COLUMN rules TEXT NOT NULL DEFAULT '[]'")
+  }
   if (!rcols.some(c => c.name === 'forge')) {
     db.exec("ALTER TABLE repos ADD COLUMN forge TEXT NOT NULL DEFAULT ''")
     db.exec("ALTER TABLE repos ADD COLUMN token TEXT NOT NULL DEFAULT ''")
@@ -192,6 +197,7 @@ const rowToRepo = (r: any): Repo => ({
   deny_paths: JSON.parse(r.deny_paths),
   tools: JSON.parse(r.tools || '[]'),
   skills: JSON.parse(r.skills || '[]'),
+  rules: JSON.parse(r.rules || '[]'),
   env: JSON.parse(r.env || '{}')
 })
 
@@ -205,21 +211,21 @@ export function getRepo(id: string): Repo | null {
 }
 
 export function insertRepo(repo: Repo): void {
-  db.prepare(`INSERT INTO repos(id,name,url,forge,token,default_branch,services,test_cmd,lint_cmd,build_cmd,policy,deny_paths,tools,skills,env,max_daily_fixes,enabled,created_at)
-    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+  db.prepare(`INSERT INTO repos(id,name,url,forge,token,default_branch,services,test_cmd,lint_cmd,build_cmd,policy,deny_paths,tools,skills,rules,env,max_daily_fixes,enabled,created_at)
+    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
     .run(repo.id, repo.name, repo.url, repo.forge ?? '', repo.token ?? '', repo.default_branch, JSON.stringify(repo.services),
       repo.test_cmd, repo.lint_cmd, repo.build_cmd, repo.policy, JSON.stringify(repo.deny_paths),
-      JSON.stringify(repo.tools ?? []), JSON.stringify(repo.skills ?? []), JSON.stringify(repo.env ?? {}), repo.max_daily_fixes, repo.enabled, repo.created_at)
+      JSON.stringify(repo.tools ?? []), JSON.stringify(repo.skills ?? []), JSON.stringify(repo.rules ?? []), JSON.stringify(repo.env ?? {}), repo.max_daily_fixes, repo.enabled, repo.created_at)
 }
 
 export function updateRepo(id: string, patch: Partial<Repo>): void {
   const cur = getRepo(id)
   if (!cur) return
   const next = { ...cur, ...patch }
-  db.prepare(`UPDATE repos SET name=?, url=?, forge=?, token=?, default_branch=?, services=?, test_cmd=?, lint_cmd=?, build_cmd=?, policy=?, deny_paths=?, tools=?, skills=?, env=?, max_daily_fixes=?, enabled=? WHERE id=?`)
+  db.prepare(`UPDATE repos SET name=?, url=?, forge=?, token=?, default_branch=?, services=?, test_cmd=?, lint_cmd=?, build_cmd=?, policy=?, deny_paths=?, tools=?, skills=?, rules=?, env=?, max_daily_fixes=?, enabled=? WHERE id=?`)
     .run(next.name, next.url, next.forge ?? '', next.token ?? '', next.default_branch, JSON.stringify(next.services),
       next.test_cmd, next.lint_cmd, next.build_cmd, next.policy, JSON.stringify(next.deny_paths),
-      JSON.stringify(next.tools ?? []), JSON.stringify(next.skills ?? []), JSON.stringify(next.env ?? {}), next.max_daily_fixes, next.enabled, id)
+      JSON.stringify(next.tools ?? []), JSON.stringify(next.skills ?? []), JSON.stringify(next.rules ?? []), JSON.stringify(next.env ?? {}), next.max_daily_fixes, next.enabled, id)
 }
 
 export function setRepoEnv(id: string, env: Record<string, string>): void {
@@ -470,9 +476,9 @@ export function countRunsToday(repoId: string): number {
 export function costToday(): number {
   const day = now().slice(0, 10)
   const r = db.prepare('SELECT COALESCE(SUM(cost), 0) AS c FROM runs WHERE started_at LIKE ?').get(`${day}%`) as { c: number }
-  // 编码引擎分诊的花费记在 triage_log 审计里
+  // 编码引擎分诊、从人工修改中学习的花费记在审计里
   const t = db.prepare(`SELECT COALESCE(SUM(json_extract(detail, '$.cost')), 0) AS c FROM audit
-    WHERE kind = 'triage_log' AND created_at LIKE ?`).get(`${day}%`) as { c: number }
+    WHERE kind IN ('triage_log', 'learn') AND created_at LIKE ?`).get(`${day}%`) as { c: number }
   return r.c + t.c
 }
 

@@ -35,6 +35,8 @@ export interface Repo {
   deny_paths: string[]
   tools: ToolDef[]
   skills: Skill[]
+  // 从人工修改中归纳的修复规范
+  rules: RepoRule[]
   env: Record<string, string>
   max_daily_fixes: number
   enabled: number
@@ -45,6 +47,17 @@ export interface Repo {
 
 // generic：自定义 JSON；其余为监控平台的原生 webhook 格式
 export type SourceKind = 'generic' | 'sentry' | 'alertmanager' | 'otlp'
+
+export interface RepoRule {
+  id: string
+  text: string
+  why: string
+  // pending：AI 归纳出来、等人确认；active：进入修复提示词
+  status: 'pending' | 'active'
+  incident_id: string
+  pr_url: string
+  created_at: string
+}
 
 export interface Source {
   id: string

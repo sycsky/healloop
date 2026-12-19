@@ -12,7 +12,7 @@ export interface Verdict {
   issues: string[]
 }
 
-export function reviewPrompt(opts: { error: string; payload: string; diff: string; testCmd: string; repro?: Repro | null; attack?: Attack | null }): string {
+export function reviewPrompt(opts: { error: string; payload: string; diff: string; testCmd: string; repro?: Repro | null; attack?: Attack | null; rules?: string }): string {
   const a = opts.attack
   return [
     '你是代码审查员。另一个 AI 为下面的线上错误提交了改动，请独立审查它能否合入。你没有参与修复，不要假设改动是对的。',
@@ -40,6 +40,7 @@ export function reviewPrompt(opts: { error: string; payload: string; diff: strin
       ...Object.entries(a.snippets ?? {}).map(([f, c]) => `   测试 ${f}:\n\`\`\`\n${c}\n\`\`\``),
       '   请判断测试的预期是否是正确的业务行为：如果是，说明修复不完整，判不通过并写进 issues；如果测试本身不对，在 summary 里说明。'
     ].join('\n') : '',
+    opts.rules ?? '',
     opts.testCmd ? `测试命令 \`${opts.testCmd}\` 已经通过，但测试不一定覆盖到受影响的地方。` : '本仓库没有配置测试命令，改动未经任何测试验证。',
     '',
     '只读代码，禁止修改、创建、删除任何文件，禁止执行 git 写操作。',
