@@ -38,10 +38,10 @@ export function DetailsCard({ inc, repo }: { inc: Incident; repo?: Repo }) {
             </a>
           </Row>
         )}
-        <Row label={t('出现')}>{t('{n} 次', { n: inc.event_count })}</Row>
-        <Row label={t('首次')}>{dateTime(inc.created_at)}</Row>
+        {inc.kind === 'task' ? <Row label={t('类型')}>{t('需求')}</Row> : <Row label={t('出现')}>{t('{n} 次', { n: inc.event_count })}</Row>}
+        <Row label={inc.kind === 'task' ? t('提交时间') : t('首次')}>{dateTime(inc.created_at)}</Row>
         <Row label={t('最近')}>{dateTime(inc.updated_at)}</Row>
-        <Row label={t('指纹')} mono>{inc.fingerprint}</Row>
+        {inc.kind !== 'task' && <Row label={t('指纹')} mono>{inc.fingerprint}</Row>}
         <Row label="ID" mono>{inc.id}</Row>
       </dl>
     </Card>

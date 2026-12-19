@@ -120,7 +120,8 @@ function describe(kind: string, d: Record<string, any>, inc: Incident, l: Lang):
 
 export function buildPostmortem(id: string, tz = ''): string | null {
   const inc = getIncident(id)
-  if (!inc) return null
+  // 复盘是写给线上故障的，需求没有
+  if (!inc || inc.kind === 'task') return null
   const l = lang()
   const en = l === 'en'
   const S = STATUS_LABEL[l]

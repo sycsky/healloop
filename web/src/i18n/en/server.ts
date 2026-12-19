@@ -7,6 +7,7 @@ export default {
   '密码错误': 'Wrong password',
   '当前状态不可修复或未绑定仓库': 'This incident can’t be fixed in its current state, or it has no repository',
   '当前状态不可跳过': 'This incident can’t be skipped in its current state',
+  '没有可以重新推送的提交，请重新修复': 'There’s no commit to push again. Fix it again instead.',
   '当前状态不可关闭': 'This incident can’t be closed in its current state',
   '当前没有待回答的问题': 'There is no open question to answer',
   '自检正在进行中': 'A self-test is already running',

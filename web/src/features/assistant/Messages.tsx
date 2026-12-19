@@ -13,7 +13,7 @@ const TOOL_LABEL: Record<string, string> = {
   list_repos: t('查看仓库'), get_env_keys: t('查看环境变量'), set_env: t('设置环境变量'), register_skill: t('注册技能'), test_skill: t('试跑技能'),
   get_overview: t('查看总览'), list_incidents: t('查看事件'), get_incident: t('查看事件详情'), get_postmortem: t('生成复盘'), get_repo: t('查看仓库详情'),
   list_sources: t('查看日志源'), get_source: t('查看日志源详情'), get_settings: t('查看设置'), get_selftest: t('查看自检结果'),
-  fix_incident: t('请求修复事件'), skip_incident: t('请求跳过事件'), resolve_incident: t('请求关闭事件'), delete_incident: t('请求删除事件'), answer_question: t('请求回答提问'),
+  create_task: t('请求提需求'), fix_incident: t('请求修复事件'), repush_incident: t('请求重新推送'), skip_incident: t('请求跳过事件'), resolve_incident: t('请求关闭事件'), delete_incident: t('请求删除事件'), answer_question: t('请求回答提问'),
   create_repo: t('请求新建仓库'), update_repo: t('请求修改仓库'), delete_repo: t('请求删除仓库'), reset_repo_cooldown: t('请求结束冷却'),
   add_rule: t('请求添加规范'), update_rule: t('请求修改规范'), delete_rule: t('请求删除规范'),
   create_source: t('请求新建日志源'), update_source: t('请求修改日志源'), rotate_source_token: t('请求更换接入地址'), delete_source: t('请求删除日志源'),

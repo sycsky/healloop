@@ -31,16 +31,21 @@ export type AttackDeclaration =
   | { kind: 'none'; reason: string }
   | { kind: 'invalid'; reason: string }
 
-export function attackPrompt(opts: { error: string; payload: string; diff: string; testCmd: string; repro: Repro | null; rules: string }): string {
+// task：改动是为了实现需求，找的是需求没做到或做错的地方
+export function attackPrompt(opts: { error: string; payload: string; task?: { title: string; description: string }; diff: string; testCmd: string; repro: Repro | null; rules: string }): string {
+  const task = opts.task
   return L({
     zh: [
-      '你是测试攻击者。另一个 AI 刚修复了下面的线上错误，改动已经通过了测试。你的任务是写测试证明这个修复不完整：找出它没覆盖到的情况。你没有参与修复，不要假设改动是对的。',
+      task ? '你是测试攻击者。另一个 AI 刚实现了下面的需求，改动已经通过了测试。你的任务是写测试证明这个实现不完整或有错：找出它没覆盖到的情况。你没有参与开发，不要假设改动是对的。'
+        : '你是测试攻击者。另一个 AI 刚修复了下面的线上错误，改动已经通过了测试。你的任务是写测试证明这个修复不完整：找出它没覆盖到的情况。你没有参与修复，不要假设改动是对的。',
       '',
-      '## 线上错误',
-      opts.error,
-      opts.payload ? `原始日志:\n${tail(opts.payload, 2000)}` : '',
+      ...(task ? [`## 需求：${task.title}`, task.description] : [
+        '## 线上错误',
+        opts.error,
+        opts.payload ? `原始日志:\n${tail(opts.payload, 2000)}` : ''
+      ]),
       '',
-      '## 修复改动',
+      task ? '## 改动' : '## 修复改动',
       '```diff',
       tail(opts.diff, 12000),
       '```',
@@ -48,9 +53,15 @@ export function attackPrompt(opts: { error: string; payload: string; diff: strin
       opts.rules ? `\n${opts.rules}` : '',
       '',
       '## 找漏洞的方向',
-      '1. 同一个根因的其他输入：别的字段为空或缺失、空集合、边界值、类型不同的值',
-      '2. 被修改函数的其他调用方、同一逻辑的其他入口',
-      '3. 修复引入的新问题：改变了原本正常输入的行为、吞掉了本该抛出的异常、返回值语义变了',
+      ...(task ? [
+        '1. 需求里写到、但没实现或实现得不对的行为',
+        '2. 新功能的边界输入：空值、缺失字段、空集合、边界值、非法输入',
+        '3. 改动对已有功能的影响：原本正常的调用方、默认行为、返回值语义有没有变'
+      ] : [
+        '1. 同一个根因的其他输入：别的字段为空或缺失、空集合、边界值、类型不同的值',
+        '2. 被修改函数的其他调用方、同一逻辑的其他入口',
+        '3. 修复引入的新问题：改变了原本正常输入的行为、吞掉了本该抛出的异常、返回值语义变了'
+      ]),
       '',
       '## 要求',
       '- 只新建测试文件，不要修改任何已有文件（改动会被撤销），不要改业务代码',
@@ -64,13 +75,16 @@ export function attackPrompt(opts: { error: string; payload: string; diff: strin
       '找不到值得写的测试时输出 <no-attack>原因</no-attack>。'
     ],
     en: [
-      'You are a test attacker. Another AI just fixed the production error below, and the change already passes the tests. Your job is to write tests that prove the fix is incomplete: find the cases it doesn’t cover. You took no part in the fix, so don’t assume the change is right.',
+      task ? 'You are a test attacker. Another AI just implemented the requirement below, and the change already passes the tests. Your job is to write tests that prove the implementation is incomplete or wrong: find the cases it doesn’t cover. You took no part in building it, so don’t assume the change is right.'
+        : 'You are a test attacker. Another AI just fixed the production error below, and the change already passes the tests. Your job is to write tests that prove the fix is incomplete: find the cases it doesn’t cover. You took no part in the fix, so don’t assume the change is right.',
       '',
-      '## Production error',
-      opts.error,
-      opts.payload ? `Raw log:\n${tail(opts.payload, 2000)}` : '',
+      ...(task ? [`## Requirement: ${task.title}`, task.description] : [
+        '## Production error',
+        opts.error,
+        opts.payload ? `Raw log:\n${tail(opts.payload, 2000)}` : ''
+      ]),
       '',
-      '## The fix',
+      task ? '## The change' : '## The fix',
       '```diff',
       tail(opts.diff, 12000),
       '```',
@@ -78,9 +92,15 @@ export function attackPrompt(opts: { error: string; payload: string; diff: strin
       opts.rules ? `\n${opts.rules}` : '',
       '',
       '## Where to look for gaps',
-      '1. Other inputs with the same root cause: other fields that are empty or missing, empty collections, boundary values, values of a different type',
-      '2. Other callers of the changed functions, and other entry points into the same logic',
-      '3. New problems the fix introduced: changed behavior for inputs that used to work, swallowed exceptions that should be thrown, a changed meaning of return values',
+      ...(task ? [
+        '1. Behavior the requirement asks for that is missing or wrong',
+        '2. Edge inputs to the new feature: empty or missing values, empty collections, boundary values, invalid input',
+        '3. Effects on existing features: whether callers that used to work, default behavior or the meaning of return values changed'
+      ] : [
+        '1. Other inputs with the same root cause: other fields that are empty or missing, empty collections, boundary values, values of a different type',
+        '2. Other callers of the changed functions, and other entry points into the same logic',
+        '3. New problems the fix introduced: changed behavior for inputs that used to work, swallowed exceptions that should be thrown, a changed meaning of return values'
+      ]),
       '',
       '## Rules',
       '- Only create new test files. Don’t modify any existing file (changes will be reverted), and don’t change business code',
@@ -221,7 +241,7 @@ export function attackSection(a: Attack): string {
 // 跑一轮对抗测试。attacker 在新会话里写测试；fixer 是修复引擎原来的会话，测试失败时让它补修。
 // 测试通过就随修复提交作回归测试；补不好或修复引擎不认同的不提交，列为有争议
 export async function runAttack(o: {
-  wt: string; diff: string; error: string; payload: string; testCmd: string; repro: Repro | null; rules: string
+  wt: string; diff: string; error: string; payload: string; task?: { title: string; description: string }; testCmd: string; repro: Repro | null; rules: string
   denyPaths: string[]; timeoutSec: number; log: (l: string) => void
   attacker: (prompt: string) => Promise<{ text: string }>
   fixer: (prompt: string) => Promise<{ text: string }>
@@ -242,7 +262,7 @@ export async function runAttack(o: {
   }
   let text: string
   try {
-    text = (await o.attacker(attackPrompt({ error: o.error, payload: o.payload, diff: o.diff, testCmd: o.testCmd, repro: o.repro, rules: o.rules }))).text
+    text = (await o.attacker(attackPrompt({ error: o.error, payload: o.payload, task: o.task, diff: o.diff, testCmd: o.testCmd, repro: o.repro, rules: o.rules }))).text
   } catch (err) {
     await cleanup([])
     const msg = err instanceof Error ? err.message : String(err)

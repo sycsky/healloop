@@ -158,6 +158,13 @@ export function initDb(dir: string): void {
   if (!runCols.some(c => c.name === 'attack')) {
     db.exec("ALTER TABLE runs ADD COLUMN attack TEXT NOT NULL DEFAULT ''")
   }
+  const icols = db.prepare('PRAGMA table_info(incidents)').all() as { name: string }[]
+  if (!icols.some(c => c.name === 'kind')) {
+    db.exec("ALTER TABLE incidents ADD COLUMN kind TEXT NOT NULL DEFAULT 'error'")
+  }
+  if (!icols.some(c => c.name === 'description')) {
+    db.exec("ALTER TABLE incidents ADD COLUMN description TEXT NOT NULL DEFAULT ''")
+  }
   const rcols = db.prepare('PRAGMA table_info(repos)').all() as { name: string }[]
   if (!rcols.some(c => c.name === 'tools')) {
     db.exec("ALTER TABLE repos ADD COLUMN tools TEXT NOT NULL DEFAULT '[]'")
@@ -335,12 +342,12 @@ export const INCIDENT_GROUPS: Record<string, string> = {
   done: `(status IN ('resolved', 'skipped', 'notified') OR (status = 'pushed' AND ${DIRECT_NOTE_SQL} = :direct))`
 }
 
-// 仓库列表和详情页用：近 30 天的事件数、其中开出修复的数，和现在要人处理的数
+// 仓库列表和详情页用：近 30 天的报错事件数、其中开出修复的数（需求不算），和现在要人处理的数
 export interface RepoStats { incidents_30d: number; fixed_30d: number; attention: number; last_incident_at: string | null }
 export function repoStats(): Map<string, RepoStats> {
   const rows = db.prepare(`SELECT repo_id,
-      SUM(created_at >= :since) AS incidents_30d,
-      SUM(created_at >= :since AND EXISTS (SELECT 1 FROM audit a WHERE a.incident_id = incidents.id
+      SUM(kind = 'error' AND created_at >= :since) AS incidents_30d,
+      SUM(kind = 'error' AND created_at >= :since AND EXISTS (SELECT 1 FROM audit a WHERE a.incident_id = incidents.id
         AND a.kind IN ('status_pr_opened', 'status_pushed'))) AS fixed_30d,
       SUM(${INCIDENT_GROUPS.attention}) AS attention,
       MAX(created_at) AS last_incident_at
@@ -436,9 +443,9 @@ export function queryIncidents(f: IncidentFilter, group: string, limit: number, 
 }
 
 export function insertIncident(inc: Incident): void {
-  db.prepare(`INSERT INTO incidents(id,fingerprint,service,repo_id,title,status,severity,decision,event_count,pr_url,branch,created_at,updated_at)
-    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`)
-    .run(inc.id, inc.fingerprint, inc.service, inc.repo_id, inc.title, inc.status, inc.severity,
+  db.prepare(`INSERT INTO incidents(id,fingerprint,service,repo_id,title,kind,description,status,severity,decision,event_count,pr_url,branch,created_at,updated_at)
+    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+    .run(inc.id, inc.fingerprint, inc.service, inc.repo_id, inc.title, inc.kind, inc.description, inc.status, inc.severity,
       inc.decision ? JSON.stringify(inc.decision) : null, inc.event_count, inc.pr_url, inc.branch,
       inc.created_at, inc.updated_at)
 }

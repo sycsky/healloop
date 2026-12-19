@@ -125,11 +125,14 @@ export function ReviewCard({ run }: { run: Run }) {
 }
 
 // AI 修完写的说明，约定格式是「原因：… 改动：… 预防：…」（和后端复盘的解析一致），不合格式就原样显示。
-// 内容语言是英文时写 Cause: / Change: / Prevention:
+// 内容语言是英文时写 Cause: / Change: / Prevention:。需求写的是「实现：… 影响：… 测试：…」
 const NOTE_PARTS = [
   { key: '原因', names: '原因|Cause' },
   { key: '改动', names: '改动|Changes?' },
-  { key: '预防', names: '预防|Prevention' }
+  { key: '预防', names: '预防|Prevention' },
+  { key: '实现', names: '实现|Implemented' },
+  { key: '影响', names: '影响|Impact' },
+  { key: '测试', names: '测试|Tests?' }
 ]
 const ANY_PART = NOTE_PARTS.map(p => p.names).join('|')
 
@@ -142,7 +145,7 @@ function parseChangeNote(note: string): { label: string; text: string }[] {
 }
 
 // 段落名统一成中文的键，显示时再翻译
-const NOTE_LABEL: Record<string, string> = { 原因: t('原因'), 改动: t('改动'), 预防: t('预防') }
+const NOTE_LABEL: Record<string, string> = { 原因: t('原因'), 改动: t('改动'), 预防: t('预防'), 实现: t('实现'), 影响: t('影响'), 测试: t('测试@@summary') }
 
 export function ChangeCard({ note, commit }: { note: string; commit?: string }) {
   const parts = parseChangeNote(note)

@@ -89,7 +89,7 @@ export function buildOverview(days: number, tzMinutes: number): Overview {
 
   const rows = db.prepare(`SELECT i.created_at, i.status,
       (SELECT MIN(a.created_at) FROM audit a WHERE a.incident_id = i.id AND a.kind IN ('status_pr_opened', 'status_pushed')) AS fixed_at
-    FROM incidents i WHERE i.repo_id IS NOT ? AND i.created_at >= ?`)
+    FROM incidents i WHERE i.repo_id IS NOT ? AND i.kind = 'error' AND i.created_at >= ?`)
     .all(SELFTEST_REPO_ID, new Date(prevStart).toISOString()) as { created_at: string; status: string; fixed_at: string | null }[]
   for (const r of rows) {
     const at = Date.parse(r.created_at)

@@ -1,6 +1,6 @@
 import { useEffect, useState, type MouseEvent } from 'react'
 import { Link, useNavigate, useSearch, type SearchSchemaInput } from '@tanstack/react-router'
-import { ChevronLeft, ChevronRight, RotateCw, Search, X } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Plus, RotateCw, Search, X } from 'lucide-react'
 import { SELFTEST_REPO_ID, type IncidentGroup, type IncidentListItem } from '@/api'
 import { PAGE_SIZE, useIncidentPage, useRepos } from '@/lib/queries'
 import { useStreamStatus } from '@/lib/live'
@@ -13,6 +13,7 @@ import { Card, Skeleton } from '@/components/ui/card'
 import { Chip, StatusChip, Tag } from '@/components/ui/chip'
 import { Select } from '@/components/ui/menu'
 import { TabCount, Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { NewTaskDialog } from './NewTaskDialog'
 import { rowProgress, rowVerdicts, TOTAL_STEPS } from './progress'
 import { lang, t } from '@/i18n'
 
@@ -74,6 +75,7 @@ function Row({ inc, repoName, now }: { inc: IncidentListItem; repoName: string; 
         <div className="flex min-w-0 flex-col gap-0.5">
           <Link to="/incidents/$id" params={{ id: inc.id }} className="truncate font-mono text-[13px] font-medium text-fg no-underline hover:underline">
             {inc.repo_id === SELFTEST_REPO_ID && <Chip className="mr-2 h-5 align-[1px] font-sans">{t('自检')}</Chip>}
+            {inc.kind === 'task' && <Chip tone="accent" className="mr-2 h-5 align-[1px] font-sans">{t('需求')}</Chip>}
             {inc.title}
           </Link>
           <span className="truncate text-xs text-fg-3">{inc.service}{repoName ? ` · ${repoName}` : ''}</span>
@@ -85,7 +87,7 @@ function Row({ inc, repoName, now }: { inc: IncidentListItem; repoName: string; 
           {verdicts.length ? verdicts.map(v => <Tag key={v.label} tone={v.tone}>{v.label}</Tag>) : <span className="text-fg-3">—</span>}
         </div>
       </td>
-      <td className="hidden @4xl:table-cell text-right font-mono text-[13px]">{compactNumber(inc.event_count)}</td>
+      <td className="hidden @4xl:table-cell text-right font-mono text-[13px]">{inc.kind === 'task' ? <span className="text-fg-3">—</span> : compactNumber(inc.event_count)}</td>
       <td className="hidden @4xl:table-cell">
         {inc.pr_url
           ? <a href={inc.pr_url} target="_blank" rel="noreferrer" className="font-mono text-[13px] text-accent-fg no-underline hover:underline">{prNum ? `#${prNum}` : 'PR'}</a>
@@ -100,6 +102,7 @@ export function InboxPage() {
   const search = useSearch({ from: '/incidents' })
   const navigate = useNavigate({ from: '/incidents' })
   const [q, setQ] = useState(search.q)
+  const [newTask, setNewTask] = useState(false)
   const debouncedQ = useDebounced(q.trim(), 250)
   const now = useNow(30_000)
   const { data: repos } = useRepos()
@@ -127,7 +130,9 @@ export function InboxPage() {
           <p className="mt-1 mb-0 text-fg-2">{t('相同的报错自动合并成一个事件；AI 处理中的事件实时更新，不用刷新。')}</p>
         </div>
         <LiveBadge />
+        <Button variant="primary" onClick={() => setNewTask(true)}><Plus />{t('新建需求')}</Button>
       </div>
+      <NewTaskDialog open={newTask} onOpenChange={setNewTask} repoId={search.repo} />
 
       <Tabs value={search.tab} onValueChange={v => set({ tab: v as IncidentGroup })}>
         <TabsList aria-label={t('事件分组')}>

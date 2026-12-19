@@ -6,6 +6,7 @@ import { FORGE_KINDS } from './forge.js'
 import { L } from './i18n.js'
 import { SOURCE_KINDS } from './sources.js'
 import { ACTIVE_STATUSES, type Incident, type Repo, type Source } from './types.js'
+import { canRepush, TASK_DESCRIPTION_MAX, TASK_TITLE_MAX } from './orchestrator.js'
 import { uid } from './util.js'
 
 // AI 助手的 healloop 工具。查看类直接执行；改动类先在对话里放一张确认卡片，用户确认后才执行。
@@ -189,7 +190,7 @@ function tools(): Tool[] {
         for (const k of ['group', 'q', 'repo', 'service']) if (typeof a[k] === 'string' && a[k]) p.set(k, a[k])
         return api('GET', `/api/incidents?${p}`)
       },
-      view: d => ({ total: d.total, counts: d.counts, items: (d.items ?? []).map((i: any) => ({ id: i.id, title: i.title, service: i.service, repo_id: i.repo_id, status: i.status, stage: i.stage, event_count: i.event_count, pr_url: i.pr_url, last_run: i.run, updated_at: i.updated_at })) })
+      view: d => ({ total: d.total, counts: d.counts, items: (d.items ?? []).map((i: any) => ({ id: i.id, kind: i.kind, title: i.title, service: i.service, repo_id: i.repo_id, status: i.status, stage: i.stage, event_count: i.event_count, pr_url: i.pr_url, last_run: i.run, updated_at: i.updated_at })) })
     },
     {
       name: 'get_incident', kind: 'read',
@@ -198,6 +199,7 @@ function tools(): Tool[] {
       run: a => api('GET', `/api/incidents/${enc(a.id)}`),
       view: d => ({
         incident: d.incident,
+        repushable: d.repushable,
         question: d.question,
         events: (d.events ?? []).slice(0, 3).map((e: any) => ({ ...e, payload: tailOf(e.payload, 2000) })),
         runs: (d.runs ?? []).map((r: any) => ({
@@ -286,7 +288,53 @@ function tools(): Tool[] {
     },
 
     // ---- 改动：事件
+    {
+      name: 'create_task', kind: 'write',
+      description: L({
+        zh: '给仓库提一个需求（新功能、改进、改 bug 都行），交给修复流水线去做：AI 写代码和测试、跑验证、对抗测试和审查，最后开 PR 等用户合并，不会直推主分支。描述要写清楚要什么、验收标准，别人不看对话也能照着做',
+        en: 'File a requirement against a repository (a feature, an improvement or a bug fix) for the fix pipeline to build: an AI writes the code and tests, runs the checks, adversarial tests and review, then opens a PR for the user to merge. It never pushes to the default branch. Write the description so someone who hasn\'t seen this conversation can do it: what is wanted and how to tell it\'s done'
+      }),
+      props: {
+        repo_id: str('仓库 id', 'Repository id'),
+        title: str(`一句话标题，最多 ${TASK_TITLE_MAX} 字`, `A one-line title, at most ${TASK_TITLE_MAX} characters`),
+        description: str('完整描述：要做什么、为什么、验收标准、要注意的地方', 'The full description: what to do, why, how to tell it\'s done, and anything to watch out for')
+      },
+      required: ['repo_id', 'title', 'description'],
+      prepare: a => {
+        const repo = findRepo(a.repo_id)
+        if (typeof repo === 'string') return repo
+        const title = String(a.title ?? '').trim()
+        const description = String(a.description ?? '').trim()
+        if (!title) return L({ zh: '需求标题不能为空', en: 'The requirement needs a title' })
+        if (title.length > TASK_TITLE_MAX) return L({ zh: `标题最多 ${TASK_TITLE_MAX} 字，细节写进描述`, en: `The title can be at most ${TASK_TITLE_MAX} characters; put details in the description` })
+        if (description.length > TASK_DESCRIPTION_MAX) return L({ zh: `描述最多 ${TASK_DESCRIPTION_MAX} 字`, en: `The description can be at most ${TASK_DESCRIPTION_MAX} characters` })
+        return {
+          title: L({ zh: `给仓库${quote(repo.name)}提需求${quote(title)}`, en: `File requirement ${quote(title)} against repository ${quote(repo.name)}` }),
+          details: [
+            ...(description ? [cut(description, 1500)] : []),
+            L({ zh: '确认后 AI 会去写代码，做完开 PR 等你合并', en: 'Once approved, an AI writes the code and opens a PR for you to merge' })
+          ]
+        }
+      },
+      run: a => api('POST', '/api/tasks', { repo_id: a.repo_id, title: a.title, description: a.description ?? '' }),
+      linkAfter: d => d?.id ? `/incidents/${d.id}` : undefined
+    },
     incidentWrite('fix_incident', '/fix', '修复事件：转人工、失败、跳过或已关闭的事件重新排队修复', 'Fix an incident: queue an escalated, failed, skipped or closed incident for fixing'),
+    {
+      name: 'repush_incident', kind: 'write',
+      description: L({
+        zh: '改动已经提交、只是推送或开 PR 失败的事件（get_incident 里 repushable 为 true），只重做推送，不重新修复。这种事件不要用 fix_incident，那会丢掉已经做好的改动从头再修',
+        en: 'For an incident whose change is committed but whose push or PR failed (repushable is true in get_incident): redo only the push, without fixing again. Don\'t use fix_incident for these; it throws away the finished change and starts over'
+      }),
+      props: incId, required: ['id'],
+      prepare: a => {
+        const inc = findIncident(a.id)
+        if (typeof inc === 'string') return inc
+        if (!canRepush(inc)) return L({ zh: '这个事件没有可以重新推送的提交', en: 'This incident has no commit to push again' })
+        return { title: L({ zh: `重新推送事件${quote(inc.title)}已经做好的改动`, en: `Push the finished change for incident ${quote(inc.title)} again` }), link: `/incidents/${inc.id}` }
+      },
+      run: a => api('POST', `/api/incidents/${enc(a.id)}/repush`)
+    },
     incidentWrite('skip_incident', '/skip', '跳过事件，不修复', 'Skip an incident without fixing it'),
     incidentWrite('resolve_incident', '/resolve', '把事件标为已解决', 'Mark an incident as resolved'),
     incidentWrite('delete_incident', '', '删除事件和它的全部记录', 'Delete an incident and all its records', true),
@@ -494,7 +542,8 @@ export function toolList(): { name: string; description: string; inputSchema: Sc
   }))
 }
 
-interface Outcome { ok: boolean; text: string; brief: string; link?: string }
+// created：新建出来的东西的 id，记活动用
+interface Outcome { ok: boolean; text: string; brief: string; link?: string; created?: string }
 
 async function execute(t: Tool, args: Record<string, unknown>): Promise<Outcome> {
   let r: Res
@@ -509,15 +558,17 @@ async function execute(t: Tool, args: Record<string, unknown>): Promise<Outcome>
     ok: r.ok,
     text: r.ok ? toText(t.view ? t.view(r.data) : r.data) : error,
     brief: r.ok ? L({ zh: '已完成', en: 'Done' }) : error,
-    link: r.ok ? t.linkAfter?.(r.data) : undefined
+    link: r.ok ? t.linkAfter?.(r.data) : undefined,
+    created: r.ok && typeof r.data?.id === 'string' ? r.data.id : undefined
   }
 }
 
 // 事件相关的操作记到事件的活动里，看得出是经助手做的
-function auditAction(t: Tool, args: Record<string, unknown>, title: string, confirmed: boolean): void {
-  if (['fix_incident', 'skip_incident', 'resolve_incident', 'answer_question'].includes(t.name) && typeof args.id === 'string') {
+function auditAction(t: Tool, args: Record<string, unknown>, title: string, confirmed: boolean, created?: string): void {
+  if (['fix_incident', 'repush_incident', 'skip_incident', 'resolve_incident', 'answer_question'].includes(t.name) && typeof args.id === 'string') {
     audit(args.id, 'assistant', { note: title, confirmed })
   }
+  if (t.name === 'create_task' && created) audit(created, 'assistant', { note: title, confirmed })
 }
 
 // 只有一个对话在回复时就是它；Claude Code 会带上对话 id，OpenCode 的工具进程是共用的，带不了
@@ -556,7 +607,7 @@ export async function callTool(name: string, args: Record<string, unknown>, chat
   if (!pushChatEvent(chat, { ...part, status: 'running' })) return gone
   const r = await execute(t, args)
   pushChatEvent(chat, { ...part, status: r.ok ? 'done' : 'failed', result: r.brief, link: r.link ?? part.link, reported: true })
-  if (r.ok) auditAction(t, args, part.title, false)
+  if (r.ok) auditAction(t, args, part.title, false, r.created)
   return { ok: r.ok, text: r.text }
 }
 
@@ -596,7 +647,7 @@ export async function decideAction(chatId: string, actionId: string, approve: bo
       const t = tools().find(x => x.name === part.tool)
       const r: Outcome = t ? await execute(t, part.args) : { ok: false, text: '', brief: L({ zh: '这个操作已经不支持了', en: 'This action is no longer supported' }) }
       patchActions(chatId, [actionId], { status: r.ok ? 'done' : 'failed', result: r.brief, output: r.text, ...(r.link ? { link: r.link } : {}) })
-      if (r.ok && t) auditAction(t, part.args, part.title, true)
+      if (r.ok && t) auditAction(t, part.args, part.title, true, r.created)
     }
     continueAfter(chatId, actionId)
     return { ok: true }

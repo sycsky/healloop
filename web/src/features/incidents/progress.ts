@@ -15,9 +15,9 @@ export function rowProgress(inc: IncidentListItem): RowProgress {
   switch (inc.status) {
     case 'received': return { step: 1, label: t('等待分诊'), tone: 'muted' }
     case 'triaging': return { step: 2, label: t('分诊中'), tone: 'accent' }
-    case 'queued': return inc.run ? { step: reached, label: t('排队继续修复'), tone: 'accent' } : { step: 2, label: t('排队修复'), tone: 'accent' }
+    case 'queued': return inc.run ? { step: reached, label: t('排队继续修复'), tone: 'accent' } : { step: 2, label: inc.kind === 'task' ? t('排队中') : t('排队修复'), tone: 'accent' }
     case 'preparing': return { step: 3, label: t('准备工作区'), tone: 'accent' }
-    case 'fixing': return { step: 3, label: t('修复中'), tone: 'accent' }
+    case 'fixing': return { step: 3, label: inc.kind === 'task' ? t('开发中') : t('修复中'), tone: 'accent' }
     case 'verifying': return { step: 4, label: t('验证中'), tone: 'accent' }
     case 'reviewing': return { step: 5, label: t('对抗测试 / 审查'), tone: 'accent' }
     case 'committing': return { step: 6, label: t('提交中'), tone: 'accent' }

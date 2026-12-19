@@ -27,7 +27,7 @@ import { isChatRunning, startChat, stopChat } from './chat.js'
 import { callTool, decideAction, initAssistant, toolList } from './assistant.js'
 import { COOLDOWN_MS, decisionConfigured, decisionProvider, triageLogId } from './triage.js'
 import { FORGE_KINDS, mergedFromWebhook } from './forge.js'
-import { abandonQuestion, answerQuestion, manualFix, resolveIncident, skipIncident } from './orchestrator.js'
+import { abandonQuestion, answerQuestion, canRepush, createTask, manualFix, repushIncident, resolveIncident, skipIncident } from './orchestrator.js'
 import { ACTION_PAGE, runAction } from './actions.js'
 import { executeTool, repoFromCwd, toolSchemas } from './tools.js'
 import { runSkill } from './skills.js'
@@ -135,6 +135,8 @@ export function createApp(cfg: AppConfig): Hono {
     }
     return c.json({
       incident: inc,
+      // 改动已经提交、只是推送失败，可以只重做推送
+      repushable: canRepush(inc),
       events: eventsForIncident(inc.id),
       runs,
       audit: auditForIncident(inc.id),
@@ -143,8 +145,16 @@ export function createApp(cfg: AppConfig): Hono {
     })
   })
 
+  app.post('/api/tasks', async c => {
+    const b = await c.req.json().catch(() => ({})) as { repo_id?: unknown; title?: unknown; description?: unknown }
+    const r = createTask(String(b.repo_id ?? ''), String(b.title ?? ''), String(b.description ?? ''))
+    return typeof r === 'string' ? c.json({ error: r }, 400) : c.json({ id: r.id })
+  })
   app.post('/api/incidents/:id/fix', c => {
     return manualFix(c.req.param('id')) ? c.json({ ok: true }) : c.json({ error: '当前状态不可修复或未绑定仓库' }, 400)
+  })
+  app.post('/api/incidents/:id/repush', c => {
+    return repushIncident(c.req.param('id')) ? c.json({ ok: true }) : c.json({ error: '没有可以重新推送的提交，请重新修复' }, 400)
   })
   app.post('/api/incidents/:id/skip', c => {
     return skipIncident(c.req.param('id')) ? c.json({ ok: true }) : c.json({ error: '当前状态不可跳过' }, 400)
@@ -477,7 +487,7 @@ export function createApp(cfg: AppConfig): Hono {
     }
     const inc: Incident = {
       id: uid('inc'), fingerprint: fp, service, repo_id: source.repo_id || null,
-      title: message.slice(0, 120), status: 'received', severity: '', decision: null,
+      title: message.slice(0, 120), kind: 'error', description: '', status: 'received', severity: '', decision: null,
       event_count: 1, pr_url: '', branch: '', created_at: now(), updated_at: now()
     }
     insertIncident(inc)

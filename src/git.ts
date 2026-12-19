@@ -257,6 +257,34 @@ export async function push(wt: string, repo: Repo, token: string, targetBranch: 
   await git(args, undefined, tokenSecrets(token))
 }
 
+// 推送被拒是因为远端分支有了本地没有的提交（不是权限、保护分支之类的拒绝）
+export const isOutdatedPush = (e: unknown): boolean =>
+  /\[rejected\][^\n]*\((fetch first|non-fast-forward)\)/.test(e instanceof Error ? e.message : String(e))
+
+// 把工作区的提交变基到 base 上；冲突或有没提交的改动时放弃变基、回到原样，返回 false
+export async function rebaseOnto(wt: string, base: string): Promise<boolean> {
+  try {
+    await git(['-C', wt, '-c', 'user.name=healloop', '-c', 'user.email=healloop@localhost', 'rebase', base])
+    return true
+  } catch {
+    await git(['-C', wt, 'rebase', '--abort']).catch(() => {})
+    return false
+  }
+}
+
+export async function resetHard(wt: string, sha: string): Promise<void> {
+  await git(['-C', wt, 'reset', '--hard', sha])
+}
+
+export async function headMessage(wt: string): Promise<string> {
+  return git(['-C', wt, 'log', '-1', '--format=%B'])
+}
+
+// 有没有没提交的改动（.git/info/exclude 里排除的技能、环境变量文件不算）
+export async function isDirty(wt: string): Promise<boolean> {
+  return (await git(['-C', wt, 'status', '--porcelain'])).trim() !== ''
+}
+
 export async function gitVersion(): Promise<string> {
   try {
     const { stdout } = await exec('git', ['--version'], { timeout: 10_000 })

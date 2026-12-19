@@ -52,6 +52,7 @@ export function buildActivity(audit: AuditRow[]): ActivityItem[] {
       case 'triage_skipped': item(t('分诊：跳过'), 'muted', d.reason); break
       case 'triage_notified': item(t('分诊：仅通知，不修复'), 'muted', d.reason); break
       case 'manual_fix': item(t('手动触发修复'), 'accent'); break
+      case 'task_created': item(t('提交了需求'), 'accent'); break
       case 'link_fix': item(t('在群消息里确认修复'), 'accent'); break
       case 'assistant': item(d.confirmed ? t('你确认了 AI 助手的操作') : t('AI 助手执行了操作'), 'accent', note); break
       case 'link_answer': item(t('在群消息里做了选择'), 'accent', note); break
@@ -64,6 +65,8 @@ export function buildActivity(audit: AuditRow[]): ActivityItem[] {
       case 'status_committing': item(t('提交改动'), 'accent'); break
       case 'change_summary': item(t('改动说明'), 'muted', note); break
       case 'direct_downgraded': item(t('没有直推主分支'), 'warn', note); break
+      case 'rebased': item(t('变基到主分支最新代码'), 'muted', note); break
+      case 'manual_repush': item(t('重新推送已有的改动'), 'accent'); break
       case 'status_pr_opened': item(t('已开 PR'), 'ok', undefined, note || undefined); break
       case 'status_pushed': item(/主分支|直接推送/.test(note) ? t('已直接推送到主分支') : t('已推送分支'), 'ok', /主分支|直接推送/.test(note) ? undefined : note); break
       case 'status_waiting': item(t('修复暂停，等你选择'), 'warn', note); break

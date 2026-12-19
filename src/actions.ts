@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import { audit, createActionToken, findActionToken, getIncident, getQuestion, useActionToken } from './db.js'
-import { answerQuestion, manualFix } from './orchestrator.js'
+import { answerQuestion, canRepush, manualFix, repushIncident } from './orchestrator.js'
 import { now } from './util.js'
 import { L } from './i18n.js'
 
@@ -42,6 +42,12 @@ export function runAction(token: string, choice: number): { ok: boolean; message
   if (!['escalated', 'failed'].includes(inc.status)) return fail({ zh: '事件状态已经变化，无需再确认', en: 'The incident’s status has changed, so there’s nothing to approve' })
   if (!useActionToken(token)) return fail(USED)
   audit(inc.id, 'link_fix')
+  // 改动已经提交、只是推送失败的，只重做推送，不从头修复
+  if (canRepush(inc)) {
+    return repushIncident(inc.id)
+      ? { ok: true, message: L({ zh: '已通过，重新推送已有的改动', en: 'Approved. Pushing the existing change again.' }) }
+      : fail({ zh: '无法重新推送，请到 healloop 中处理', en: 'Couldn’t push again. Handle it in healloop.' })
+  }
   return manualFix(inc.id)
     ? { ok: true, message: L({ zh: '已通过，开始修复', en: 'Approved. The fix is starting.' }) }
     : fail({ zh: '无法开始修复，请到 healloop 中处理', en: 'Couldn’t start the fix. Handle it in healloop.' })

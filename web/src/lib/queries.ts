@@ -122,7 +122,7 @@ export const useIncident = (id: string) => useQuery(incidentQuery(id))
 export function useIncidentAction(id: string) {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: ({ action, body }: { action: 'fix' | 'skip' | 'resolve' | 'answer' | 'delete'; body?: unknown; done?: string }) =>
+    mutationFn: ({ action, body }: { action: 'fix' | 'repush' | 'skip' | 'resolve' | 'answer' | 'delete'; body?: unknown; done?: string }) =>
       action === 'delete' ? del(`/api/incidents/${id}`) : post(`/api/incidents/${id}/${action}`, body),
     onSuccess: (_d, v) => {
       if (v.done) toast.success(v.done)

@@ -4,6 +4,7 @@ import type { Verdict } from './review.js'
 import { label as reproLabel, type Repro } from './repro.js'
 import { attackLabel, type Attack } from './attack.js'
 import { matchRepo } from './triage.js'
+import { canRepush } from './orchestrator.js'
 import { bus } from './bus.js'
 import { commitUrl, compareUrl, forgeOf, prNoun } from './forge.js'
 import { CHANNELS, configuredChannels, type Card } from './channels.js'
@@ -37,6 +38,11 @@ const TITLES: Partial<Record<IncidentStatus, { title: { zh: string; en: string }
   pr_opened: { title: { zh: 'PR 等待审查', en: 'PR awaiting review' }, color: 'green' },
   pushed: { title: { zh: '修复已推送', en: 'Fix pushed' }, color: 'green' },
   notified: { title: { zh: '线上报错（仅通知）', en: 'Production error (notify only)' }, color: 'blue' }
+}
+
+const TASK_TITLES: Partial<Record<IncidentStatus, { zh: string; en: string }>> = {
+  failed: { zh: '需求没有做成', en: 'Requirement failed' },
+  pushed: { zh: '需求的改动已推送', en: 'Requirement pushed' }
 }
 
 // 日志和错误输出会发到外部服务，疑似带密钥的内容整段不发
@@ -95,7 +101,10 @@ function buildCard(inc: Incident, meta: { title: string; color: Card['color'] })
   const event = eventsForIncident(inc.id, 1)[0]
   const cause = event ? rootCause(event.payload) : ''
   const change = done ? auditForIncident(inc.id).filter(a => a.kind === 'change_summary').pop() : undefined
-  const { note: summary, commit } = change ? JSON.parse(change.detail) as { note: string; commit: string } : { note: '', commit: '' }
+  const { note: summary, commit: committed } = change ? JSON.parse(change.detail) as { note: string; commit: string } : { note: '', commit: '' }
+  // 推送前变基过的，提交号以最后一次为准
+  const rebased = done ? auditForIncident(inc.id).filter(a => a.kind === 'rebased').pop() : undefined
+  const commit = rebased ? (JSON.parse(rebased.detail) as { commit: string }).commit : committed
   const files = done ? changedFiles(runsForIncident(inc.id)[0]?.diff ?? '') : []
   const buttons: Card['buttons'] = []
   const act = (token: string, query = '') => `${base.url}/api/act/${token}${query}`
@@ -104,7 +113,9 @@ function buildCard(inc: Incident, meta: { title: string; color: Card['color'] })
     const token = createAction(inc.id, 'answer', q.round)
     q.options.forEach((o, i) => buttons.push({ text: L({ zh: `选 ${i + 1}：${safe(o, 60)}`, en: `Choose ${i + 1}: ${safe(o, 60)}` }), url: act(token, `?c=${i}`) }))
   } else if ((inc.status === 'escalated' || inc.status === 'failed') && (repo || matchRepo(inc.service, listRepos()))) {
-    const text = inc.status === 'failed' ? L({ zh: '重新修复', en: 'Fix again' }) : L({ zh: '确认修复', en: 'Approve fix' })
+    const text = inc.status === 'failed'
+      ? canRepush(inc) ? L({ zh: '重新推送', en: 'Push again' }) : L({ zh: '重新修复', en: 'Fix again' })
+      : L({ zh: '确认修复', en: 'Approve fix' })
     buttons.push({ text, url: act(createAction(inc.id, 'fix')) })
   }
   const forge = repo ? forgeOf(repo) : null
@@ -126,15 +137,21 @@ function buildCard(inc: Incident, meta: { title: string; color: Card['color'] })
       otherAnswer: 'If none of these fit, open the incident and write your own answer.' }
   })
   const repoNote = repo ? L({ zh: `（仓库 ${repo.name}）`, en: ` (repository ${repo.name})` }) : ''
+  const task = inc.kind === 'task'
+  // 需求没有报错和次数，换成需求标题；标题里的「修复」换成「需求」
+  const taskTitle = task ? TASK_TITLES[inc.status] : undefined
   return {
     title: rejected ? L({ zh: 'AI 审查未通过，需要你处理', en: 'AI review failed and needs you' })
-      : direct ? L({ zh: `修复已直接推到 ${repo?.default_branch}`, en: `Fix pushed directly to ${repo?.default_branch}` }) : meta.title,
+      : direct ? L({ zh: `修复已直接推到 ${repo?.default_branch}`, en: `Fix pushed directly to ${repo?.default_branch}` })
+        : taskTitle ? L(taskTitle) : meta.title,
     color: rejected ? 'red' : meta.color,
     lines: [
       `${T.service}: ${inc.service}${repoNote}`,
-      `${T.error}: ${safe(event?.message ?? inc.title, 600)}`,
-      ...(cause ? [`${T.cause}: ${safe(cause, 400)}`] : []),
-      `${T.count}: ${T.times(inc.event_count)}`,
+      ...(task ? [`${L({ zh: '需求', en: 'Requirement' })}: ${safe(inc.title, 600)}`] : [
+        `${T.error}: ${safe(event?.message ?? inc.title, 600)}`,
+        ...(cause ? [`${T.cause}: ${safe(cause, 400)}`] : []),
+        `${T.count}: ${T.times(inc.event_count)}`
+      ]),
       ...(inc.status === 'pushed' && !direct ? [`${T.branch}: ${inc.branch}`] : []),
       ...(reason && !direct ? [`${T.reason}: ${safe(reason, 600)}`] : []),
       ...(summary ? ['', safe(summary, 800)] : []),

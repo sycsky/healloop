@@ -49,7 +49,9 @@ export interface Decision {
 
 export interface Incident {
   id: string; fingerprint: string; service: string; repo_id: string | null
-  title: string; status: string; severity: string; decision: Decision | null
+  // error：线上报错；task：人或 AI 助手提的需求，description 是需求原文
+  title: string; kind: 'error' | 'task'; description: string
+  status: string; severity: string; decision: Decision | null
   event_count: number; pr_url: string; branch: string
   created_at: string; updated_at: string
 }
@@ -134,6 +136,8 @@ export interface Overview {
 
 export interface IncidentDetail {
   incident: Incident
+  // 改动已经提交、只是推送失败，可以只重做推送
+  repushable: boolean
   events: EventRow[]
   runs: Run[]
   audit: AuditRow[]

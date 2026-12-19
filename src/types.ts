@@ -80,12 +80,18 @@ export interface Decision {
   reason: string
 }
 
+// error：线上报错进来的；task：人或 AI 助手提的需求，跳过分诊直接排队，做完总是开 PR
+export type IncidentKind = 'error' | 'task'
+
 export interface Incident {
   id: string
   fingerprint: string
   service: string
   repo_id: string | null
   title: string
+  kind: IncidentKind
+  // 需求的完整描述；报错事件为空，报错内容在 events 里
+  description: string
   status: IncidentStatus
   severity: string
   decision: Decision | null

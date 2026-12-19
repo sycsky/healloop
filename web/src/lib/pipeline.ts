@@ -60,7 +60,7 @@ export function buildPipeline(inc: Incident, audit: AuditRow[], runs: Run[]): Pi
 
   const received = audit.find(a => a.kind === 'received')
   const source = parseJson<{ source?: string }>(received?.detail)?.source
-  stages.push(make('receive', 'done', 0, source ? t('来自 {source}', { source }) : clock(inc.created_at)))
+  stages.push(make('receive', 'done', 0, inc.kind === 'task' ? t('新建需求') : source ? t('来自 {source}', { source }) : clock(inc.created_at)))
 
   const outcomeAt = audit.findIndex(a => a.kind in TRIAGE_OUTCOME)
   const outcome = outcomeAt >= 0 ? audit[outcomeAt] : undefined
@@ -73,7 +73,7 @@ export function buildPipeline(inc: Incident, audit: AuditRow[], runs: Run[]): Pi
   } else if (inc.status === 'received') {
     triage = make('triage', 'queued', 0, t('排队中'))
   } else {
-    triage = make('triage', 'skipped', 0, t('手动触发'))
+    triage = make('triage', 'skipped', 0, inc.kind === 'task' ? t('需求不分诊') : t('手动触发'))
   }
   stages.push(triage)
 
