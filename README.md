@@ -16,7 +16,7 @@
 - **两种编码引擎**：[OpenCode](https://opencode.ai) 或 [Claude Code](https://claude.com/claude-code)，可复用本机登录，也可单独配置 key。
 - **护栏**：改动行数上限、禁改路径、密钥扫描、并发与每日次数/成本上限、全局停机开关。
 - **验证与返修**：依次运行构建、Lint、测试命令，失败后把输出交回引擎返修，最多 3 轮。
-- **提交策略**：开 PR（推荐）、仅通知、直推主分支。
+- **提交策略**：开 PR（推荐）、仅通知、直推主分支。支持 GitHub（含 Enterprise）、GitLab（含自建）、Gitea / Forgejo。
 - **仓库技能**：给每个仓库配置排查脚本（查日志、查数据），修复时提供给引擎；也可以在页面里让 AI 帮你写。
 
 ## 环境要求
@@ -24,7 +24,7 @@
 - Node.js 22.13 或更高
 - git
 - `opencode` 或 `claude` 命令行（用哪个装哪个），并已登录或准备好 API Key
-- 自动开 PR 需要 GitHub Personal Access Token
+- 自动开 PR 需要代码平台的访问令牌（GitHub、GitLab 或 Gitea）
 
 ## 安装与启动
 
@@ -49,7 +49,7 @@ npm start
 ## 快速上手
 
 1. **设置**：选择编码引擎并「保存设置」，再点「测试连接」。按需填写决策模型和 GitHub Token。
-2. **仓库**：添加 Git 地址，绑定服务名，填写测试命令。
+2. **仓库**：添加 Git 地址，绑定服务名，填写测试命令。GitLab、Gitea 仓库在这里填访问令牌。
 3. **日志源**：新建日志源，选择类型（Sentry、Alertmanager / Grafana、OpenTelemetry 或自定义 JSON），保存后按「接入说明」配置监控平台，地址和令牌已经填好。
 4. 用自定义 JSON 时，让线上服务推送错误日志：
 
@@ -60,8 +60,6 @@ curl -X POST http://127.0.0.1:8787/api/webhook/<token> \
 ```
 
 日志源配置了密钥时，需带请求头 `X-Signature: sha256=<HMAC-SHA256(密钥, 请求体)>`。
-
-要在 PR 合并后自动关闭事件，请在 GitHub 仓库添加 Webhook：地址 `<你的地址>/api/github/webhook`，事件选 Pull requests，Secret 与设置页一致。
 
 ### 对接监控平台
 
@@ -74,11 +72,33 @@ curl -X POST http://127.0.0.1:8787/api/webhook/<token> \
 
 只有错误会建事件：Sentry 的安装回调、已恢复的告警、低于 ERROR 级别的 OTLP 日志都会忽略。Sentry 事件只保留标题、环境、版本、标签和业务代码的堆栈，不会把请求头、面包屑等原样塞进提示词。
 
+### PR 合并后自动关闭事件
+
+在代码平台给仓库添加 Webhook，地址 `<你的地址>/api/git/webhook`，密钥与设置页「代码平台」里的一致：
+
+- GitHub、Gitea、Forgejo：Content type 选 `application/json`，事件选 Pull requests。
+- GitLab：Secret token 填密钥，触发器勾选 Merge request events。
+
+旧地址 `/api/github/webhook` 继续可用。
+
+### 代码平台
+
+仓库的平台按地址自动识别（github.com、gitlab.com、codeberg.org，以及域名里带 gitlab、gitea、forgejo 的自建实例），识别不出时在仓库设置里手动选择。
+
+| 平台 | 令牌 | 权限 |
+|---|---|---|
+| GitHub | 仓库里单独填，或用设置页的全局 GitHub Token | Contents、Pull requests 读写 |
+| GitHub Enterprise | 在仓库里单独填令牌（不套用全局 Token），域名不以 github. 开头时手动选 GitHub。API 走 `<域名>/api/v3` | 同上 |
+| GitLab | 仓库里填 Project 或 Personal Access Token | `api`、`write_repository` |
+| Gitea / Forgejo | 仓库里填应用令牌 | repository 读写 |
+
+令牌写成 `用户名:令牌` 时原样用于 git（Gitee、Bitbucket 等要求真实用户名的平台），这类平台只推送分支，不自动开 PR。ssh 地址且不填令牌时使用本机的 ssh 密钥。
+
 ### 链路自检
 
 配好模型之后，不用接仓库和日志，直接在仪表盘点「开始自检」就能确认整条链路是否可用。healloop 会在数据目录下生成一个带 bug 的演示项目和本地远端仓库，发一条模拟报错，走一遍真实的分诊、修复、验证和推送，最后取回推送的分支做验收。每次自检都会真实调用模型，产生少量费用。
 
-自检覆盖不到：生产服务到 Webhook 的网络和字段映射、GitHub Token 的推送与开 PR 权限、你自己仓库的验证命令。
+自检覆盖不到：生产服务到 Webhook 的网络和字段映射、代码平台令牌的推送与开 PR 权限、你自己仓库的验证命令。
 
 ### 飞书通知
 
@@ -105,7 +125,7 @@ Claude Code 登录失效时也会发一条提醒，附仪表盘链接，点开�
 | 修复失败、仅通知 | 24 小时内合并 |
 | 已解决、已跳过、已直接推到主分支 | 超过「去重窗口」（默认 300 秒）后新建事件 |
 
-PR 合并后需要让事件关闭，复发时才能新建：配置 GitHub Webhook，或手动点「关闭」。PR 被拒绝时也请手动关闭。
+PR 合并后需要让事件关闭，复发时才能新建：配置[合并 Webhook](#pr-合并后自动关闭事件)，或手动点「关闭」。PR 被拒绝时也请手动关闭。
 
 ### 推送前 AI 审查
 
@@ -164,7 +184,7 @@ PR 合并后需要让事件关闭，复发时才能新建：配置 GitHub Webhoo
 - **日志内容会进入提示词。** 能向 Webhook 发请求的人，就能影响 AI 的行为（提示词注入）。请为日志源配置 HMAC 密钥，不要公开 Webhook 地址。
 - **git 写操作只按命令前缀拦截**，不是安全边界。
 - **只接入你信任的仓库。** 仓库里的引擎配置（如 `.claude/` 下的 hooks）和测试脚本都会被执行。
-- 建议在独立的虚拟机或容器里用低权限账号运行，GitHub Token 只授权需要修复的仓库，主分支开启保护，提交策略用「开 PR」。
+- 建议在独立的虚拟机或容器里用低权限账号运行，访问令牌只授权需要修复的仓库，主分支开启保护，提交策略用「开 PR」。
 - 默认只监听本机。对外开放时请放在带 TLS 的反向代理之后。
 
 ## 开发

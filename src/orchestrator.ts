@@ -10,7 +10,7 @@ import * as git from './git.js'
 import { currentEngine, engineLabel, runFix, skillsDir } from './engine.js'
 import { runVerify } from './verify.js'
 import { upgrading } from './upgrade.js'
-import { createPR, parseGitHub } from './github.js'
+import { FORGE_LABEL, forgeOf, openPullRequest, prNoun, repoToken } from './forge.js'
 import { triage, matchRepo } from './triage.js'
 import { materializeSkills } from './skills.js'
 import { now as ts, scanSecrets, tail, uid } from './util.js'
@@ -198,7 +198,7 @@ async function processFix(inc: Incident): Promise<void> {
 
   try {
     if (!repo) throw new Error('事件未绑定仓库')
-    const token = getSetting('github_token')
+    const token = repoToken(repo)
     const timeoutSec = Number(getSetting('fix_timeout_sec')) || 1800
     const canAsk = () => getSetting('allow_questions') === '1' && repo.id !== SELFTEST_REPO_ID && asked < MAX_QUESTIONS
 
@@ -328,7 +328,7 @@ async function processFix(inc: Incident): Promise<void> {
     log('[commit] 已提交')
     audit(inc.id, 'change_summary', { note: summaryOf(result.text), commit: await git.headSha(wt) })
 
-    const gh = parseGitHub(repo.url)
+    const forge = forgeOf(repo)
     const approved = !verdict || verdict.pass
     // 直推主分支要同时满足：审查通过、配了测试命令（否则没有任何自动化验证兜底）
     const direct = repo.policy === 'direct' && approved && !!repo.test_cmd.trim()
@@ -345,8 +345,8 @@ async function processFix(inc: Incident): Promise<void> {
     } else {
       await git.push(wt, repo, token, branch)
       log(`[push] 已推送分支 ${branch}`)
-      if (gh && token) {
-        const url = await createPR(token, gh, {
+      if (forge?.kind && token) {
+        const url = await openPullRequest(forge, token, {
           title: `[autofix]${approved ? '' : '[审查未通过]'} ${inc.service}: ${inc.title.slice(0, 60)}`,
           head: branch,
           base: repo.default_branch,
@@ -367,7 +367,9 @@ async function processFix(inc: Incident): Promise<void> {
         setStatus(inc.id, 'pr_opened', url)
         log(`[pr] ${url}`)
       } else {
-        setStatus(inc.id, 'pushed', gh ? '未配置 GitHub token，仅推送分支' : '非 GitHub 远端，仅推送分支')
+        setStatus(inc.id, 'pushed', forge?.kind
+          ? `未配置 ${FORGE_LABEL[forge.kind]} 访问令牌，仅推送分支，没有开${prNoun(forge.kind)}`
+          : '没有识别出代码平台（可在仓库设置里指定 GitHub / GitLab / Gitea），仅推送分支')
       }
     }
     bumpRepoFailure(repo.id, false)

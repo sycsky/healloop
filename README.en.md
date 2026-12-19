@@ -18,7 +18,7 @@ error log → dedup → triage model → coding engine → guardrails → build/
 - **Two coding engines**: [OpenCode](https://opencode.ai) or [Claude Code](https://claude.com/claude-code), using your local login or a separate API key.
 - **Guardrails**: diff size limit, protected paths, secret scanning, concurrency and daily run/cost limits, global kill switch.
 - **Verification**: runs build, lint and test commands, and sends failures back to the engine for up to 3 rounds.
-- **Delivery policy**: open a PR (recommended), notify only, or push to the default branch.
+- **Delivery policy**: open a PR (recommended), notify only, or push to the default branch. Works with GitHub (including Enterprise), GitLab (including self-hosted) and Gitea / Forgejo.
 - **Repository skills**: per-repo investigation scripts (query logs or data) offered to the engine. The built-in assistant can write them for you.
 
 ## Requirements
@@ -26,7 +26,7 @@ error log → dedup → triage model → coding engine → guardrails → build/
 - Node.js 22.13+
 - git
 - The `opencode` or `claude` CLI, signed in or with an API key
-- A GitHub personal access token if you want pull requests
+- An access token for your code host (GitHub, GitLab or Gitea) if you want pull requests
 
 ## Install and run
 
@@ -51,7 +51,7 @@ The first start generates a config file and prints the admin password. Open http
 ## Quick start
 
 1. **Settings (设置)**: pick the coding engine, save, then test the connection. Add the triage model and GitHub token if needed.
-2. **Repositories (仓库)**: add a git URL, bind service names, set the test command.
+2. **Repositories (仓库)**: add a git URL, bind service names, set the test command. GitLab and Gitea tokens go here.
 3. **Log sources (日志源)**: create one, pick its type (Sentry, Alertmanager / Grafana, OpenTelemetry or custom JSON), save, and follow 「接入说明」 (setup guide), which has the URL and token filled in.
 4. For custom JSON, send errors to it:
 
@@ -62,8 +62,6 @@ curl -X POST http://127.0.0.1:8787/api/webhook/<token> \
 ```
 
 If the source has a secret, send `X-Signature: sha256=<HMAC-SHA256(secret, body)>`.
-
-To close incidents when a PR is merged, add a GitHub webhook pointing to `<your-url>/api/github/webhook` with the Pull requests event and the same secret as in Settings.
 
 ### Monitoring integrations
 
@@ -76,11 +74,33 @@ To close incidents when a PR is merged, add a GitHub webhook pointing to `<your-
 
 Only errors open incidents: Sentry installation callbacks, resolved alerts and OTLP logs below ERROR are ignored. Sentry events keep only the title, environment, release, tags and in-app stack frames, so request headers and breadcrumbs don't end up in prompts.
 
+### Closing incidents when a PR is merged
+
+Add a webhook on your code host pointing to `<your-url>/api/git/webhook`, with the same secret as under 「代码平台」 (code hosts) in settings:
+
+- GitHub, Gitea, Forgejo: content type `application/json`, Pull requests event.
+- GitLab: put the secret in Secret token and enable Merge request events.
+
+The old `/api/github/webhook` address keeps working.
+
+### Code hosts
+
+The host is detected from the URL (github.com, gitlab.com, codeberg.org, and self-hosted domains containing gitlab, gitea or forgejo). Pick it by hand in the repository settings otherwise.
+
+| Host | Token | Scopes |
+|---|---|---|
+| GitHub | Per repository, or the global GitHub token in settings | Contents and Pull requests read/write |
+| GitHub Enterprise | Per repository (the global token is not used); pick GitHub by hand unless the domain starts with github. API at `<domain>/api/v3` | Same |
+| GitLab | Project or personal access token per repository | `api`, `write_repository` |
+| Gitea / Forgejo | Application token per repository | repository read/write |
+
+A token written as `username:token` is used as-is for git (for hosts like Gitee or Bitbucket that need a real username); those hosts get a pushed branch but no automatic PR. With an ssh URL and no token, the machine's ssh keys are used.
+
 ### Self-test
 
 Once the models are configured, click 「开始自检」 (start self-test) on the dashboard to check the whole pipeline without connecting a repository or a log source. healloop generates a demo project with a bug plus a local remote under the data directory, sends a simulated error, runs the real triage, fix, verify and push steps, then fetches the pushed branch and runs acceptance checks. Each run calls your models for real and costs a little.
 
-The self-test does not cover: network access and field mapping from your production services to the webhook, your GitHub token's push and pull request permissions, or your own repository's verify commands.
+The self-test does not cover: network access and field mapping from your production services to the webhook, your code host token's push and pull request permissions, or your own repository's verify commands.
 
 ### Feishu (Lark) notifications
 
@@ -107,7 +127,7 @@ Errors with the same service, message (numbers, UUIDs and long hex strings ignor
 | Failed, notify-only | Merged for 24 hours |
 | Resolved, skipped, pushed straight to the main branch | A new incident after the dedup window (300s by default) |
 
-An incident must be closed after its PR is merged for a recurrence to open a new one: configure the GitHub webhook or close it by hand. Close it by hand too if the PR is rejected.
+An incident must be closed after its PR is merged for a recurrence to open a new one: configure the [merge webhook](#closing-incidents-when-a-pr-is-merged) or close it by hand. Close it by hand too if the PR is rejected.
 
 ### AI review before pushing
 
@@ -166,7 +186,7 @@ Read this before deploying.
 - **Log content goes into the prompt.** Anyone who can call your webhook can influence the agent (prompt injection). Set an HMAC secret and keep webhook URLs private.
 - **Blocking git write commands is prefix matching**, not a security boundary.
 - **Only connect repositories you trust.** Engine settings in the repo (such as hooks under `.claude/`) and test scripts are executed.
-- Run it in a dedicated VM or container under a low-privilege account, scope the GitHub token to the repositories being fixed, protect the default branch, and use the PR policy.
+- Run it in a dedicated VM or container under a low-privilege account, scope access tokens to the repositories being fixed, protect the default branch, and use the PR policy.
 - It listens on localhost by default. Put it behind a TLS reverse proxy before exposing it.
 
 ## Development

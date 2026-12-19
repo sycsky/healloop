@@ -1,5 +1,7 @@
+export type ForgeKind = 'github' | 'gitlab' | 'gitea'
+
 export interface Repo {
-  id: string; name: string; url: string; default_branch: string
+  id: string; name: string; url: string; forge: ForgeKind | ''; token: string; default_branch: string
   services: string[]; test_cmd: string; lint_cmd: string; build_cmd: string
   policy: 'notify' | 'pr' | 'direct'; deny_paths: string[]
   tools: { name: string; type: string; description: string; config: Record<string, any> }[]

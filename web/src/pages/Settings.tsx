@@ -126,10 +126,15 @@ export default function Settings({ tick }: { tick: number }) {
         )}
         <div className="muted" style={{ fontSize: 12 }}>未配置时事件转「待人工」，可在事件详情页手动触发修复。</div>
       </Card>
-      <Card title="GitHub">
-        <Field label="Personal Access Token（repo 权限，用于 push / 开 PR / 私有库拉取）">{secret('github_token')}</Field>
-        <Field label="Webhook Secret（接收 PR 合并事件，配置到 GitHub 仓库 webhook）">{secret('github_webhook_secret')}</Field>
-        <div className="muted" style={{ fontSize: 12 }}>GitHub webhook 地址：{location.origin}/api/github/webhook，事件选 Pull requests。</div>
+      <Card title="代码平台">
+        <Field label="GitHub Token（全局默认，GitHub 仓库没单独填令牌时使用；需 Contents 与 Pull requests 读写）">{secret('github_token')}</Field>
+        <Field label="合并 Webhook 密钥（PR / 合并请求合并后自动关闭事件，GitHub、GitLab、Gitea 共用）">{secret('github_webhook_secret')}</Field>
+        <div className="muted" style={{ fontSize: 12, lineHeight: 1.7 }}>
+          Webhook 地址：<span className="mono">{location.origin}/api/git/webhook</span><br />
+          GitHub / Gitea / Forgejo：仓库 Settings → Webhooks，Content type 选 application/json，Secret 填上面的密钥，事件选 Pull requests。<br />
+          GitLab：仓库 Settings → Webhooks，Secret token 填上面的密钥，触发器勾选 Merge request events。<br />
+          GitLab、Gitea 和 GitHub Enterprise 的访问令牌在「仓库」页面按仓库填写。
+        </div>
       </Card>
       <Card title="编码引擎" extra={<span className="btn-row"><button className="btn" onClick={test} disabled={testing}>{testing ? '测试中…' : '测试连接'}</button><button className="btn" onClick={restart}>重启引擎</button></span>}>
         <Field label="引擎（测试连接 / 重启按已保存的设置执行）">

@@ -3,6 +3,7 @@ import {
   updateIncident, eventsForIncident
 } from './db.js'
 import { emitIncident } from './bus.js'
+import { repoToken } from './forge.js'
 import { clearRunLog, runLog, runLogBuffer } from './bus.js'
 import { llmConfigured, llmDecide, parseDecision } from './llm.js'
 import { jevConfigured, jevDecide } from './jev.js'
@@ -60,7 +61,7 @@ async function engineDecide(inc: Incident, repo: Repo, events: EventRow[]): Prom
   let cost = 0
   try {
     log(`[triage] 拉取 ${repo.name} 最新代码…`)
-    cache = await git.ensureCache(repo, getSetting('github_token'))
+    cache = await git.ensureCache(repo, repoToken(repo))
     wt = await git.createSnapshot(repo, cache, inc.id)
     const commits = await git.recentCommits(cache, repo.default_branch, 15)
     log(`[triage] 调用 ${engineLabel(engine)} 阅读代码并判断…`)

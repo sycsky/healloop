@@ -25,7 +25,7 @@ import { engineStatus, restartEngine, testEngine } from './engine.js'
 import { cancelClaudeLogin, checkClaudeAuth, claudeAuthInfo, startClaudeLogin, submitClaudeLoginCode } from './claude.js'
 import { isChatRunning, startChat, stopChat } from './chat.js'
 import { decisionConfigured, decisionProvider, triageLogId } from './triage.js'
-import { verifyGithubSignature } from './github.js'
+import { FORGE_KINDS, mergedFromWebhook } from './forge.js'
 import { abandonQuestion, answerQuestion, manualFix, resolveIncident, skipIncident } from './orchestrator.js'
 import { ACTION_PAGE, runAction } from './actions.js'
 import { executeTool, repoFromCwd, toolSchemas } from './tools.js'
@@ -37,6 +37,7 @@ import type { AppConfig, EventRow, Incident, Repo, Source, SourceKind } from './
 
 const SECRET_KEYS = new Set(['llm_api_key', 'jev_api_key', 'oc_api_key', 'cc_api_key', 'github_token', 'github_webhook_secret', 'feishu_webhook', 'feishu_secret'])
 
+const maskRepo = (r: Repo): Repo => ({ ...r, token: r.token ? '***' : '' })
 const userRepos = () => listRepos().filter(r => r.id !== SELFTEST_REPO_ID)
 
 function maskedSettings(): Record<string, string> {
@@ -146,13 +147,15 @@ export function createApp(cfg: AppConfig): Hono {
     return startSelftest(app) ? c.json(getSelftest()) : c.json({ error: '自检正在进行中' }, 409)
   })
 
-  app.get('/api/repos', c => c.json(userRepos()))
+  app.get('/api/repos', c => c.json(userRepos().map(maskRepo)))
   app.post('/api/repos', async c => {
     const b = await c.req.json().catch(() => ({})) as Partial<Repo>
     if (!b.name?.trim() || !b.url?.trim()) return c.json({ error: 'name 和 url 必填' }, 400)
     if (b.policy && !['notify', 'pr', 'direct'].includes(b.policy)) return c.json({ error: 'policy 非法' }, 400)
+    if (b.forge && !FORGE_KINDS.includes(b.forge)) return c.json({ error: 'forge 非法' }, 400)
     const repo: Repo = {
       id: uid('repo'), name: b.name.trim(), url: b.url.trim(),
+      forge: b.forge || '', token: b.token && b.token !== '***' ? b.token.trim() : '',
       default_branch: b.default_branch?.trim() || 'main',
       services: Array.isArray(b.services) ? b.services.map(String) : [],
       test_cmd: b.test_cmd ?? '', lint_cmd: b.lint_cmd ?? '', build_cmd: b.build_cmd ?? '',
@@ -166,15 +169,19 @@ export function createApp(cfg: AppConfig): Hono {
       consecutive_fails: 0, last_failed_at: null, created_at: now()
     }
     insertRepo(repo)
-    return c.json(repo)
+    return c.json(maskRepo(repo))
   })
   app.put('/api/repos/:id', async c => {
     const id = c.req.param('id')
     if (!getRepo(id)) return c.json({ error: 'not found' }, 404)
     const b = await c.req.json().catch(() => ({})) as Partial<Repo>
     if (b.policy && !['notify', 'pr', 'direct'].includes(b.policy)) return c.json({ error: 'policy 非法' }, 400)
+    if (b.forge && !FORGE_KINDS.includes(b.forge)) return c.json({ error: 'forge 非法' }, 400)
+    // 列表里令牌显示为 ***，原样提交回来表示不改
+    if (b.token === '***') delete b.token
+    else if (typeof b.token === 'string') b.token = b.token.trim()
     updateRepo(id, b)
-    return c.json(getRepo(id))
+    return c.json(maskRepo(getRepo(id)!))
   })
   app.delete('/api/repos/:id', c => { deleteRepo(c.req.param('id')); return c.json({ ok: true }) })
 
@@ -415,25 +422,26 @@ export function createApp(cfg: AppConfig): Hono {
   // OTel Collector 只填 endpoint 时会在后面拼 /v1/logs
   app.post('/api/webhook/:token/v1/logs', webhook)
 
-  app.post('/api/github/webhook', async c => {
+  // PR / 合并请求合并后关闭事件。GitHub、GitLab、Gitea 共用一个地址，按请求头区分平台
+  const gitWebhook = async (c: Context) => {
     const secret = getSetting('github_webhook_secret')
     if (!secret) return c.json({ error: 'not configured' }, 404)
     const raw = await c.req.text()
-    if (!verifyGithubSignature(secret, raw, c.req.header('x-hub-signature-256'))) {
-      return c.json({ error: 'bad signature' }, 401)
-    }
-    const payload = JSON.parse(raw)
-    if (payload.action === 'closed' && payload.pull_request?.merged && payload.pull_request?.html_url) {
-      const inc = findIncidentByPrUrl(payload.pull_request.html_url)
+    const url = mergedFromWebhook(secret, raw, n => c.req.header(n))
+    if (url === null) return c.json({ error: 'bad signature' }, 401)
+    if (url) {
+      const inc = findIncidentByPrUrl(url)
       if (inc && inc.status !== 'resolved') {
         updateIncident(inc.id, { status: 'resolved', updated_at: now() })
-        audit(inc.id, 'pr_merged', { url: payload.pull_request.html_url })
+        audit(inc.id, 'pr_merged', { url })
         const fresh = getIncident(inc.id)
         if (fresh) emitIncident(fresh)
       }
     }
     return c.json({ ok: true })
-  })
+  }
+  app.post('/api/git/webhook', gitWebhook)
+  app.post('/api/github/webhook', gitWebhook)
 
   const here = dirname(fileURLToPath(import.meta.url))
   const webDist = join(here, '..', 'web')

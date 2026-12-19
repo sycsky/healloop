@@ -4,7 +4,7 @@ import { createAction } from './actions.js'
 import type { Verdict } from './review.js'
 import { matchRepo } from './triage.js'
 import { bus } from './bus.js'
-import { parseGitHub } from './git.js'
+import { commitUrl, compareUrl, forgeOf, prNoun } from './forge.js'
 import { redact, scanSecrets, tail } from './util.js'
 import { SELFTEST_REPO_ID } from './types.js'
 import type { AppConfig, Incident, IncidentStatus } from './types.js'
@@ -151,11 +151,12 @@ function buildCard(inc: Incident, meta: { title: string; color: string }): Card 
   } else if ((inc.status === 'escalated' || inc.status === 'failed') && (repo || matchRepo(inc.service, listRepos()))) {
     buttons.push({ text: inc.status === 'failed' ? '重新修复' : '确认修复', url: act(createAction(inc.id, 'fix')) })
   }
-  if (inc.pr_url) buttons.push({ text: '查看 PR', url: inc.pr_url })
-  const gh = repo ? parseGitHub(repo.url) : null
-  if (direct && gh && commit) buttons.push({ text: '查看提交', url: `https://github.com/${gh.owner}/${gh.repo}/commit/${commit}` })
-  if (inc.status === 'pushed' && !direct && gh && repo) {
-    buttons.push({ text: '查看改动', url: `https://github.com/${gh.owner}/${gh.repo}/compare/${repo.default_branch}...${inc.branch}` })
+  const forge = repo ? forgeOf(repo) : null
+  const web = forge?.kind ? forge : null
+  if (inc.pr_url) buttons.push({ text: forge?.kind === 'gitlab' ? `查看${prNoun('gitlab')}` : '查看 PR', url: inc.pr_url })
+  if (direct && web && commit) buttons.push({ text: '查看提交', url: commitUrl(web, commit) })
+  if (inc.status === 'pushed' && !direct && web && repo) {
+    buttons.push({ text: '查看改动', url: compareUrl(web, repo.default_branch, inc.branch) })
   }
   buttons.push({ text: base.local ? '打开事件（仅本机可访问）' : '打开事件', url: `${base.url}/#/incidents/${inc.id}` })
   return {

@@ -1,10 +1,29 @@
 import { useEffect, useState } from 'react'
-import { del, get, post, put, type Repo } from '../api.js'
+import { del, get, post, put, type ForgeKind, type Repo } from '../api.js'
 import { Card, Empty, Field, Modal } from '../components.js'
 import Tools from './Tools.js'
 
+const FORGE_LABEL: Record<ForgeKind, string> = { github: 'GitHub', gitlab: 'GitLab', gitea: 'Gitea / Forgejo' }
+
+// 与后端 forge.ts 的识别规则一致，只用来在表单里提示
+function detectForge(url: string): ForgeKind | null {
+  const m = url.trim().match(/^(?:[a-z+]+:\/\/)?(?:[^@/]+@)?([^/:]+)/i)
+  const h = (m?.[1] ?? '').toLowerCase()
+  if (!h) return null
+  if (h === 'github.com' || h.startsWith('github.')) return 'github'
+  if (h === 'gitlab.com' || /(^|[.-])gitlab([.-]|$)/.test(h)) return 'gitlab'
+  if (h === 'codeberg.org' || /(^|[.-])(gitea|forgejo)([.-]|$)/.test(h)) return 'gitea'
+  return null
+}
+
+const TOKEN_HINT: Record<ForgeKind, string> = {
+  github: 'github.com 的仓库留空则用设置页的全局 GitHub Token，Enterprise 请单独填写。需要 Contents 与 Pull requests 读写权限',
+  gitlab: 'Project / Personal Access Token，权限选 api 和 write_repository（Developer 及以上角色）',
+  gitea: '应用令牌，权限选 repository 读写'
+}
+
 const EMPTY = {
-  name: '', url: '', default_branch: 'main', services: '',
+  name: '', url: '', forge: '' as Repo['forge'], token: '', default_branch: 'main', services: '',
   test_cmd: '', lint_cmd: '', build_cmd: '',
   policy: 'pr' as Repo['policy'], deny_paths: '', max_daily_fixes: 5, enabled: true
 }
@@ -24,7 +43,7 @@ export default function Repos({ tick }: { tick: number }) {
     if (r) {
       setEditing(r.id)
       setForm({
-        name: r.name, url: r.url, default_branch: r.default_branch,
+        name: r.name, url: r.url, forge: r.forge ?? '', token: r.token ?? '', default_branch: r.default_branch,
         services: r.services.join(', '), test_cmd: r.test_cmd, lint_cmd: r.lint_cmd, build_cmd: r.build_cmd,
         policy: r.policy, deny_paths: r.deny_paths.join(', '), max_daily_fixes: r.max_daily_fixes, enabled: !!r.enabled
       })
@@ -37,7 +56,7 @@ export default function Repos({ tick }: { tick: number }) {
 
   const save = async () => {
     const body = {
-      name: form.name, url: form.url, default_branch: form.default_branch,
+      name: form.name, url: form.url, forge: form.forge, token: form.token, default_branch: form.default_branch,
       services: form.services.split(/[,，]/).map(s => s.trim()).filter(Boolean),
       test_cmd: form.test_cmd, lint_cmd: form.lint_cmd, build_cmd: form.build_cmd,
       policy: form.policy,
@@ -62,6 +81,9 @@ export default function Repos({ tick }: { tick: number }) {
   }
 
   const set = (k: string, v: unknown) => setForm(f => ({ ...f, [k]: v }))
+  const detected = detectForge(form.url)
+  const kind = form.forge || detected
+  const isGithubCom = /(^|@|\/\/)github\.com[:/]/i.test(form.url.trim())
 
   return (
     <div>
@@ -73,11 +95,12 @@ export default function Repos({ tick }: { tick: number }) {
       <Card>
         {list.length === 0 ? <Empty text="暂无仓库配置" /> : (
           <table>
-            <thead><tr><th>名称</th><th>Git 地址</th><th>服务</th><th>策略</th><th>验证命令</th><th>状态</th><th></th></tr></thead>
+            <thead><tr><th>名称</th><th>平台</th><th>Git 地址</th><th>服务</th><th>策略</th><th>验证命令</th><th>状态</th><th></th></tr></thead>
             <tbody>
               {list.map(r => (
                 <tr key={r.id}>
                   <td>{r.name}</td>
+                  <td>{(r.forge || detectForge(r.url)) ? FORGE_LABEL[(r.forge || detectForge(r.url))!] : '-'}</td>
                   <td className="mono">{r.url}</td>
                   <td>{r.services.join(', ') || '-'}</td>
                   <td>{{ notify: '仅通知', pr: '开PR', direct: '直推主分支' }[r.policy]}</td>
@@ -101,9 +124,25 @@ export default function Repos({ tick }: { tick: number }) {
             <Field label="名称"><input value={form.name} onChange={e => set('name', e.target.value)} /></Field>
             <Field label="默认分支"><input value={form.default_branch} onChange={e => set('default_branch', e.target.value)} /></Field>
           </div>
-          <Field label="Git 地址（https 或 ssh，GitHub 私有库需在设置页配 token）">
-            <input value={form.url} onChange={e => set('url', e.target.value)} placeholder="https://github.com/org/repo.git" />
+          <Field label="Git 地址（https 或 ssh）">
+            <input value={form.url} onChange={e => set('url', e.target.value)} placeholder="https://github.com/org/repo.git 或 https://gitlab.example.com/group/repo.git" />
           </Field>
+          <div className="form-grid">
+            <Field label={`代码平台${!form.forge && detected ? `（已识别为 ${FORGE_LABEL[detected]}）` : ''}`}>
+              <select value={form.forge} onChange={e => set('forge', e.target.value)}>
+                <option value="">按地址自动识别</option>
+                {(Object.keys(FORGE_LABEL) as ForgeKind[]).map(k => <option key={k} value={k}>{FORGE_LABEL[k]}</option>)}
+              </select>
+            </Field>
+            <Field label="访问令牌（用于拉取私有库、推送和开 PR）">
+              <input type="password" value={form.token} onChange={e => set('token', e.target.value)}
+                placeholder={form.token === '***' ? '' : isGithubCom ? '留空用全局 GitHub Token' : '留空则只推送分支，不开 PR'} />
+            </Field>
+          </div>
+          <div className="muted" style={{ fontSize: 12, marginBottom: 8 }}>
+            {kind ? TOKEN_HINT[kind] : '自建实例的域名里没有 gitlab / gitea 字样时，请手动选择平台，否则无法自动开 PR。'}
+            {' '}已保存的令牌显示为 ***，不改就保持原样。ssh 地址且不填令牌时使用本机的 ssh 密钥。
+          </div>
           <Field label="绑定服务名（逗号分隔，* 兜底）">
             <input value={form.services} onChange={e => set('services', e.target.value)} placeholder="order-api, pay-api" />
           </Field>

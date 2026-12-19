@@ -8,6 +8,8 @@ export type Policy = 'notify' | 'pr' | 'direct'
 
 export type EngineName = 'opencode' | 'claude'
 
+export type ForgeKind = 'github' | 'gitlab' | 'gitea'
+
 export type IncidentStatus =
   | 'received' | 'triaging' | 'queued' | 'skipped' | 'escalated' | 'notified'
   | 'preparing' | 'fixing' | 'verifying' | 'reviewing' | 'committing' | 'waiting'
@@ -20,6 +22,10 @@ export interface Repo {
   id: string
   name: string
   url: string
+  // 代码平台，空串表示按地址自动识别
+  forge: ForgeKind | ''
+  // 该仓库专用的访问令牌，GitHub 仓库留空时用设置页的全局 Token
+  token: string
   default_branch: string
   services: string[]
   test_cmd: string

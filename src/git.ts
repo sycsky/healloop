@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { exec, redact } from './util.js'
+import { authedUrl, tokenSecrets } from './forge.js'
 import type { Repo } from './types.js'
 
 let rootDir = ''
@@ -21,18 +22,6 @@ function scrubCredentials(cache: string): void {
   const cur = readFileSync(file, 'utf8')
   const clean = cur.replace(/(url\s*=\s*"?https?:\/\/)[^/\s"]+@/gi, '$1')
   if (clean !== cur) writeFileSync(file, clean)
-}
-
-export function parseGitHub(url: string): { owner: string; repo: string } | null {
-  const m = url.match(/github\.com[:/]([^/]+)\/([^/.]+?)(?:\.git)?\/?$/)
-  return m ? { owner: m[1], repo: m[2] } : null
-}
-
-export function authedUrl(url: string, token: string): string {
-  if (!token) return url
-  const gh = parseGitHub(url)
-  if (!gh) return url
-  return `https://x-access-token:${token}@github.com/${gh.owner}/${gh.repo}.git`
 }
 
 export const cachePath = (repoId: string) => join(rootDir, 'repos', `${repoId}.git`)
@@ -64,14 +53,14 @@ export function ensureCache(repo: Repo, token: string): Promise<string> {
 
 async function fetchCache(repo: Repo, token: string): Promise<string> {
   const cache = cachePath(repo.id)
-  const url = authedUrl(repo.url, token)
+  const url = authedUrl(repo, token)
   if (!existsSync(cache)) {
-    await git(['clone', '--bare', url, cache], undefined, [token])
+    await git(['clone', '--bare', url, cache], undefined, tokenSecrets(token))
     scrubCredentials(cache)
   } else {
     scrubCredentials(cache)
     // 排除 autofix/*：这些本地分支正被其他 worktree 使用（修复中或等人回答），--prune 会把它们删掉
-    await git(['--git-dir', cache, 'fetch', '--prune', url, '+refs/heads/*:refs/heads/*', '^refs/heads/autofix/*'], undefined, [token])
+    await git(['--git-dir', cache, 'fetch', '--prune', url, '+refs/heads/*:refs/heads/*', '^refs/heads/autofix/*'], undefined, tokenSecrets(token))
   }
   return cache
 }
@@ -155,12 +144,12 @@ export async function headSha(wt: string): Promise<string> {
 }
 
 export async function push(wt: string, repo: Repo, token: string, targetBranch: string): Promise<void> {
-  const url = authedUrl(repo.url, token)
+  const url = authedUrl(repo, token)
   const isBotBranch = targetBranch.startsWith('autofix/')
   const args = ['-C', wt, 'push']
   if (isBotBranch) args.push('--force')
   args.push(url, `HEAD:refs/heads/${targetBranch}`)
-  await git(args, undefined, [token])
+  await git(args, undefined, tokenSecrets(token))
 }
 
 export async function gitVersion(): Promise<string> {

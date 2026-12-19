@@ -9,6 +9,7 @@ export let db: DatabaseSync
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS repos(
   id TEXT PRIMARY KEY, name TEXT NOT NULL, url TEXT NOT NULL,
+  forge TEXT NOT NULL DEFAULT '', token TEXT NOT NULL DEFAULT '',
   default_branch TEXT NOT NULL DEFAULT 'main',
   services TEXT NOT NULL DEFAULT '[]',
   test_cmd TEXT NOT NULL DEFAULT '', lint_cmd TEXT NOT NULL DEFAULT '', build_cmd TEXT NOT NULL DEFAULT '',
@@ -141,6 +142,10 @@ export function initDb(dir: string): void {
   if (!rcols.some(c => c.name === 'skills')) {
     db.exec("ALTER TABLE repos ADD COLUMN skills TEXT NOT NULL DEFAULT '[]'")
   }
+  if (!rcols.some(c => c.name === 'forge')) {
+    db.exec("ALTER TABLE repos ADD COLUMN forge TEXT NOT NULL DEFAULT ''")
+    db.exec("ALTER TABLE repos ADD COLUMN token TEXT NOT NULL DEFAULT ''")
+  }
   // 旧版本保存设置时会把 decision_provider=llm 一起写进去；没配过 LLM 的改用编码引擎决策
   if (getSetting('decision_provider') === 'llm' && !getSetting('llm_base_url')) setSetting('decision_provider', 'engine')
 }
@@ -186,9 +191,9 @@ export function getRepo(id: string): Repo | null {
 }
 
 export function insertRepo(repo: Repo): void {
-  db.prepare(`INSERT INTO repos(id,name,url,default_branch,services,test_cmd,lint_cmd,build_cmd,policy,deny_paths,tools,skills,env,max_daily_fixes,enabled,created_at)
-    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
-    .run(repo.id, repo.name, repo.url, repo.default_branch, JSON.stringify(repo.services),
+  db.prepare(`INSERT INTO repos(id,name,url,forge,token,default_branch,services,test_cmd,lint_cmd,build_cmd,policy,deny_paths,tools,skills,env,max_daily_fixes,enabled,created_at)
+    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+    .run(repo.id, repo.name, repo.url, repo.forge ?? '', repo.token ?? '', repo.default_branch, JSON.stringify(repo.services),
       repo.test_cmd, repo.lint_cmd, repo.build_cmd, repo.policy, JSON.stringify(repo.deny_paths),
       JSON.stringify(repo.tools ?? []), JSON.stringify(repo.skills ?? []), JSON.stringify(repo.env ?? {}), repo.max_daily_fixes, repo.enabled, repo.created_at)
 }
@@ -197,8 +202,8 @@ export function updateRepo(id: string, patch: Partial<Repo>): void {
   const cur = getRepo(id)
   if (!cur) return
   const next = { ...cur, ...patch }
-  db.prepare(`UPDATE repos SET name=?, url=?, default_branch=?, services=?, test_cmd=?, lint_cmd=?, build_cmd=?, policy=?, deny_paths=?, tools=?, skills=?, env=?, max_daily_fixes=?, enabled=? WHERE id=?`)
-    .run(next.name, next.url, next.default_branch, JSON.stringify(next.services),
+  db.prepare(`UPDATE repos SET name=?, url=?, forge=?, token=?, default_branch=?, services=?, test_cmd=?, lint_cmd=?, build_cmd=?, policy=?, deny_paths=?, tools=?, skills=?, env=?, max_daily_fixes=?, enabled=? WHERE id=?`)
+    .run(next.name, next.url, next.forge ?? '', next.token ?? '', next.default_branch, JSON.stringify(next.services),
       next.test_cmd, next.lint_cmd, next.build_cmd, next.policy, JSON.stringify(next.deny_paths),
       JSON.stringify(next.tools ?? []), JSON.stringify(next.skills ?? []), JSON.stringify(next.env ?? {}), next.max_daily_fixes, next.enabled, id)
 }
