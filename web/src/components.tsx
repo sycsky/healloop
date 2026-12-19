@@ -53,17 +53,6 @@ export function Field({ label, children }: { label: string; children: ReactNode 
   )
 }
 
-export function DiffView({ diff }: { diff: string }) {
-  if (!diff) return <div className="muted">无改动</div>
-  return (
-    <pre className="diff">
-      {diff.split('\n').map((line, i) => (
-        <div key={i} className={line.startsWith('+') && !line.startsWith('+++') ? 'add' : line.startsWith('-') && !line.startsWith('---') ? 'del' : ''}>{line || ' '}</div>
-      ))}
-    </pre>
-  )
-}
-
 export function Empty({ text }: { text: string }) {
   return <div className="empty">{text}</div>
 }

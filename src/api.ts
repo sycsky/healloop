@@ -10,7 +10,7 @@ import {
   allSettings, audit, auditForIncident, countEventsToday, costToday, deleteRepo, deleteSource,
   eventsForIncident, findDuplicateIncident, findIncidentByPrUrl, getIncident, getRepo,
   getQuestion, getSetting, getSourceByToken, insertEvent, insertIncident, insertRepo, insertSource,
-  listIncidents, listRepos, listSources, runsForIncident, setSetting, SETTING_DEFAULTS,
+  listIncidents, listRepos, listSources, queryIncidents, runsForIncident, setSetting, SETTING_DEFAULTS,
   statusCounts, updateIncident, updateRepo, updateSource, setRepoEnv, deleteIncident,
   listChatSessions, getChatSession, createChatSession, deleteChatSession
 } from './db.js'
@@ -90,6 +90,13 @@ export function createApp(cfg: AppConfig): Hono {
   })
 
   app.get('/api/incidents', c => {
+    // paged=1：收件箱用的分页查询，带分组计数和最近一次运行的结论；不带时保持原来的数组格式
+    if (c.req.query('paged') === '1') {
+      const text = (k: string) => (c.req.query(k) ?? '').trim().slice(0, 200)
+      const limit = Math.min(200, Math.max(1, Number(c.req.query('limit')) || 50))
+      const offset = Math.max(0, Math.floor(Number(c.req.query('offset')) || 0))
+      return c.json(queryIncidents({ q: text('q'), service: text('service'), repo: text('repo') }, text('group'), limit, offset))
+    }
     const status = c.req.query('status') || null
     const limit = Math.min(500, Number(c.req.query('limit')) || 100)
     return c.json(listIncidents(status, limit))

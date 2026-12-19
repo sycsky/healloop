@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
+import { Plus, Sparkles, Trash2, X } from 'lucide-react'
 import { del, get, post } from '../api.js'
-import Markdown from './Markdown.js'
+import { Markdown } from '@/components/Markdown'
 
 type Part =
   | { type: 'text'; id: string; text: string }
@@ -13,12 +14,12 @@ interface Msg {
 interface SessionMeta { id: string; title: string; count: number; updated_at: string }
 
 function Reply({ m }: { m: Msg }) {
-  if (!m.parts) return <div className="chat-msg"><Markdown text={m.text ?? ''} /></div>
+  if (!m.parts) return <div className="chat-msg"><Markdown className="gap-2 text-[13px]" text={m.text ?? ''} /></div>
   const seconds = Math.max(0, Math.round((Date.now() - new Date(m.ts ?? Date.now()).getTime()) / 1000))
   return (
     <>
       {m.parts.map(p => p.type === 'text'
-        ? <div key={p.id} className="chat-msg"><Markdown text={p.text} /></div>
+        ? <div key={p.id} className="chat-msg"><Markdown className="gap-2 text-[13px]" text={p.text} /></div>
         : (
           <details key={p.id} className={`chat-tool ${p.status}`}>
             <summary><span className="dot">●</span> <b>{p.name}</b> <span className="mono">{p.detail?.split('\n')[0]}</span></summary>
@@ -32,8 +33,8 @@ function Reply({ m }: { m: Msg }) {
   )
 }
 
-export default function FloatingChat() {
-  const [open, setOpen] = useState(false)
+// 右侧抽屉：从顶栏的「问 AI」打开，收起或刷新页面不会中断回复
+export default function ChatDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [sessions, setSessions] = useState<SessionMeta[]>([])
   const [activeId, setActiveId] = useState<string | null>(localStorage.getItem('ad-chat-active'))
   const [msgs, setMsgs] = useState<Msg[]>([])
@@ -127,43 +128,41 @@ export default function FloatingChat() {
 
   const stop = () => { if (activeId) void post(`/api/chat/sessions/${activeId}/stop`) }
 
+  if (!open) return null
   return (
-    <>
-      {open && (
-        <div className="chat-panel" onKeyDown={e => { if (e.key === 'Escape' && busy) stop() }}>
-          <div className="chat-head">
-            <select value={activeId ?? ''} onChange={e => switchSession(e.target.value)} style={{ maxWidth: 180 }}>
-              {sessions.length === 0 && <option value="">（无会话）</option>}
-              {sessions.map(s => <option key={s.id} value={s.id}>{s.title}</option>)}
-            </select>
-            <span>
-              <button className="btn ghost" onClick={newSession}>新建</button>
-              <button className="btn ghost" onClick={removeSession} disabled={!activeId}>删除</button>
-              <button className="btn ghost" onClick={() => setOpen(false)}>收起</button>
-            </span>
+    <aside aria-label="AI 助手"
+      className="legacy fixed inset-y-0 right-0 z-40 flex w-full max-w-[460px] flex-col border-l border-line-strong bg-surface shadow-2xl shadow-black/50 animate-in slide-in-from-right duration-200 motion-reduce:animate-none"
+      onKeyDown={e => { if (e.key === 'Escape') { if (busy) stop(); else onClose() } }}>
+      <div className="flex h-[60px] shrink-0 items-center gap-2 border-b border-line px-4">
+        <Sparkles className="size-4 text-accent" aria-hidden />
+        <span className="font-semibold">AI 助手</span>
+        <select aria-label="会话" value={activeId ?? ''} onChange={e => switchSession(e.target.value)} style={{ width: 'auto', maxWidth: 170, marginLeft: 'auto' }}>
+          {sessions.length === 0 && <option value="">（无会话）</option>}
+          {sessions.map(s => <option key={s.id} value={s.id}>{s.title}</option>)}
+        </select>
+        <button className="btn ghost" onClick={newSession} aria-label="新建会话" title="新建会话"><Plus className="size-4" /></button>
+        <button className="btn ghost" onClick={removeSession} disabled={!activeId} aria-label="删除当前会话" title="删除当前会话"><Trash2 className="size-4" /></button>
+        <button className="btn ghost" onClick={onClose} aria-label="收起" title="收起（Esc）"><X className="size-4" /></button>
+      </div>
+      <div className="flex-1 overflow-auto px-4 py-3" ref={bodyRef}
+        onScroll={e => { const el = e.currentTarget; follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60 }}>
+        {msgs.length === 0 && <div className="muted" style={{ fontSize: 13, padding: 8 }}>直接说需求，例如「给 order-api 仓库加个查生产日志的技能，地址从环境变量 LOG_URL 读」。AI 会编写脚本和文档并注册。收起或刷新页面不会中断回复。</div>}
+        {msgs.map((m, i) => (
+          <div key={i} style={{ marginBottom: 12 }}>
+            <div className="muted" style={{ fontSize: 11, marginBottom: 3 }}>{m.role === 'user' ? '你' : 'AI'}{m.tools?.length ? ` · ${m.tools.join(', ')}` : ''}</div>
+            {m.role === 'user' ? <div className="chat-msg user">{m.text}</div> : <Reply m={m} />}
           </div>
-          <div className="chat-body" ref={bodyRef}
-            onScroll={e => { const el = e.currentTarget; follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60 }}>
-            {msgs.length === 0 && <div className="muted" style={{ fontSize: 12, padding: 8 }}>直接说需求，例如「给 order-api 仓库加个查生产日志的技能，地址从环境变量 LOG_URL 读」。AI 会编写脚本+文档并注册。收起或刷新页面不会中断回复。</div>}
-            {msgs.map((m, i) => (
-              <div key={i} style={{ marginBottom: 10 }}>
-                <div className="muted" style={{ fontSize: 11, marginBottom: 2 }}>{m.role === 'user' ? '你' : 'AI'}{m.tools?.length ? ` · ${m.tools.join(', ')}` : ''}</div>
-                {m.role === 'user' ? <div className="chat-msg user">{m.text}</div> : <Reply m={m} />}
-              </div>
-            ))}
-          </div>
-          {err && <div className="error-text" style={{ padding: '0 10px 6px' }}>{err}</div>}
-          <div className="chat-input">
-            <textarea rows={2} value={input} placeholder="描述需求… Enter 发送"
-              onChange={e => setInput(e.target.value)}
-              onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send() } }} />
-            {busy
-              ? <button className="btn danger" onClick={stop}>停止</button>
-              : <button className="btn primary" onClick={send}>发送</button>}
-          </div>
-        </div>
-      )}
-      <button className="chat-fab" onClick={() => setOpen(o => !o)}>{open ? '×' : 'AI 助手'}</button>
-    </>
+        ))}
+      </div>
+      {err && <div className="error-text" style={{ padding: '0 16px 6px' }}>{err}</div>}
+      <div className="flex shrink-0 gap-2 border-t border-line p-3">
+        <textarea rows={3} value={input} placeholder="描述需求，Enter 发送，Shift+Enter 换行" aria-label="消息" style={{ flex: 1, resize: 'none' }}
+          onChange={e => setInput(e.target.value)}
+          onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send() } }} />
+        {busy
+          ? <button className="btn danger" style={{ alignSelf: 'flex-end' }} onClick={stop}>停止</button>
+          : <button className="btn primary" style={{ alignSelf: 'flex-end' }} onClick={send}>发送</button>}
+      </div>
+    </aside>
   )
 }

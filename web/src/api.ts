@@ -72,8 +72,35 @@ export interface Health {
   version: string
   git: string
   engine: { name: 'opencode' | 'claude'; running: boolean; port: number; log: string; version?: string; needsLogin?: boolean }
+  decisionProvider: 'engine' | 'llm' | 'jev'
   llmConfigured: boolean
   killSwitch: boolean
+}
+
+export type IncidentGroup = 'attention' | 'active' | 'review' | 'done' | 'all'
+
+export interface IncidentListItem extends Incident {
+  run: { status: string; repro: string; attack: string; review: '' | 'pass' | 'fail' | 'error' } | null
+  stage: string
+  direct: boolean
+}
+
+export interface IncidentPage {
+  items: IncidentListItem[]
+  total: number
+  counts: Record<IncidentGroup, number>
+  services: string[]
+}
+
+export interface Question { question: string; options: string[] }
+
+export interface IncidentDetail {
+  incident: Incident
+  events: EventRow[]
+  runs: Run[]
+  audit: AuditRow[]
+  live: Record<string, string[]>
+  question: Question | null
 }
 
 export interface ClaudeAuth {

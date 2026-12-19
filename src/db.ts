@@ -290,6 +290,101 @@ export function listIncidents(status: string | null, limit: number): Incident[] 
   return (rows as any[]).map(rowToIncident)
 }
 
+// 事件列表的分组，和前端收件箱的标签页一一对应
+const DIRECT_NOTE_SQL = `COALESCE((SELECT json_extract(a.detail, '$.note') FROM audit a
+  WHERE a.incident_id = incidents.id AND a.kind = 'status_pushed' ORDER BY a.created_at DESC LIMIT 1), '')`
+export const INCIDENT_GROUPS: Record<string, string> = {
+  attention: `status IN ('escalated', 'waiting', 'failed')`,
+  active: `status IN ('received', 'triaging', 'queued', 'preparing', 'fixing', 'verifying', 'reviewing', 'committing')`,
+  // 推到分支等合并的算待合并，直接推到主分支的算已完成
+  review: `(status = 'pr_opened' OR (status = 'pushed' AND ${DIRECT_NOTE_SQL} <> :direct))`,
+  done: `(status IN ('resolved', 'skipped', 'notified') OR (status = 'pushed' AND ${DIRECT_NOTE_SQL} = :direct))`
+}
+
+export interface IncidentFilter { q: string; service: string; repo: string }
+
+export interface IncidentListItem extends Incident {
+  // 最近一次修复运行的结论，列表里直接展示
+  run: { status: string; repro: string; attack: string; review: '' | 'pass' | 'fail' | 'error' } | null
+  // 修复流程走到过的最后一个阶段，失败或转人工时用来标出停在哪一步
+  stage: string
+  direct: boolean
+}
+
+export interface IncidentPage {
+  items: IncidentListItem[]
+  total: number
+  counts: Record<string, number>
+  services: string[]
+}
+
+const escapeLike = (s: string) => s.replace(/[\\%_]/g, m => `\\${m}`)
+
+function filterSql(f: IncidentFilter): { where: string[]; params: Record<string, string> } {
+  const where: string[] = []
+  const params: Record<string, string> = {}
+  if (f.q) {
+    where.push(`(title LIKE :q ESCAPE '\\' OR fingerprint LIKE :q ESCAPE '\\' OR service LIKE :q ESCAPE '\\' OR id LIKE :q ESCAPE '\\')`)
+    params.q = `%${escapeLike(f.q)}%`
+  }
+  if (f.service) { where.push('service = :service'); params.service = f.service }
+  if (f.repo) { where.push('repo_id = :repo'); params.repo = f.repo }
+  return { where, params }
+}
+
+const jsonField = (json: string, key: string): unknown => {
+  if (!json) return undefined
+  try { return JSON.parse(json)?.[key] } catch { return undefined }
+}
+
+function summarize(incs: Incident[]): IncidentListItem[] {
+  if (!incs.length) return []
+  const ids = incs.map(i => i.id)
+  const marks = ids.map(() => '?').join(',')
+  const latest = new Map<string, any>()
+  for (const r of db.prepare(`SELECT incident_id, status, repro, attack, review FROM runs
+    WHERE incident_id IN (${marks}) ORDER BY started_at DESC`).all(...ids) as any[]) {
+    if (!latest.has(r.incident_id)) latest.set(r.incident_id, r)
+  }
+  const stage = new Map<string, string>()
+  for (const a of db.prepare(`SELECT incident_id, kind FROM audit WHERE incident_id IN (${marks})
+    AND kind IN ('status_fixing', 'status_verifying', 'status_reviewing', 'status_committing') ORDER BY created_at`).all(...ids) as any[]) {
+    stage.set(a.incident_id, a.kind.slice('status_'.length))
+  }
+  return incs.map(inc => {
+    const r = latest.get(inc.id)
+    const pass = r ? jsonField(r.review, 'pass') : undefined
+    return {
+      ...inc,
+      run: r ? {
+        status: r.status,
+        repro: String(jsonField(r.repro, 'status') ?? ''),
+        attack: String(jsonField(r.attack, 'status') ?? ''),
+        review: jsonField(r.review, 'errored') ? 'error' : pass === true ? 'pass' : pass === false ? 'fail' : ''
+      } : null,
+      stage: stage.get(inc.id) ?? '',
+      direct: inc.status === 'pushed' && pushedDirectly(inc.id)
+    }
+  })
+}
+
+export function queryIncidents(f: IncidentFilter, group: string, limit: number, offset: number): IncidentPage {
+  const { where, params } = filterSql(f)
+  const base = where.length ? where.join(' AND ') : '1 = 1'
+  const groupSql = INCIDENT_GROUPS[group]
+  const listWhere = groupSql ? `${base} AND ${groupSql}` : base
+  const listParams = groupSql?.includes(':direct') ? { ...params, direct: DIRECT_PUSH_NOTE } : params
+  const rows = db.prepare(`SELECT * FROM incidents WHERE ${listWhere} ORDER BY updated_at DESC LIMIT :limit OFFSET :offset`)
+    .all({ ...listParams, limit, offset }) as any[]
+  const total = (db.prepare(`SELECT COUNT(*) AS c FROM incidents WHERE ${listWhere}`).get(listParams) as { c: number }).c
+  const sums = Object.entries(INCIDENT_GROUPS).map(([k, sql]) => `COALESCE(SUM(CASE WHEN ${sql} THEN 1 ELSE 0 END), 0) AS ${k}`)
+  const counts = db.prepare(`SELECT COUNT(*) AS "all", ${sums.join(', ')} FROM incidents WHERE ${base}`)
+    .get({ ...params, direct: DIRECT_PUSH_NOTE }) as Record<string, number>
+  const services = (db.prepare('SELECT DISTINCT service FROM incidents WHERE repo_id IS NOT ? ORDER BY service')
+    .all(SELFTEST_REPO_ID) as { service: string }[]).map(r => r.service)
+  return { items: summarize(rows.map(rowToIncident)), total, counts: { ...counts }, services }
+}
+
 export function insertIncident(inc: Incident): void {
   db.prepare(`INSERT INTO incidents(id,fingerprint,service,repo_id,title,status,severity,decision,event_count,pr_url,branch,created_at,updated_at)
     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`)

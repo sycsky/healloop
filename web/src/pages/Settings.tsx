@@ -21,7 +21,9 @@ export default function Settings({ tick }: { tick: number }) {
   const save = async () => {
     setErr(''); setMsg('')
     try {
-      const next = await put<Record<string, string>>('/api/settings', s)
+      // 停机开关在顶栏单独控制，这里不提交，避免用页面上过期的值把它改回去
+      const { kill_switch: _killSwitch, ...rest } = s
+      const next = await put<Record<string, string>>('/api/settings', rest)
       setS(next)
       setMsg('已保存')
     } catch (e) {
@@ -301,12 +303,7 @@ export default function Settings({ tick }: { tick: number }) {
         <div className="muted" style={{ fontSize: 12 }}>
           强度越高越慢、越贵。OpenCode 下各模型支持的档位不同，模型不支持的档位不一定生效。
         </div>
-        <Field label="全局停机开关">
-          <select value={s.kill_switch ?? '0'} onChange={e => set('kill_switch', e.target.value)}>
-            <option value="0">关闭（流水线运行）</option>
-            <option value="1">开启（暂停所有自动处理）</option>
-          </select>
-        </Field>
+        <div className="muted" style={{ fontSize: 12 }}>全局停机开关在页面顶栏，随时可以开关。</div>
       </Card>
       {err && <div className="error-text">{err}</div>}
       {msg && <div className="ok-text">{msg}</div>}

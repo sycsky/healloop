@@ -1,0 +1,53 @@
+import type { IncidentListItem } from '@/api'
+import { ATTACK_LABEL, DECISION_LABEL, REPRO_LABEL, REVIEW_LABEL, type Tone } from '@/lib/status'
+
+// 收件箱每行的进度：列表接口没有审计明细，按状态和「走到过的最后一个阶段」估算在六步里的位置
+
+export const TOTAL_STEPS = 6
+const STEP_OF: Record<string, number> = { fixing: 3, verifying: 4, reviewing: 5, committing: 6 }
+const STEP_NAME: Record<number, string> = { 2: '分诊', 3: '修复', 4: '验证', 5: '审查', 6: '提交' }
+
+export interface RowProgress { step: number; label: string; tone: Tone | 'done' }
+
+export function rowProgress(inc: IncidentListItem): RowProgress {
+  const reached = STEP_OF[inc.stage] ?? 3
+  switch (inc.status) {
+    case 'received': return { step: 1, label: '等待分诊', tone: 'muted' }
+    case 'triaging': return { step: 2, label: '分诊中', tone: 'accent' }
+    case 'queued': return inc.run ? { step: reached, label: '排队继续修复', tone: 'accent' } : { step: 2, label: '排队修复', tone: 'accent' }
+    case 'preparing': return { step: 3, label: '准备工作区', tone: 'accent' }
+    case 'fixing': return { step: 3, label: '修复中', tone: 'accent' }
+    case 'verifying': return { step: 4, label: '验证中', tone: 'accent' }
+    case 'reviewing': return { step: 5, label: '对抗测试 / 审查', tone: 'accent' }
+    case 'committing': return { step: 6, label: '提交中', tone: 'accent' }
+    case 'waiting': return { step: reached, label: `${STEP_NAME[reached]} · 已暂停`, tone: 'warn' }
+    case 'pr_opened': return { step: 6, label: '已开 PR', tone: 'done' }
+    case 'pushed': return { step: 6, label: inc.direct ? '已推主分支' : '已推分支', tone: 'done' }
+    case 'failed': return inc.run ? { step: reached, label: `${STEP_NAME[reached]}失败`, tone: 'bad' } : { step: 2, label: '失败', tone: 'bad' }
+    case 'escalated': return inc.run ? { step: reached, label: '修复后转人工', tone: 'warn' } : { step: 2, label: '分诊转人工', tone: 'warn' }
+    case 'resolved': return inc.run?.status === 'success' ? { step: 6, label: '已解决', tone: 'muted' } : { step: inc.run ? reached : 2, label: '已关闭', tone: 'muted' }
+    case 'skipped': return { step: inc.run ? reached : 2, label: '已跳过', tone: 'muted' }
+    case 'notified': return { step: 2, label: '仅通知', tone: 'muted' }
+    default: return { step: 1, label: inc.status, tone: 'muted' }
+  }
+}
+
+// 列表里的核实结论，用短标签
+const SHORT: Record<string, string> = {
+  reproduced: '已复现', not_reproduced: '未复现', skipped: '无法复现',
+  held: '未攻破', found_and_fixed: '漏洞已补修', disputed: '对抗有争议'
+}
+
+export function rowVerdicts(inc: IncidentListItem): { label: string; tone: Tone }[] {
+  const out: { label: string; tone: Tone }[] = []
+  const r = inc.run
+  if (r) {
+    if (REPRO_LABEL[r.repro]) out.push({ label: SHORT[r.repro], tone: REPRO_LABEL[r.repro].tone })
+    if (r.attack && r.attack !== 'skipped' && r.attack !== 'errored' && ATTACK_LABEL[r.attack]) out.push({ label: SHORT[r.attack], tone: ATTACK_LABEL[r.attack].tone })
+    if (REVIEW_LABEL[r.review] && r.review !== 'error') out.push(REVIEW_LABEL[r.review])
+  } else if (inc.decision && DECISION_LABEL[inc.decision.action]) {
+    const short: Record<string, string> = { fix: '建议修复', skip: '无需修复', escalate: '建议转人工' }
+    out.push({ label: short[inc.decision.action], tone: DECISION_LABEL[inc.decision.action].tone })
+  }
+  return out
+}
