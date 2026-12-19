@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ComponentType, type ReactNod
 import { Link, useNavigate, useSearch, type SearchSchemaInput } from '@tanstack/react-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { Bell, Cpu, Gauge, GitBranch, Info, RotateCw, Scale, Workflow } from 'lucide-react'
+import { Bell, Cpu, Gauge, GitBranch, Info, Languages, RotateCw, Scale, Workflow } from 'lucide-react'
 import { put } from '@/api'
 import { Button } from '@/components/ui/button'
 import { Card, Skeleton } from '@/components/ui/card'
@@ -11,7 +11,7 @@ import { t, tr } from '@/i18n'
 import { useSettings } from '@/lib/queries'
 import { cn, errorText } from '@/lib/utils'
 import { SettingsCtx, validate, type SettingsForm } from './fields'
-import { AboutSection, DecisionSection, EngineSection, GitSection, LimitsSection, NotifySection, PipelineSection } from './sections'
+import { AboutSection, DecisionSection, EngineSection, GitSection, LanguageSection, LimitsSection, NotifySection, PipelineSection } from './sections'
 
 interface SectionMeta {
   key: string
@@ -55,10 +55,15 @@ export const SECTIONS: SectionMeta[] = [
     description: t('需要你处理的事件发到哪里。'),
     keys: ['feishu_webhook', 'feishu_secret', 'dingtalk_webhook', 'dingtalk_secret', 'wecom_webhook', 'slack_webhook', 'discord_webhook', 'public_url']
   },
+  {
+    key: 'language', label: t('语言'), title: t('语言'), icon: <Languages />, component: LanguageSection,
+    description: t('AI 和通知写给你看的内容用什么语言，以及界面语言。'),
+    keys: ['language']
+  },
   { key: 'about', label: t('版本'), title: t('版本与升级'), icon: <Info />, component: AboutSection, description: t('当前版本，以及在线升级。'), keys: [] }
 ]
 
-export type SettingsSection = 'engine' | 'decision' | 'pipeline' | 'limits' | 'git' | 'notify' | 'about'
+export type SettingsSection = 'engine' | 'decision' | 'pipeline' | 'limits' | 'git' | 'notify' | 'language' | 'about'
 const KEYS = SECTIONS.map(s => s.key) as SettingsSection[]
 export const SETTINGS_DEFAULTS = { section: 'engine' as SettingsSection }
 export const validateSettingsSearch = (s: Partial<{ section: SettingsSection }> & SearchSchemaInput): { section: SettingsSection } =>

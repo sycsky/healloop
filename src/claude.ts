@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { delimiter, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { getSetting } from './db.js'
+import { L, lang } from './i18n.js'
 import { bus, emitHealth } from './bus.js'
 import type { ChatEvent } from './chat.js'
 import { exec, tail } from './util.js'
@@ -112,7 +113,7 @@ function authorMcpConfig(): object {
     mcpServers: {
       'devops-author': {
         command: 'node',
-        args: [join(here, 'mcp-author.js'), '--api', apiBase, '--token', internalToken, '--cwd', join(dataRoot, 'authoring')]
+        args: [join(here, 'mcp-author.js'), '--api', apiBase, '--token', internalToken, '--cwd', join(dataRoot, 'authoring'), '--lang', lang()]
       }
     }
   }
@@ -251,7 +252,7 @@ export async function runClaude(opts: {
     child.on('error', e => {
       clearTimeout(timer)
       children.delete(child)
-      fail(`无法启动 Claude Code（${configuredBin}）: ${e.message}`)
+      fail(L({ zh: `无法启动 Claude Code（${configuredBin}）: ${e.message}`, en: `Couldn’t start Claude Code (${configuredBin}): ${e.message}` }))
     })
     child.on('close', code => {
       clearTimeout(timer)
@@ -259,10 +260,10 @@ export async function runClaude(opts: {
       if (buf.trim()) handle(buf)
       opts.signal?.removeEventListener('abort', stop)
       if (opts.signal?.aborted) return fail('已停止')
-      if (timedOut) return fail(`Claude Code 超时（${opts.timeoutSec} 秒）`)
+      if (timedOut) return fail(L({ zh: `Claude Code 超时（${opts.timeoutSec} 秒）`, en: `Claude Code timed out (${opts.timeoutSec}s)` }))
       if (!final || final.is_error) {
-        const detail = String(final?.result || final?.errors?.join('; ') || final?.subtype || stderr || `退出码 ${code}`)
-        const message = `Claude Code 调用失败: ${tail(detail, 400)}`
+        const detail = String(final?.result || final?.errors?.join('; ') || final?.subtype || stderr || L({ zh: `退出码 ${code}`, en: `exit code ${code}` }))
+        const message = L({ zh: `Claude Code 调用失败: ${tail(detail, 400)}`, en: `Claude Code call failed: ${tail(detail, 400)}` })
         if (AUTH_FAILURE.test(detail)) {
           const fresh = !authError
           authError = message

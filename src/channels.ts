@@ -1,5 +1,6 @@
 import { createHmac } from 'node:crypto'
 import { getSetting } from './db.js'
+import { L } from './i18n.js'
 import { redact, tail } from './util.js'
 
 // 通知渠道：同一张卡片按各平台的格式发出去。卡片正文来自日志，不可信：
@@ -33,7 +34,8 @@ async function postJson(label: string, url: string, body: unknown): Promise<{ st
       signal: AbortSignal.timeout(15_000)
     })
   } catch (e: any) {
-    throw new Error(redact(`无法连接${label}: ${e?.cause?.message ?? e?.message ?? e}`, [url]))
+    const reason = e?.cause?.message ?? e?.message ?? e
+    throw new Error(redact(L({ zh: `无法连接${label}: ${reason}`, en: `Couldn’t connect to ${label}: ${reason}` }), [url]))
   }
   const text = await res.text()
   let json: any = null
@@ -58,13 +60,21 @@ function cutBytes(s: string, max: number): string {
   return `${out}…`
 }
 
+// 机器人安全校验失败时附在报错后面的提示
+const HINT = {
+  sign: { zh: '（签名密钥不对，或本机时间偏差过大）', en: ' (wrong signing secret, or this machine’s clock is off)' },
+  dingSign: { zh: '（加签密钥不对，或本机时间偏差过大）', en: ' (wrong signing secret, or this machine’s clock is off)' },
+  keyword: { zh: '（关键词校验未通过，请把关键词设为 healloop）', en: ' (keyword check failed; set the keyword to healloop)' },
+  ip: { zh: '（本机 IP 不在机器人白名单内）', en: ' (this machine’s IP isn’t on the bot’s allowlist)' }
+}
+
 const feishu: Channel = {
   id: 'feishu',
-  label: '飞书',
+  get label() { return L({ zh: '飞书', en: 'Feishu' }) },
   configured: () => /^https?:\/\//.test(setting('feishu_webhook')),
   async send(card) {
     const webhook = setting('feishu_webhook')
-    if (!/^https?:\/\//.test(webhook)) throw new Error('飞书 Webhook 地址未配置或格式不对')
+    if (!/^https?:\/\//.test(webhook)) throw new Error(L({ zh: '飞书 Webhook 地址未配置或格式不对', en: 'The Feishu webhook URL is missing or invalid' }))
     const secret = setting('feishu_secret')
     const body: Record<string, unknown> = {
       msg_type: 'interactive',
@@ -90,24 +100,23 @@ const feishu: Channel = {
       // 飞书的签名方式：以 "时间戳\n密钥" 作为 HMAC 密钥，对空内容求摘要
       body.sign = createHmac('sha256', `${timestamp}\n${secret}`).digest('base64')
     }
-    const r = await postJson('飞书', webhook, body)
+    const r = await postJson(feishu.label, webhook, body)
     if (r.status >= 300 || r.json?.code !== 0) {
       const code = r.json?.code
-      const hint = code === 19021 ? '（签名密钥不对，或本机时间偏差过大）'
-        : code === 19024 ? '（关键词校验未通过，请把关键词设为 healloop）'
-          : code === 19022 ? '（本机 IP 不在机器人白名单内）' : ''
-      throw new Error(`飞书返回错误: ${r.json?.msg ?? `HTTP ${r.status} ${tail(r.text, 200)}`}${hint}`)
+      const hint = code === 19021 ? L(HINT.sign) : code === 19024 ? L(HINT.keyword) : code === 19022 ? L(HINT.ip) : ''
+      const msg = r.json?.msg ?? `HTTP ${r.status} ${tail(r.text, 200)}`
+      throw new Error(L({ zh: `飞书返回错误: ${msg}${hint}`, en: `Feishu returned an error: ${msg}${hint}` }))
     }
   }
 }
 
 const dingtalk: Channel = {
   id: 'dingtalk',
-  label: '钉钉',
+  get label() { return L({ zh: '钉钉', en: 'DingTalk' }) },
   configured: () => /^https?:\/\//.test(setting('dingtalk_webhook')),
   async send(card) {
     let url = setting('dingtalk_webhook')
-    if (!/^https?:\/\//.test(url)) throw new Error('钉钉 Webhook 地址未配置或格式不对')
+    if (!/^https?:\/\//.test(url)) throw new Error(L({ zh: '钉钉 Webhook 地址未配置或格式不对', en: 'The DingTalk webhook URL is missing or invalid' }))
     const secret = setting('dingtalk_secret')
     if (secret) {
       // 钉钉的加签：对 "毫秒时间戳\n密钥" 用密钥做 HMAC，放在地址参数里
@@ -117,7 +126,7 @@ const dingtalk: Channel = {
     }
     // 钉钉 Markdown 单个换行不生效，每行之间空一行
     const text = [`### ${titleOf(card)}`, ...card.lines.map(l => mdLoose(l).replace(/\n/g, '\n\n'))].join('\n\n')
-    const r = await postJson('钉钉', url, {
+    const r = await postJson(dingtalk.label, url, {
       msgtype: 'actionCard',
       actionCard: {
         title: titleOf(card),
@@ -128,10 +137,9 @@ const dingtalk: Channel = {
     })
     if (r.status >= 300 || r.json?.errcode !== 0) {
       const msg = String(r.json?.errmsg ?? '')
-      const hint = /keyword/i.test(msg) ? '（关键词校验未通过，请把关键词设为 healloop）'
-        : /sign/i.test(msg) ? '（加签密钥不对，或本机时间偏差过大）'
-          : /ip/i.test(msg) ? '（本机 IP 不在机器人白名单内）' : ''
-      throw new Error(`钉钉返回错误: ${msg || `HTTP ${r.status} ${tail(r.text, 200)}`}${hint}`)
+      const hint = /keyword/i.test(msg) ? L(HINT.keyword) : /sign/i.test(msg) ? L(HINT.dingSign) : /ip/i.test(msg) ? L(HINT.ip) : ''
+      const detail = msg || `HTTP ${r.status} ${tail(r.text, 200)}`
+      throw new Error(L({ zh: `钉钉返回错误: ${detail}${hint}`, en: `DingTalk returned an error: ${detail}${hint}` }))
     }
   }
 }
@@ -140,18 +148,19 @@ const WECOM_COLOR: Record<Card['color'], string> = { red: 'warning', orange: 'wa
 
 const wecom: Channel = {
   id: 'wecom',
-  label: '企业微信',
+  get label() { return L({ zh: '企业微信', en: 'WeCom' }) },
   configured: () => /^https?:\/\//.test(setting('wecom_webhook')),
   async send(card) {
     const url = setting('wecom_webhook')
-    if (!/^https?:\/\//.test(url)) throw new Error('企业微信 Webhook 地址未配置或格式不对')
-    const links = card.buttons.map(b => `[${mdLoose(b.text)}](${b.url})`).join('　')
+    if (!/^https?:\/\//.test(url)) throw new Error(L({ zh: '企业微信 Webhook 地址未配置或格式不对', en: 'The WeCom webhook URL is missing or invalid' }))
+    const links = card.buttons.map(b => `[${mdLoose(b.text)}](${b.url})`).join(L({ zh: '　', en: ' · ' }))
     const head = `**<font color="${WECOM_COLOR[card.color]}">${titleOf(card)}</font>**`
     // 消息上限 4096 字节，正文截断，保证链接完整
     const body = cutBytes(card.lines.map(mdLoose).join('\n'), 4000 - Buffer.byteLength(head + links) - 4)
-    const r = await postJson('企业微信', url, { msgtype: 'markdown', markdown: { content: `${head}\n${body}\n${links}` } })
+    const r = await postJson(wecom.label, url, { msgtype: 'markdown', markdown: { content: `${head}\n${body}\n${links}` } })
     if (r.status >= 300 || r.json?.errcode !== 0) {
-      throw new Error(`企业微信返回错误: ${r.json?.errmsg ?? `HTTP ${r.status} ${tail(r.text, 200)}`}`)
+      const detail = r.json?.errmsg ?? `HTTP ${r.status} ${tail(r.text, 200)}`
+      throw new Error(L({ zh: `企业微信返回错误: ${detail}`, en: `WeCom returned an error: ${detail}` }))
     }
   }
 }
@@ -164,7 +173,7 @@ const slack: Channel = {
   configured: () => /^https:\/\//.test(setting('slack_webhook')),
   async send(card) {
     const url = setting('slack_webhook')
-    if (!/^https:\/\//.test(url)) throw new Error('Slack Incoming Webhook 地址未配置或格式不对')
+    if (!/^https:\/\//.test(url)) throw new Error(L({ zh: 'Slack Incoming Webhook 地址未配置或格式不对', en: 'The Slack incoming webhook URL is missing or invalid' }))
     const title = `${SLACK_ICON[card.color]} ${titleOf(card)}`
     const r = await postJson('Slack', url, {
       text: title,
@@ -180,7 +189,10 @@ const slack: Channel = {
         }] : [])
       ]
     })
-    if (r.status >= 300) throw new Error(`Slack 返回错误: HTTP ${r.status} ${tail(r.text, 200)}`)
+    if (r.status >= 300) {
+      const detail = `HTTP ${r.status} ${tail(r.text, 200)}`
+      throw new Error(L({ zh: `Slack 返回错误: ${detail}`, en: `Slack returned an error: ${detail}` }))
+    }
   }
 }
 
@@ -192,7 +204,7 @@ const discord: Channel = {
   configured: () => /^https:\/\//.test(setting('discord_webhook')),
   async send(card) {
     const url = setting('discord_webhook')
-    if (!/^https:\/\//.test(url)) throw new Error('Discord Webhook 地址未配置或格式不对')
+    if (!/^https:\/\//.test(url)) throw new Error(L({ zh: 'Discord Webhook 地址未配置或格式不对', en: 'The Discord webhook URL is missing or invalid' }))
     const links = card.buttons.map(b => `[${mdDiscord(b.text)}](${b.url})`).join(' · ')
     const r = await postJson('Discord', url, {
       username: 'healloop',
@@ -203,7 +215,10 @@ const discord: Channel = {
         description: `${cut(card.lines.map(mdDiscord).join('\n'), 4000 - links.length)}\n\n${links}`
       }]
     })
-    if (r.status >= 300) throw new Error(`Discord 返回错误: HTTP ${r.status} ${tail(r.text, 200)}`)
+    if (r.status >= 300) {
+      const detail = `HTTP ${r.status} ${tail(r.text, 200)}`
+      throw new Error(L({ zh: `Discord 返回错误: ${detail}`, en: `Discord returned an error: ${detail}` }))
+    }
   }
 }
 

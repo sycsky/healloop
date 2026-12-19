@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import { join } from 'node:path'
 import { exec, redact } from './util.js'
 import { authedUrl, tokenSecrets } from './forge.js'
+import { L } from './i18n.js'
 import type { Repo } from './types.js'
 
 let rootDir = ''
@@ -38,7 +39,7 @@ async function git(args: string[], cwd?: string, secrets: string[] = []): Promis
   } catch (e: any) {
     // 跳过 --literal-pathspecs、-C <目录> 这类全局参数，报出真正的子命令
     const sub = args.find((a, i) => !a.startsWith('-') && !['-C', '--git-dir'].includes(args[i - 1])) ?? args[0]
-    throw new Error(redact(`git ${sub} 失败: ${e.stderr || e.message}`, secrets))
+    throw new Error(redact(L({ zh: `git ${sub} 失败: ${e.stderr || e.message}`, en: `git ${sub} failed: ${e.stderr || e.message}` }), secrets))
   }
 }
 
@@ -148,17 +149,26 @@ export function addExclude(cache: string, patterns: string[]): void {
   writeFileSync(file, cur)
 }
 
+// 工作区的 HEAD 没了（多半是 AI 动了 git）：只能重建工作区重新修复
+export class BaselineLost extends Error {}
+
 export async function stageAndDiff(wt: string): Promise<{ diff: string; files: string[] }> {
   try {
     await git(['-C', wt, 'rev-parse', '--verify', 'HEAD'])
   } catch {
-    throw new Error('worktree 基线丢失（HEAD 无效，可能被 AI 的 git 操作破坏），已中止')
+    throw new BaselineLost(L({
+      zh: 'worktree 基线丢失（HEAD 无效，可能被 AI 的 git 操作破坏），已中止',
+      en: 'The worktree lost its baseline (HEAD is invalid, probably broken by a git command the AI ran). Stopped.'
+    }))
   }
   await git(['-C', wt, 'add', '-A'])
   // 不做改名识别：挪走一个文件时旧路径也要出现在列表里，否则「禁止修改路径」查不到从受保护目录挪出去的文件
   const files = (await git(['-C', wt, 'diff', '--cached', '--name-only', '--no-renames'])).split('\n').map(s => s.trim()).filter(Boolean)
   if (files.length > 300) {
-    throw new Error(`暂存了 ${files.length} 个文件，疑似 git 索引被破坏（整棵仓库被当新增），已中止`)
+    throw new Error(L({
+      zh: `暂存了 ${files.length} 个文件，疑似 git 索引被破坏（整棵仓库被当新增），已中止`,
+      en: `${files.length} files were staged, so the git index looks broken (the whole repository shows up as new). Stopped.`
+    }))
   }
   const diff = await git(['-C', wt, 'diff', '--cached'])
   return { diff, files }
@@ -166,6 +176,10 @@ export async function stageAndDiff(wt: string): Promise<{ diff: string; files: s
 
 // 换回修复后的版本失败：工作区状态不可信，修复流程必须中止
 export class WorktreeNotRestored extends Error {}
+const notRestored = () => L({
+  zh: '复现核实后工作区没能还原成修复后的状态，已中止',
+  en: 'The worktree couldn’t be restored to the fixed state after the reproduction check, so the fix was stopped'
+})
 
 // 复现核实：业务代码临时换回修复前（HEAD）的版本，只保留 keep 里的测试文件，跑完换回修复后的版本。
 // 修复后的状态一直在暂存区里（stageAndDiff 已 add -A），换回时从暂存区取；最后核对工作区和开始时完全一致
@@ -193,9 +207,9 @@ export async function withBaseSources<T>(wt: string, keep: string[], fn: () => P
     try {
       await swap(inIndex, [])
     } catch (e) {
-      throw new WorktreeNotRestored(`复现核实后工作区没能还原成修复后的状态，已中止：${e instanceof Error ? e.message : e}`)
+      throw new WorktreeNotRestored(`${notRestored()}${L({ zh: '：', en: ': ' })}${e instanceof Error ? e.message : e}`)
     }
-    if (contents().some((c, i) => c !== before[i])) throw new WorktreeNotRestored('复现核实后工作区没能还原成修复后的状态，已中止')
+    if (contents().some((c, i) => c !== before[i])) throw new WorktreeNotRestored(notRestored())
   }
 }
 

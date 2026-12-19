@@ -3,87 +3,130 @@ import { changedFiles, rootCause } from './notify.js'
 import { attackLabel, type Attack } from './attack.js'
 import { label as reproLabel, type Repro } from './repro.js'
 import type { Verdict } from './review.js'
-import type { Incident } from './types.js'
+import { DIRECT_PUSH_NOTE, type Incident } from './types.js'
+import { lang, type Lang } from './i18n.js'
 
 // 事故复盘：只用已经记录的处理数据拼出来，不调用 AI，不花钱。
-// 输出 Markdown，不用表格和链接语法，贴到群聊、文档、工单里都能直接看
+// 输出 Markdown，不用表格和链接语法，贴到群聊、文档、工单里都能直接看。语言跟着内容语言走；
+// 切换语言之前写下的记录（AI 的总结、状态说明）保持原样
 
-const STATUS_LABEL: Record<string, string> = {
-  received: '已接收', triaging: '分诊中', queued: '排队修复', skipped: '已跳过', escalated: '转人工', notified: '仅通知',
-  preparing: '准备中', fixing: '修复中', verifying: '验证中', reviewing: '审查中', committing: '提交中', waiting: '等人工选择',
-  pr_opened: 'PR 已开出', pushed: '已推送', resolved: '已解决', failed: '修复失败'
+const STATUS_LABEL: Record<Lang, Record<string, string>> = {
+  zh: {
+    received: '已接收', triaging: '分诊中', queued: '排队修复', skipped: '已跳过', escalated: '转人工', notified: '仅通知',
+    preparing: '准备中', fixing: '修复中', verifying: '验证中', reviewing: '审查中', committing: '提交中', waiting: '等人工选择',
+    pr_opened: 'PR 已开出', pushed: '已推送', resolved: '已解决', failed: '修复失败'
+  },
+  en: {
+    received: 'Received', triaging: 'Triaging', queued: 'Queued', skipped: 'Skipped', escalated: 'Escalated', notified: 'Notify only',
+    preparing: 'Preparing', fixing: 'Fixing', verifying: 'Verifying', reviewing: 'Reviewing', committing: 'Committing', waiting: 'Waiting for a human choice',
+    pr_opened: 'PR opened', pushed: 'Pushed', resolved: 'Resolved', failed: 'Fix failed'
+  }
 }
 
 // 修复过程中反复切换的中间状态不进时间线
 const TIMELINE_STATUSES = new Set(['queued', 'skipped', 'escalated', 'notified', 'fixing', 'waiting', 'pr_opened', 'pushed', 'resolved', 'failed'])
 
-function formatter(tz: string): (iso: string) => string {
+// 中文：2026-01-02 15:04:05；英文：Jan 2, 2026 15:04:05。都是 24 小时制，时区用浏览器传来的
+function formatter(tz: string, l: Lang): (iso: string) => string {
+  const locale = l === 'en' ? 'en-US' : 'zh-CN'
+  const opts: Intl.DateTimeFormatOptions = l === 'en'
+    ? { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }
+    : { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }
   let f: Intl.DateTimeFormat
   try {
-    f = new Intl.DateTimeFormat('zh-CN', { timeZone: tz || undefined, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })
+    f = new Intl.DateTimeFormat(locale, { timeZone: tz || undefined, ...opts })
   } catch {
-    f = new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })
+    f = new Intl.DateTimeFormat(locale, opts)
   }
   return iso => {
     const d = new Date(iso)
     if (Number.isNaN(d.getTime())) return iso
     const p = Object.fromEntries(f.formatToParts(d).map(x => [x.type, x.value]))
-    return `${p.year}-${p.month}-${p.day} ${p.hour === '24' ? '00' : p.hour}:${p.minute}:${p.second}`
+    const time = `${p.hour === '24' ? '00' : p.hour}:${p.minute}:${p.second}`
+    return l === 'en' ? `${p.month} ${p.day}, ${p.year} ${time}` : `${p.year}-${p.month}-${p.day} ${time}`
   }
 }
 
-export function duration(fromIso: string, toIso: string): string {
+const unit = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
+
+export function duration(fromIso: string, toIso: string, l: Lang = lang()): string {
   const ms = new Date(toIso).getTime() - new Date(fromIso).getTime()
   if (!(ms >= 0)) return '-'
-  if (ms < 60_000) return `${Math.max(1, Math.round(ms / 1000))} 秒`
+  const en = l === 'en'
+  if (ms < 60_000) {
+    const s = Math.max(1, Math.round(ms / 1000))
+    return en ? unit(s, 'second') : `${s} 秒`
+  }
   const m = Math.round(ms / 60000)
-  if (m < 60) return `${m} 分钟`
+  if (m < 60) return en ? unit(m, 'minute') : `${m} 分钟`
   const h = Math.floor(m / 60)
-  if (h < 48) return `${h} 小时${m % 60 ? ` ${m % 60} 分钟` : ''}`
-  return `${Math.floor(h / 24)} 天${h % 24 ? ` ${h % 24} 小时` : ''}`
+  if (h < 48) return en ? `${unit(h, 'hour')}${m % 60 ? ` ${unit(m % 60, 'minute')}` : ''}` : `${h} 小时${m % 60 ? ` ${m % 60} 分钟` : ''}`
+  const d = Math.floor(h / 24)
+  return en ? `${unit(d, 'day')}${h % 24 ? ` ${unit(h % 24, 'hour')}` : ''}` : `${d} 天${h % 24 ? ` ${h % 24} 小时` : ''}`
 }
 
-// 修复总结按「原因：」「改动：」「预防：」分行
+// 修复总结按「原因：」「改动：」「预防：」分行；英文是 Cause: / Change: / Prevention:。两种都认，
+// 因为切换语言前后的记录会混在一起
+const ANY_LABEL = '原因|改动|预防|Cause|Changes?|Prevention'
 export function parseSummary(note: string): { cause: string; change: string; prevent: string } {
   const pick = (label: string) => {
-    const m = note.match(new RegExp(`(?:^|\\n)[\\s>*-]*${label}\\s*[:：]\\s*([\\s\\S]*?)(?=\\n[\\s>*-]*(?:原因|改动|预防)\\s*[:：]|$)`))
+    const m = note.match(new RegExp(`(?:^|\\n)[\\s>*-]*(?:${label})\\s*[:：]\\s*([\\s\\S]*?)(?=\\n[\\s>*-]*(?:${ANY_LABEL})\\s*[:：]|$)`, 'i'))
     return m ? m[1].replace(/\*\*/g, '').trim() : ''
   }
-  return { cause: pick('原因'), change: pick('改动'), prevent: pick('预防') }
+  return { cause: pick('原因|Cause'), change: pick('改动|Changes?'), prevent: pick('预防|Prevention') }
 }
 
+// 没有预防措施时 AI 写「无」或 None
+const nothing = (s: string) => /^无[。.]?$/.test(s) || /^(none|n\/a)[.。]?$/i.test(s)
+
 const parse = <T>(s: string): T | null => { try { return s ? JSON.parse(s) as T : null } catch { return null } }
+// 英文复盘里单独成段的原因、改动：AI 常接在「Cause:」后面小写开头
+const upperFirst = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 const oneLine = (s: string, max = 300) => s.replace(/\s+/g, ' ').trim().slice(0, max)
 
-function describe(kind: string, d: Record<string, any>, inc: Incident): string {
+function describe(kind: string, d: Record<string, any>, inc: Incident, l: Lang): string {
   const note = typeof d.note === 'string' ? oneLine(d.note) : ''
-  if (kind === 'received') return `收到第一条报错${d.source ? `（日志源 ${d.source}）` : ''}`
-  if (kind === 'triage_start') return '开始分诊'
+  const S = STATUS_LABEL[l]
+  const en = l === 'en'
+  if (kind === 'received') {
+    return en ? `First error received${d.source ? ` (log source ${d.source})` : ''}` : `收到第一条报错${d.source ? `（日志源 ${d.source}）` : ''}`
+  }
+  if (kind === 'triage_start') return en ? 'Triage started' : '开始分诊'
   if (kind.startsWith('triage_')) {
     const status = kind.slice('triage_'.length)
     if (status === 'log') return ''
     const dec = d.decision as Incident['decision'] | undefined
-    return `分诊结论：${STATUS_LABEL[status] ?? status}${dec ? `（${dec.action}，置信度 ${dec.confidence}，${dec.severity}）` : ''}${d.reason ? `。${oneLine(String(d.reason))}` : ''}`
+    const reason = d.reason ? oneLine(String(d.reason)) : ''
+    return en
+      ? `Triage result: ${S[status] ?? status}${dec ? ` (${dec.action}, confidence ${dec.confidence}, ${dec.severity})` : ''}${reason ? `. ${reason}` : ''}`
+      : `分诊结论：${S[status] ?? status}${dec ? `（${dec.action}，置信度 ${dec.confidence}，${dec.severity}）` : ''}${reason ? `。${reason}` : ''}`
   }
   if (kind.startsWith('status_')) {
     const status = kind.slice('status_'.length)
     if (!TIMELINE_STATUSES.has(status)) return ''
-    if (status === 'fixing') return '开始修复'
-    if (status === 'pr_opened') return `开出 PR：${inc.pr_url || note}`
-    return `${STATUS_LABEL[status] ?? status}${note ? `：${note}` : ''}`
+    if (status === 'fixing') return en ? 'Fix started' : '开始修复'
+    if (status === 'pr_opened') return en ? `PR opened: ${inc.pr_url || note}` : `开出 PR：${inc.pr_url || note}`
+    // 直推主分支的说明在库里固定存中文标记
+    if (en && status === 'pushed' && note === DIRECT_PUSH_NOTE) return 'Pushed directly to the default branch'
+    return en ? `${S[status] ?? status}${note ? `: ${note}` : ''}` : `${S[status] ?? status}${note ? `：${note}` : ''}`
   }
-  if (kind === 'pr_merged') return `PR 已合并${d.url ? `：${d.url}` : ''}`
-  if (kind === 'manual_fix') return '人工触发重新修复'
+  if (kind === 'pr_merged') return en ? `PR merged${d.url ? `: ${d.url}` : ''}` : `PR 已合并${d.url ? `：${d.url}` : ''}`
+  if (kind === 'manual_fix') return en ? 'Fix started again by hand' : '人工触发重新修复'
   if (kind === 'direct_downgraded') return note
-  if (kind === 'recovered') return '服务重启，重新分诊'
-  if (kind === 'learn') return `从维护者的修改中学习：${note}`
+  if (kind === 'recovered') return en ? 'Server restarted; triaging again' : '服务重启，重新分诊'
+  if (kind === 'learn') return en ? `Learned from the maintainer’s changes: ${note}` : `从维护者的修改中学习：${note}`
   return ''
 }
 
 export function buildPostmortem(id: string, tz = ''): string | null {
   const inc = getIncident(id)
   if (!inc) return null
-  const fmt = formatter(tz)
+  const l = lang()
+  const en = l === 'en'
+  const S = STATUS_LABEL[l]
+  const fmt = formatter(tz, l)
+  const dur = (from: string, to: string) => duration(from, to, l)
+  const list = (items: string[]) => items.join(en ? ', ' : '、')
   const repo = inc.repo_id ? getRepo(inc.repo_id) : null
   const audits = auditForIncident(id)
   const runs = runsForIncident(id)
@@ -107,39 +150,118 @@ export function buildPostmortem(id: string, tz = ''): string | null {
   const total = costs.triage + costs.fix + costs.learn
   const money = (n: number) => `$${n.toFixed(n < 1 ? 4 : 2)}`
 
+  // 时间和说明之间：中文用全角空格，英文用破折号
+  const sep = en ? ' — ' : '　'
   const timeline: string[] = []
   for (const a of audits) {
-    const line = describe(a.kind, parse<Record<string, any>>(a.detail) ?? {}, inc)
+    const line = describe(a.kind, parse<Record<string, any>>(a.detail) ?? {}, inc, l)
     if (!line) continue
-    const entry = `- ${fmt(a.created_at)}　${line}`
-    if (timeline[timeline.length - 1]?.endsWith(`　${line}`)) continue
+    const entry = `- ${fmt(a.created_at)}${sep}${line}`
+    if (timeline[timeline.length - 1]?.endsWith(`${sep}${line}`)) continue
     timeline.push(entry)
   }
 
+  const code = (files: string[]) => list(files.map(f => `\`${f}\``))
   const prevention: string[] = []
-  if (summary.prevent && !/^无[。.]?$/.test(summary.prevent)) prevention.push(`- ${summary.prevent}`)
-  if (repro?.status === 'reproduced' && repro.files?.length) prevention.push(`- 复现测试已随修复提交，防止同样的错误再次出现：${repro.files.map(f => `\`${f}\``).join('、')}`)
-  if (attack?.files?.length) prevention.push(`- 对抗测试已随修复提交，覆盖修复没想到的情况：${attack.files.map(f => `\`${f}\``).join('、')}`)
-  for (const r of learned) prevention.push(`- 从这次的人工修改中总结出修复规范（${r.status === 'active' ? '已生效' : '待确认'}）：${r.text}`)
+  if (summary.prevent && !nothing(summary.prevent)) prevention.push(`- ${summary.prevent}`)
+  if (repro?.status === 'reproduced' && repro.files?.length) {
+    prevention.push(en
+      ? `- The reproduction test is committed with the fix, so the same error is caught if it comes back: ${code(repro.files)}`
+      : `- 复现测试已随修复提交，防止同样的错误再次出现：${code(repro.files)}`)
+  }
+  if (attack?.files?.length) {
+    prevention.push(en
+      ? `- Adversarial tests are committed with the fix, covering cases the fix didn’t anticipate: ${code(attack.files)}`
+      : `- 对抗测试已随修复提交，覆盖修复没想到的情况：${code(attack.files)}`)
+  }
+  for (const r of learned) {
+    prevention.push(en
+      ? `- Convention learned from the human changes on this incident (${r.status === 'active' ? 'active' : 'to review'}): ${r.text}`
+      : `- 从这次的人工修改中总结出修复规范（${r.status === 'active' ? '已生效' : '待确认'}）：${r.text}`)
+  }
 
   const followUps: string[] = []
-  if (inc.status === 'pr_opened') followUps.push('- PR 还没有合并')
-  if (inc.status === 'pushed' && inc.branch && !audits.some(a => a.kind === 'status_pushed' && /主分支|直接推送/.test(a.detail))) followUps.push(`- 分支 ${inc.branch} 已推送，等待合并`)
-  if (['failed', 'escalated', 'waiting'].includes(inc.status)) followUps.push(`- 事件当前状态是「${STATUS_LABEL[inc.status]}」，需要人工处理`)
-  if (repro && repro.status !== 'reproduced') followUps.push('- 没有复现出线上错误，修复基于代码分析，上线后请观察是否复发')
-  if (attack?.status === 'disputed') followUps.push(`- 对抗测试有争议，需要人判断：${oneLine(attack.reason)}`)
-  if (verdict && !verdict.pass) followUps.push(`- AI 审查未通过：${oneLine(verdict.summary)}`)
+  if (inc.status === 'pr_opened') followUps.push(en ? '- The PR isn’t merged yet' : '- PR 还没有合并')
+  // 直推主分支的状态说明在库里固定存中文标记「直接推送主分支」，两种语言都按它判断
+  if (inc.status === 'pushed' && inc.branch && !audits.some(a => a.kind === 'status_pushed' && /主分支|直接推送/.test(a.detail))) {
+    followUps.push(en ? `- Branch ${inc.branch} is pushed and waiting to be merged` : `- 分支 ${inc.branch} 已推送，等待合并`)
+  }
+  if (['failed', 'escalated', 'waiting'].includes(inc.status)) {
+    followUps.push(en ? `- The incident is “${S[inc.status]}” and needs a human` : `- 事件当前状态是「${S[inc.status]}」，需要人工处理`)
+  }
+  if (repro && repro.status !== 'reproduced') {
+    followUps.push(en
+      ? '- The production error wasn’t reproduced, so the fix is based on reading the code. Watch for it to come back after release.'
+      : '- 没有复现出线上错误，修复基于代码分析，上线后请观察是否复发')
+  }
+  if (attack?.status === 'disputed') {
+    followUps.push(en ? `- The adversarial tests are disputed and need a human call: ${oneLine(attack.reason)}` : `- 对抗测试有争议，需要人判断：${oneLine(attack.reason)}`)
+  }
+  if (verdict && !verdict.pass) followUps.push(en ? `- AI review failed: ${oneLine(verdict.summary)}` : `- AI 审查未通过：${oneLine(verdict.summary)}`)
   const recurAfter = mergedAt ?? (inc.status === 'pushed' ? fixedAt : undefined)
   const recurred = recurAfter ? countEventsSince(id, recurAfter) : 0
-  if (recurred) followUps.push(`- ${mergedAt ? '合并' : '推送'}之后又收到 ${recurred} 次同样的报错：可能还没部署，也可能修复无效`)
-  if (learned.some(r => r.status === 'pending')) followUps.push('- 有从这次修改中总结出的修复规范待确认（仓库 → 规范）')
+  if (recurred) {
+    followUps.push(en
+      ? `- The same error came in ${recurred === 1 ? 'once' : `${recurred} times`} after the ${mergedAt ? 'merge' : 'push'}: the fix may not be deployed yet, or it may not work`
+      : `- ${mergedAt ? '合并' : '推送'}之后又收到 ${recurred} 次同样的报错：可能还没部署，也可能修复无效`)
+  }
+  if (learned.some(r => r.status === 'pending')) {
+    followUps.push(en
+      ? '- Conventions learned from this change are waiting for review (Repositories → Conventions)'
+      : '- 有从这次修改中总结出的修复规范待确认（仓库 → 规范）')
+  }
 
   const fence = (s: string) => '`'.repeat(Math.max(3, ...[...s.matchAll(/`+/g)].map(m => m[0].length + 1)))
   const message = latest?.message ?? inc.title
   const cause = latest ? rootCause(latest.payload) : ''
   const files = run?.diff ? changedFiles(run.diff) : []
+  const checks = [repo?.build_cmd, repo?.lint_cmd, repo?.test_cmd].filter(Boolean).map(c => `\`${c}\``)
+  const passed = run?.status === 'success'
 
-  return [
+  const lines = en ? [
+    `# Postmortem: ${oneLine(inc.title, 120)}`,
+    '',
+    `> Generated by healloop from its records (${fmt(new Date().toISOString())}), incident ${inc.id}`,
+    '',
+    '## Summary',
+    `- **Service**: ${inc.service}${repo ? ` (repository ${repo.name})` : ''}`,
+    inc.severity ? `- **Severity**: ${inc.severity}` : null,
+    `- **Status**: ${S[inc.status] ?? inc.status}`,
+    `- **Impact**: ${unit(inc.event_count, 'error')} in total, first at ${fmt(first)}, latest at ${fmt(lastSeen)}`,
+    fixedAt ? `- **Time to fix**: ${dur(first, fixedAt)} (first error to ${inc.pr_url ? 'PR opened' : 'change pushed'})` : null,
+    resolvedAt ? `- **Time to resolve**: ${dur(first, resolvedAt)} (first error to ${mergedAt ? 'PR merged' : 'incident closed'})` : null,
+    total > 0 ? `- **AI cost**: ${money(total)} (triage ${money(costs.triage)}, fix ${money(costs.fix)}${costs.learn ? `, learning ${money(costs.learn)}` : ''})` : null,
+    runs.length > 1 ? `- **Fix attempts**: ${runs.length} (${runs.filter(r => r.status === 'failed').length} failed)` : null,
+    '',
+    '## Error',
+    fence(message),
+    message,
+    fence(message),
+    cause ? `Root exception: ${oneLine(cause, 400)}` : null,
+    '',
+    '## Root cause',
+    upperFirst(summary.cause || inc.decision?.hypothesis || '') || '(Not recorded. The fix didn’t finish, or the AI’s summary gave no cause.)',
+    '',
+    '## Timeline',
+    ...(timeline.length ? timeline : ['(Not recorded)']),
+    '',
+    '## Fix',
+    summary.change ? upperFirst(summary.change) : run ? '(The AI’s summary doesn’t describe the change.)' : '(Not fixed yet)',
+    files.length ? ['', 'Changed files:', ...files].join('\n') : null,
+    inc.pr_url ? `\nPR: ${inc.pr_url}` : commit ? `\nCommit: ${commit}` : null,
+    '',
+    '## Verification',
+    run ? `- Check commands: ${list(checks) || 'none configured for the repository, so the change is untested'}${passed ? ', passed' : ''}` : '- Not fixed yet, so nothing was checked',
+    repro ? `- Reproduction: ${reproLabel(repro)}. ${oneLine(repro.reason)}` : null,
+    attack ? `- Adversarial tests: ${attackLabel(attack)}. ${oneLine(attack.reason)}${(attack.findings ?? []).map(f => `\n  - ${oneLine(f)}`).join('')}` : null,
+    verdict ? `- AI review: ${verdict.pass ? 'Passed' : 'Failed'}. ${oneLine(verdict.summary)}${verdict.issues.map(i => `\n  - ${oneLine(i)}`).join('')}` : null,
+    '',
+    '## Prevention',
+    ...(prevention.length ? prevention : ['- (Not recorded)']),
+    '',
+    '## Follow-ups',
+    ...(followUps.length ? followUps : ['- None'])
+  ] : [
     `# 事故复盘：${oneLine(inc.title, 120)}`,
     '',
     `> 由 healloop 根据处理记录自动生成（${fmt(new Date().toISOString())}），事件 ${inc.id}`,
@@ -147,10 +269,10 @@ export function buildPostmortem(id: string, tz = ''): string | null {
     '## 概要',
     `- **服务**：${inc.service}${repo ? `（仓库 ${repo.name}）` : ''}`,
     inc.severity ? `- **严重程度**：${inc.severity}` : null,
-    `- **当前状态**：${STATUS_LABEL[inc.status] ?? inc.status}`,
+    `- **当前状态**：${S[inc.status] ?? inc.status}`,
     `- **影响**：累计 ${inc.event_count} 次报错，首次 ${fmt(first)}，最近 ${fmt(lastSeen)}`,
-    fixedAt ? `- **发现到修复**：${duration(first, fixedAt)}（首次报错到${inc.pr_url ? '开出 PR' : '推送改动'}）` : null,
-    resolvedAt ? `- **发现到解决**：${duration(first, resolvedAt)}（首次报错到${mergedAt ? ' PR 合并' : '关闭事件'}）` : null,
+    fixedAt ? `- **发现到修复**：${dur(first, fixedAt)}（首次报错到${inc.pr_url ? '开出 PR' : '推送改动'}）` : null,
+    resolvedAt ? `- **发现到解决**：${dur(first, resolvedAt)}（首次报错到${mergedAt ? ' PR 合并' : '关闭事件'}）` : null,
     total > 0 ? `- **AI 花费**：${money(total)}（分诊 ${money(costs.triage)}，修复 ${money(costs.fix)}${costs.learn ? `，学习 ${money(costs.learn)}` : ''}）` : null,
     runs.length > 1 ? `- **修复次数**：${runs.length} 次（${runs.filter(r => r.status === 'failed').length} 次失败）` : null,
     '',
@@ -172,7 +294,7 @@ export function buildPostmortem(id: string, tz = ''): string | null {
     inc.pr_url ? `\nPR：${inc.pr_url}` : commit ? `\n提交：${commit}` : null,
     '',
     '## 验证',
-    run ? `- 验证命令：${[repo?.build_cmd, repo?.lint_cmd, repo?.test_cmd].filter(Boolean).map(c => `\`${c}\``).join('、') || '仓库没有配置，改动未经测试'}${run.status === 'success' ? '，已通过' : ''}` : '- 还没有修复，没有验证',
+    run ? `- 验证命令：${list(checks) || '仓库没有配置，改动未经测试'}${passed ? '，已通过' : ''}` : '- 还没有修复，没有验证',
     repro ? `- 复现：${reproLabel(repro)}。${oneLine(repro.reason)}` : null,
     attack ? `- 对抗测试：${attackLabel(attack)}。${oneLine(attack.reason)}${(attack.findings ?? []).map(f => `\n  - ${oneLine(f)}`).join('')}` : null,
     verdict ? `- AI 审查：${verdict.pass ? '通过' : '未通过'}。${oneLine(verdict.summary)}${verdict.issues.map(i => `\n  - ${oneLine(i)}`).join('')}` : null,
@@ -182,5 +304,6 @@ export function buildPostmortem(id: string, tz = ''): string | null {
     '',
     '## 待跟进',
     ...(followUps.length ? followUps : ['- 无'])
-  ].filter(l => l !== null).join('\n').replace(/\n{3,}/g, '\n\n').trim() + '\n'
+  ]
+  return lines.filter(x => x !== null).join('\n').replace(/\n{3,}/g, '\n\n').trim() + '\n'
 }

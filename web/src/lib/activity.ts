@@ -54,7 +54,7 @@ export function buildActivity(audit: AuditRow[]): ActivityItem[] {
       case 'manual_fix': item(t('手动触发修复'), 'accent'); break
       case 'link_fix': item(t('在群消息里确认修复'), 'accent'); break
       case 'link_answer': item(t('在群消息里做了选择'), 'accent', note); break
-      case 'status_queued': item(note ? t('收到你的选择，继续修复') : t('排队修复'), 'accent', note.replace(/^人工选择：/, '')); break
+      case 'status_queued': item(note ? t('收到你的选择，继续修复') : t('排队修复'), 'accent', note.replace(/^(人工选择：|Human choice: )/, '')); break
       case 'status_fixing':
         item(prevKind === 'status_verifying' || prevKind === 'status_reviewing' ? t('返修') : t('开始修复'), 'accent')
         break
@@ -70,7 +70,7 @@ export function buildActivity(audit: AuditRow[]): ActivityItem[] {
       case 'status_escalated': item(t('转人工@@activity'), 'warn', note); break
       case 'status_skipped': item(t('已跳过'), 'muted', note); break
       case 'status_resolved': item(t('已关闭'), 'muted', note); break
-      case 'notify': item(note.replace(/：.*$/, '') || t('已发送通知')); break
+      case 'notify': item(note.replace(/(：|: )[\s\S]*$/, '') || t('已发送通知')); break
       case 'notify_failed': item(t('通知发送失败'), 'bad', note); break
       case 'pr_merged': item(t('PR 已合并'), 'ok'); break
       case 'learn': item(t('从你的修改中总结规范'), 'muted', note); break

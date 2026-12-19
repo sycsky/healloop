@@ -1,5 +1,6 @@
 import { execShell, tail } from './util.js'
 import type { Repo } from './types.js'
+import { L } from './i18n.js'
 
 // cmd.exe 没有专用退出码，提示文字又随系统语言和编码变化，直接查第一个命令在不在
 async function missingOnWindows(cmd: string): Promise<boolean> {
@@ -15,7 +16,7 @@ export async function runVerify(repo: Repo, worktree: string, timeoutSec: number
     ['test', repo.test_cmd]
   ]
   const active = cmds.filter(([, c]) => c.trim())
-  if (!active.length) return { ok: true, output: '（未配置验证命令，跳过验证）' }
+  if (!active.length) return { ok: true, output: L({ zh: '（未配置验证命令，跳过验证）', en: '(No check commands configured, so checks were skipped)' }) }
   let out = ''
   for (const [, cmd] of active) {
     out += `$ ${cmd}\n`

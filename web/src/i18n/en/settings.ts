@@ -279,4 +279,16 @@ export default {
   '升级后 healloop 在后台运行，日志写到数据目录的 healloop.log，原来的终端按 Ctrl+C 停不掉它。':
     "After the upgrade, healloop runs in the background and logs to healloop.log in the data directory. Ctrl+C in the original terminal won't stop it.",
   '{reason}。手动升级：{command}': '{reason}. To upgrade manually: {command}',
+  // 语言
+  'AI 和通知写给你看的内容用什么语言，以及界面语言。': 'The language of AI-written text and notifications, and of this interface.',
+  '内容语言': 'Content language',
+  'AI 写的说明、提问和复盘，以及 PR、提交信息、通知和事件记录，都用这种语言。对所有人生效。':
+    'AI-written explanations, questions and postmortems use this language, and so do PRs, commit messages, notifications and incident records. It applies to everyone.',
+  '保存后，新写的内容改用这种语言；已有的事件记录和 PR 不会改写。':
+    'After you save, new content uses this language. Existing incident records and PRs stay as they are.',
+  '你的界面是{ui}，AI 和通知写的内容是{content}。要统一的话，在这里或下面改其中一个。':
+    'Your interface is in {ui}, but AI-written text and notifications are in {content}. To match them, change one of them here.',
+  '界面语言': 'Interface language',
+  '只影响这个浏览器。左下角的菜单里也能切换，切换后页面会刷新。':
+    'Applies only to this browser. You can also switch it from the menu at the bottom left. The page reloads when you switch.',
 } satisfies Record<string, Entry>

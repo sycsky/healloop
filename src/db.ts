@@ -124,7 +124,8 @@ export const SETTING_DEFAULTS: Record<string, string> = {
   learn_enabled: '1',
   review_model: '',
   fix_effort: '',
-  review_effort: ''
+  review_effort: '',
+  language: 'zh'
 }
 
 export function initDb(dir: string): void {

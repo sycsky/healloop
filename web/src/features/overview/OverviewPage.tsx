@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button'
 import { Card, Skeleton } from '@/components/ui/card'
 import { ActivePanel, AttentionPanel, SystemCard } from './NowPanels'
 import { Onboarding } from './Onboarding'
+import { ContentLangHint } from './ContentLangHint'
 import { OutcomeChart, OUTCOMES } from './OutcomeChart'
 import { Delta, Meter, Sparkline, StatTile } from './StatTile'
 
@@ -94,6 +95,7 @@ export function OverviewPage() {
         <p className="mt-1 mb-0 min-h-6 text-fg-2">{d ? summary(d) : ''}</p>
       </div>
 
+      <ContentLangHint />
       <Onboarding />
 
       {q.isError && !d && (

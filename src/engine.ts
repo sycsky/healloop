@@ -2,6 +2,7 @@ import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { getSetting } from './db.js'
 import { runLog } from './bus.js'
+import { L } from './i18n.js'
 import * as opencode from './opencode.js'
 import * as claude from './claude.js'
 import type { ChatHooks } from './chat.js'
@@ -62,7 +63,7 @@ export async function testEngine(): Promise<opencode.EngineTestResult> {
   try {
     const dir = join(dataRoot, 'cc-test')
     mkdirSync(dir, { recursive: true })
-    const r = await claude.runClaude({ cwd: dir, prompt: '只回复两个字：你好', timeoutSec: 60 })
+    const r = await claude.runClaude({ cwd: dir, prompt: L({ zh: '只回复两个字：你好', en: 'Reply with just: hello' }), timeoutSec: 60 })
     return { ok: true, provider: 'claude-code', model: r.model, reply: r.text.trim().slice(0, 80), cost: r.cost }
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : String(e) }
@@ -80,12 +81,9 @@ export async function authorChat(message: string, existingSid: string | null | u
   const dir = join(dataRoot, 'authoring')
   mkdirSync(dir, { recursive: true })
   const sessionId = isClaudeSid ? existingSid!.slice(CLAUDE_SID.length) : undefined
-  const guide = opencode.AUTHOR_GUIDE
-    .replace('opencode 原生技能', 'Claude Code 原生技能')
-    .replaceAll(skillsDir('opencode'), skillsDir('claude'))
   await claude.runClaude({
     cwd: dir,
-    prompt: sessionId ? message : `${guide}\n\n====\n用户请求：${message}`,
+    prompt: sessionId ? message : opencode.authorPrompt(opencode.authorGuide(engineLabel('claude'), skillsDir('claude')), message),
     timeoutSec: 0,
     sessionId,
     authoring: true,

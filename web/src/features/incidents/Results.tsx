@@ -124,16 +124,24 @@ export function ReviewCard({ run }: { run: Run }) {
   )
 }
 
-// AI 修完写的说明，约定格式是「原因：… 改动：… 预防：…」（和后端复盘的解析一致），不合格式就原样显示
+// AI 修完写的说明，约定格式是「原因：… 改动：… 预防：…」（和后端复盘的解析一致），不合格式就原样显示。
+// 内容语言是英文时写 Cause: / Change: / Prevention:
+const NOTE_PARTS = [
+  { key: '原因', names: '原因|Cause' },
+  { key: '改动', names: '改动|Changes?' },
+  { key: '预防', names: '预防|Prevention' }
+]
+const ANY_PART = NOTE_PARTS.map(p => p.names).join('|')
+
 function parseChangeNote(note: string): { label: string; text: string }[] {
-  const pick = (label: string) => {
-    const m = note.match(new RegExp(`(?:^|\\n)[\\s>*-]*${label}\\s*[:：]\\s*([\\s\\S]*?)(?=\\n[\\s>*-]*(?:原因|改动|预防)\\s*[:：]|$)`))
+  const pick = (names: string) => {
+    const m = note.match(new RegExp(`(?:^|\\n)[\\s>*-]*(?:${names})\\s*[:：]\\s*([\\s\\S]*?)(?=\\n[\\s>*-]*(?:${ANY_PART})\\s*[:：]|$)`, 'i'))
     return m ? m[1].replace(/\*\*/g, '').trim() : ''
   }
-  return ['原因', '改动', '预防'].map(label => ({ label, text: pick(label) })).filter(p => p.text)
+  return NOTE_PARTS.map(p => ({ label: p.key, text: pick(p.names) })).filter(p => p.text)
 }
 
-// 说明里的段落名按中文解析，显示时再翻译
+// 段落名统一成中文的键，显示时再翻译
 const NOTE_LABEL: Record<string, string> = { 原因: t('原因'), 改动: t('改动'), 预防: t('预防') }
 
 export function ChangeCard({ note, commit }: { note: string; commit?: string }) {

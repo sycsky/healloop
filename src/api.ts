@@ -158,7 +158,7 @@ export function createApp(cfg: AppConfig): Hono {
     return answerQuestion(c.req.param('id'), String(b.answer ?? '')) ? c.json({ ok: true }) : c.json({ error: '当前没有待回答的问题' }, 400)
   })
   // 通知卡片里的免登录链接，凭一次性 token 授权
-  app.get('/api/act/:token', c => c.html(ACTION_PAGE))
+  app.get('/api/act/:token', c => c.html(ACTION_PAGE()))
   app.post('/api/act/:token', c => c.json(runAction(c.req.param('token'), Number(c.req.query('c') ?? -1))))
   app.delete('/api/incidents/:id', c => {
     const id = c.req.param('id')
@@ -422,7 +422,7 @@ export function createApp(cfg: AppConfig): Hono {
     const b = await c.req.json().catch(() => ({})) as Record<string, string>
     for (const [k, v] of Object.entries(b)) {
       if (!(k in SETTING_DEFAULTS) || typeof v !== 'string' || v === '***') continue
-      setSetting(k, k === 'kill_switch' ? (v === '1' ? '1' : '0') : v)
+      setSetting(k, k === 'kill_switch' ? (v === '1' ? '1' : '0') : k === 'language' ? (v === 'en' ? 'en' : 'zh') : v)
     }
     rememberOrigin(c.req.header('origin'))
     return c.json(maskedSettings())

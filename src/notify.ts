@@ -8,7 +8,8 @@ import { bus } from './bus.js'
 import { commitUrl, compareUrl, forgeOf, prNoun } from './forge.js'
 import { CHANNELS, configuredChannels, type Card } from './channels.js'
 import { scanSecrets } from './util.js'
-import { SELFTEST_REPO_ID } from './types.js'
+import { DIRECT_PUSH_NOTE, SELFTEST_REPO_ID } from './types.js'
+import { L } from './i18n.js'
 import type { AppConfig, Incident, IncidentStatus, Repo, RepoRule } from './types.js'
 
 // 群机器人通知（飞书、钉钉、企业微信、Slack、Discord）：事件进入需要人处理的状态时推一张卡片
@@ -29,24 +30,31 @@ function linkBase(): { url: string; local: boolean } {
   return url ? { url, local: false } : { url: localUrl, local: true }
 }
 
-const TITLES: Partial<Record<IncidentStatus, { title: string; color: Card['color'] }>> = {
-  waiting: { title: 'AI 需要你选择', color: 'purple' },
-  escalated: { title: '待人工处理', color: 'orange' },
-  failed: { title: '修复失败', color: 'red' },
-  pr_opened: { title: 'PR 等待审查', color: 'green' },
-  pushed: { title: '修复已推送', color: 'green' },
-  notified: { title: '线上报错（仅通知）', color: 'blue' }
+const TITLES: Partial<Record<IncidentStatus, { title: { zh: string; en: string }; color: Card['color'] }>> = {
+  waiting: { title: { zh: 'AI 需要你选择', en: 'The AI needs you to choose' }, color: 'purple' },
+  escalated: { title: { zh: '待人工处理', en: 'Needs a human' }, color: 'orange' },
+  failed: { title: { zh: '修复失败', en: 'Fix failed' }, color: 'red' },
+  pr_opened: { title: { zh: 'PR 等待审查', en: 'PR awaiting review' }, color: 'green' },
+  pushed: { title: { zh: '修复已推送', en: 'Fix pushed' }, color: 'green' },
+  notified: { title: { zh: '线上报错（仅通知）', en: 'Production error (notify only)' }, color: 'blue' }
 }
 
 // 日志和错误输出会发到外部服务，疑似带密钥的内容整段不发
-const safe = (text: string, max: number) =>
-  scanSecrets(text).length ? '（内容含疑似密钥，已省略，请在 healloop 中查看）' : text.slice(0, max)
+const safe = (text: string, max: number) => scanSecrets(text).length
+  ? L({ zh: '（内容含疑似密钥，已省略，请在 healloop 中查看）', en: '(Left out because it may contain a secret. View it in healloop.)' })
+  : text.slice(0, max)
+
+// 链接只能在本机打开时，按钮文字里提醒一下
+const localOnly = (text: string, local: boolean) =>
+  local ? L({ zh: `${text}（仅本机可访问）`, en: `${text} (this machine only)` }) : text
 
 function reasonOf(inc: Incident): string {
   const row = auditForIncident(inc.id)
     .filter(a => a.kind === `triage_${inc.status}` || a.kind === `status_${inc.status}`).pop()
   if (!row) return ''
   const d = JSON.parse(row.detail) as { reason?: string; note?: string }
+  // 直推主分支的说明在库里固定存中文标记，显示时翻译
+  if (d.note === DIRECT_PUSH_NOTE) return L({ zh: DIRECT_PUSH_NOTE, en: 'Pushed directly to the default branch' })
   return d.reason ?? d.note ?? ''
 }
 
@@ -67,9 +75,10 @@ export function changedFiles(diff: string): string[] {
     const name = lines[0].replace(/^a\/.* b\//, '').trim()
     const added = lines.filter(l => l.startsWith('+') && !l.startsWith('+++')).length
     const removed = lines.filter(l => l.startsWith('-') && !l.startsWith('---')).length
-    return `- ${name}（+${added} -${removed}）`
+    return L({ zh: `- ${name}（+${added} -${removed}）`, en: `- ${name} (+${added} -${removed})` })
   })
-  return files.length > 8 ? [...files.slice(0, 8), `- 另有 ${files.length - 8} 个文件`] : files
+  const more = files.length - 8
+  return more > 0 ? [...files.slice(0, 8), L({ zh: `- 另有 ${more} 个文件`, en: `- ${more} more file${more === 1 ? '' : 's'}` })] : files
 }
 
 function buildCard(inc: Incident, meta: { title: string; color: Card['color'] }): Card {
@@ -93,40 +102,58 @@ function buildCard(inc: Incident, meta: { title: string; color: Card['color'] })
   const q = inc.status === 'waiting' ? getQuestion(inc.id) : null
   if (q) {
     const token = createAction(inc.id, 'answer', q.round)
-    q.options.forEach((o, i) => buttons.push({ text: `选 ${i + 1}：${safe(o, 60)}`, url: act(token, `?c=${i}`) }))
+    q.options.forEach((o, i) => buttons.push({ text: L({ zh: `选 ${i + 1}：${safe(o, 60)}`, en: `Choose ${i + 1}: ${safe(o, 60)}` }), url: act(token, `?c=${i}`) }))
   } else if ((inc.status === 'escalated' || inc.status === 'failed') && (repo || matchRepo(inc.service, listRepos()))) {
-    buttons.push({ text: inc.status === 'failed' ? '重新修复' : '确认修复', url: act(createAction(inc.id, 'fix')) })
+    const text = inc.status === 'failed' ? L({ zh: '重新修复', en: 'Fix again' }) : L({ zh: '确认修复', en: 'Approve fix' })
+    buttons.push({ text, url: act(createAction(inc.id, 'fix')) })
   }
   const forge = repo ? forgeOf(repo) : null
   const web = forge?.kind ? forge : null
-  if (inc.pr_url) buttons.push({ text: forge?.kind === 'gitlab' ? `查看${prNoun('gitlab')}` : '查看 PR', url: inc.pr_url })
-  if (direct && web && commit) buttons.push({ text: '查看提交', url: commitUrl(web, commit) })
+  if (inc.pr_url) buttons.push({ text: viewPr(forge?.kind === 'gitlab'), url: inc.pr_url })
+  if (direct && web && commit) buttons.push({ text: L({ zh: '查看提交', en: 'View commit' }), url: commitUrl(web, commit) })
   if (inc.status === 'pushed' && !direct && web && repo) {
-    buttons.push({ text: '查看改动', url: compareUrl(web, repo.default_branch, inc.branch) })
+    buttons.push({ text: L({ zh: '查看改动', en: 'View changes' }), url: compareUrl(web, repo.default_branch, inc.branch) })
   }
-  buttons.push({ text: base.local ? '打开事件（仅本机可访问）' : '打开事件', url: `${base.url}/#/incidents/${inc.id}` })
+  buttons.push({ text: localOnly(L({ zh: '打开事件', en: 'Open incident' }), base.local), url: `${base.url}/#/incidents/${inc.id}` })
+  // 标签后面接一段说明：中文用句号连（和以前一样，说明为空也带句号），英文说明为空时不留多余的标点
+  const joined = (head: string, text: string) => L({ zh: `${head}。${text}`, en: text ? `${head}. ${text}` : head })
+  const T = L({
+    zh: { service: '服务', repo: '仓库', error: '错误', cause: '底层异常', count: '累计', times: (n: number) => `${n} 次`, branch: '分支', reason: '说明',
+      files: '改动文件:', held: '注意', repro: '复现', attack: '对抗测试', review: '审查', pass: '通过', fail: '未通过', question: '问题',
+      otherAnswer: '都不合适的话，打开事件输入你的答复。' },
+    en: { service: 'Service', repo: 'repository', error: 'Error', cause: 'Root exception', count: 'Occurrences', times: (n: number) => `${n}`, branch: 'Branch', reason: 'Reason',
+      files: 'Changed files:', held: 'Note', repro: 'Reproduction', attack: 'Adversarial tests', review: 'AI review', pass: 'Passed', fail: 'Failed', question: 'Question',
+      otherAnswer: 'If none of these fit, open the incident and write your own answer.' }
+  })
+  const repoNote = repo ? L({ zh: `（仓库 ${repo.name}）`, en: ` (repository ${repo.name})` }) : ''
   return {
-    title: rejected ? 'AI 审查未通过，需要你处理' : direct ? `修复已直接推到 ${repo?.default_branch}` : meta.title,
+    title: rejected ? L({ zh: 'AI 审查未通过，需要你处理', en: 'AI review failed and needs you' })
+      : direct ? L({ zh: `修复已直接推到 ${repo?.default_branch}`, en: `Fix pushed directly to ${repo?.default_branch}` }) : meta.title,
     color: rejected ? 'red' : meta.color,
     lines: [
-      `服务: ${inc.service}${repo ? `（仓库 ${repo.name}）` : ''}`,
-      `错误: ${safe(event?.message ?? inc.title, 600)}`,
-      ...(cause ? [`底层异常: ${safe(cause, 400)}`] : []),
-      `累计: ${inc.event_count} 次`,
-      ...(inc.status === 'pushed' && !direct ? [`分支: ${inc.branch}`] : []),
-      ...(reason && !direct ? [`说明: ${safe(reason, 600)}`] : []),
+      `${T.service}: ${inc.service}${repoNote}`,
+      `${T.error}: ${safe(event?.message ?? inc.title, 600)}`,
+      ...(cause ? [`${T.cause}: ${safe(cause, 400)}`] : []),
+      `${T.count}: ${T.times(inc.event_count)}`,
+      ...(inc.status === 'pushed' && !direct ? [`${T.branch}: ${inc.branch}`] : []),
+      ...(reason && !direct ? [`${T.reason}: ${safe(reason, 600)}`] : []),
       ...(summary ? ['', safe(summary, 800)] : []),
-      ...(files.length ? ['改动文件:', ...files] : []),
-      ...(held ? [`注意: ${JSON.parse(held.detail).note}`] : []),
-      ...(repro ? [`复现: ${reproLabel(repro)}。${safe(repro.reason, 400)}`] : []),
-      ...(attack ? [`对抗测试: ${attackLabel(attack)}。${safe(attack.reason, 400)}`] : []),
-      ...(verdict ? [`审查: ${verdict.pass ? '通过' : '未通过'}。${safe(verdict.summary, 600)}`] : []),
+      ...(files.length ? [T.files, ...files] : []),
+      ...(held ? [`${T.held}: ${JSON.parse(held.detail).note}`] : []),
+      ...(repro ? [`${T.repro}: ${joined(reproLabel(repro), safe(repro.reason, 400))}`] : []),
+      ...(attack ? [`${T.attack}: ${joined(attackLabel(attack), safe(attack.reason, 400))}`] : []),
+      ...(verdict ? [`${T.review}: ${joined(verdict.pass ? T.pass : T.fail, safe(verdict.summary, 600))}`] : []),
       ...(rejected ? verdict!.issues.slice(0, 5).map(i => `- ${safe(i, 300)}`) : []),
-      ...(q ? ['', `问题: ${safe(q.question, 600)}`, ...q.options.map((o, i) => `${i + 1}. ${safe(o, 300)}`), '', '都不合适的话，打开事件输入你的答复。'] : [])
+      ...(q ? ['', `${T.question}: ${safe(q.question, 600)}`, ...q.options.map((o, i) => `${i + 1}. ${safe(o, 300)}`), '', T.otherAnswer] : [])
     ],
     buttons
   }
 }
+
+// GitLab 叫合并请求，其他平台叫 PR
+const viewPr = (gitlab: boolean) => gitlab
+  ? L({ zh: `查看${prNoun('gitlab')}`, en: `View ${prNoun('gitlab')}` })
+  : L({ zh: '查看 PR', en: 'View PR' })
 
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
 
@@ -144,13 +171,19 @@ async function broadcast(card: Card): Promise<string[]> {
 }
 
 async function onIncident(inc: Incident): Promise<void> {
-  const meta = TITLES[inc.status]
+  const entry = TITLES[inc.status]
   const channels = configuredChannels()
-  if (!meta || inc.repo_id === SELFTEST_REPO_ID || !channels.length) return
+  if (!entry || inc.repo_id === SELFTEST_REPO_ID || !channels.length) return
+  const meta = { title: L(entry.title), color: entry.color }
   // 同一状态只发一次（新日志合并进来也会广播事件）；重试修复后再次失败算新的一次
   const key = `${inc.status}:${runsForIncident(inc.id).length}:${inc.status === 'waiting' ? getQuestion(inc.id)?.round : 0}`
   if (auditForIncident(inc.id).some(a => a.kind === 'notify' && JSON.parse(a.detail).key === key)) return
-  audit(inc.id, 'notify', { key, note: `发送通知（${channels.map(c => c.label).join('、')}）：${meta.title}` })
+  // 前端时间线只显示冒号前面这段
+  const note = L({
+    zh: `发送通知（${channels.map(c => c.label).join('、')}）：${meta.title}`,
+    en: `Notified (${channels.map(c => c.label).join(', ')}): ${meta.title}`
+  })
+  audit(inc.id, 'notify', { key, note })
   for (const failure of await broadcast(buildCard(inc, meta))) {
     console.warn(`[healloop] 通知失败 ${failure}`)
     audit(inc.id, 'notify_failed', { note: failure })
@@ -161,19 +194,24 @@ async function onIncident(inc: Incident): Promise<void> {
 export async function notifyRulesLearned(repo: Repo, inc: Incident, prUrl: string, rules: RepoRule[]): Promise<void> {
   if (!configuredChannels().length) return
   const base = linkBase()
+  const n = rules.length
   const card: Card = {
-    title: `从你的修改中学到 ${rules.length} 条修复规范，待确认`, color: 'blue',
+    title: L({ zh: `从你的修改中学到 ${n} 条修复规范，待确认`, en: `Learned ${n} convention${n === 1 ? '' : 's'} from your changes, waiting for review` }),
+    color: 'blue',
     lines: [
-      `仓库: ${repo.name}`,
-      `来源: ${safe(inc.title, 300)}`,
+      L({ zh: `仓库: ${repo.name}`, en: `Repository: ${repo.name}` }),
+      L({ zh: `来源: ${safe(inc.title, 300)}`, en: `From: ${safe(inc.title, 300)}` }),
       '',
       ...rules.map(r => `- ${safe(r.text, 300)}`),
       '',
-      '确认后，以后修复这个仓库时 AI 会遵守这些规范；不对的可以改掉或删掉。'
+      L({
+        zh: '确认后，以后修复这个仓库时 AI 会遵守这些规范；不对的可以改掉或删掉。',
+        en: 'Once you confirm them, the AI follows these conventions when it fixes this repository. Edit or delete any that are wrong.'
+      })
     ],
     buttons: [
-      { text: forgeOf(repo)?.kind === 'gitlab' ? `查看${prNoun('gitlab')}` : '查看 PR', url: prUrl },
-      { text: base.local ? '去确认（仅本机可访问）' : '去确认', url: `${base.url}/#/repos` }
+      { text: viewPr(forgeOf(repo)?.kind === 'gitlab'), url: prUrl },
+      { text: localOnly(L({ zh: '去确认', en: 'Review' }), base.local), url: `${base.url}/#/repos` }
     ]
   }
   for (const failure of await broadcast(card)) {
@@ -192,20 +230,27 @@ async function onClaudeAuthLost(e: { message: string; envCredential: string }): 
   if (Date.now() - lastAuthNotice < AUTH_NOTICE_COOLDOWN_MS) return
   lastAuthNotice = Date.now()
   const base = linkBase()
+  const reason = L({ zh: `原因: ${safe(e.message, 400)}`, en: `Reason: ${safe(e.message, 400)}` })
   const card: Card = e.envCredential ? {
-    title: 'Claude Code 凭据失效', color: 'red',
+    title: L({ zh: 'Claude Code 凭据失效', en: 'Claude Code credentials stopped working' }), color: 'red',
     lines: [
-      `原因: ${safe(e.message, 400)}`,
-      `凭据来自环境变量 ${e.envCredential}，请检查设置页的 API Key 或服务器上的环境变量。修好之前自动修复都会失败。`
+      reason,
+      L({
+        zh: `凭据来自环境变量 ${e.envCredential}，请检查设置页的 API Key 或服务器上的环境变量。修好之前自动修复都会失败。`,
+        en: `The credentials come from the ${e.envCredential} environment variable. Check the API key in Settings or the environment variable on the server. Automatic fixes fail until this is fixed.`
+      })
     ],
-    buttons: [{ text: base.local ? '打开设置（仅本机可访问）' : '打开设置', url: `${base.url}/#/settings` }]
+    buttons: [{ text: localOnly(L({ zh: '打开设置', en: 'Open settings' }), base.local), url: `${base.url}/#/settings` }]
   } : {
-    title: 'Claude Code 登录已失效', color: 'red',
+    title: L({ zh: 'Claude Code 登录已失效', en: 'Claude Code is signed out' }), color: 'red',
     lines: [
-      `原因: ${safe(e.message, 400)}`,
-      '重新登录之前自动修复都会失败。打开仪表盘，在「系统状态」的「Claude 账号」一行重新登录即可，不需要登录服务器。'
+      reason,
+      L({
+        zh: '重新登录之前自动修复都会失败。打开仪表盘，在「系统状态」的「Claude 账号」一行重新登录即可，不需要登录服务器。',
+        en: 'Automatic fixes fail until you sign in again. Open the Overview page and sign in again from the Claude account row of the System card. You don’t need to log in to the server.'
+      })
     ],
-    buttons: [{ text: base.local ? '打开仪表盘（仅本机可访问）' : '打开仪表盘', url: `${base.url}/#/` }]
+    buttons: [{ text: localOnly(L({ zh: '打开仪表盘', en: 'Open overview' }), base.local), url: `${base.url}/#/` }]
   }
   for (const failure of await broadcast(card)) console.warn(`[healloop] 通知失败 ${failure}`)
 }
@@ -228,8 +273,12 @@ export async function testNotify(channel: string): Promise<{ ok: boolean; error?
   try {
     const base = linkBase()
     await ch.send({
-      title: '测试消息', color: 'blue', lines: [`${ch.label}通知已接通。事件需要人工处理时会发到这里。`],
-      buttons: [{ text: base.local ? '打开 healloop（仅本机可访问）' : '打开 healloop', url: base.url }]
+      title: L({ zh: '测试消息', en: 'Test message' }), color: 'blue',
+      lines: [L({
+        zh: `${ch.label}通知已接通。事件需要人工处理时会发到这里。`,
+        en: `${ch.label} notifications are connected. Incidents that need a human are posted here.`
+      })],
+      buttons: [{ text: localOnly(L({ zh: '打开 healloop', en: 'Open healloop' }), base.local), url: base.url }]
     })
     return { ok: true }
   } catch (e) {

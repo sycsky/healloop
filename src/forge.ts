@@ -1,6 +1,7 @@
 import { getSetting } from './db.js'
 import { hmacHex, safeEqual, tail } from './util.js'
 import type { ForgeKind, Repo } from './types.js'
+import { L } from './i18n.js'
 
 // 代码托管平台：GitHub（含 Enterprise）、GitLab（含自建）、Gitea / Forgejo（含 Codeberg）。
 // 负责带凭据的 git 地址、开 PR / 合并请求、网页链接，以及识别「已合并」的 webhook
@@ -101,7 +102,8 @@ async function call(f: Forge, token: string, method: string, path: string, body?
       signal: AbortSignal.timeout(30_000)
     })
   } catch (e: any) {
-    throw new Error(`无法连接 ${label} API ${apiBase(f)}: ${e?.cause?.message ?? e?.message ?? e}`)
+    const why = e?.cause?.message ?? e?.message ?? e
+    throw new Error(L({ zh: `无法连接 ${label} API ${apiBase(f)}: ${why}`, en: `Couldn’t reach the ${label} API at ${apiBase(f)}: ${why}` }))
   }
   const text = await res.text()
   let json: any = null
@@ -109,12 +111,15 @@ async function call(f: Forge, token: string, method: string, path: string, body?
   return { status: res.status, json, text }
 }
 
-export const prNoun = (kind: ForgeKind | null) => kind === 'gitlab' ? '合并请求' : 'PR'
+export const prNoun = (kind: ForgeKind | null) => kind === 'gitlab' ? L({ zh: '合并请求', en: 'merge request' }) : 'PR'
 
 export async function openPullRequest(f: Forge, token: string, opts: { title: string; head: string; base: string; body: string }): Promise<string> {
-  if (!f.kind) throw new Error('无法识别代码平台')
+  if (!f.kind) throw new Error(L({ zh: '无法识别代码平台', en: 'Couldn’t tell which code host this is' }))
   const label = FORGE_LABEL[f.kind]
-  const fail = (r: { status: number; text: string }) => new Error(`${label} 创建${prNoun(f.kind)}失败 HTTP ${r.status}: ${tail(r.text, 300)}`)
+  const fail = (r: { status: number; text: string }) => new Error(L({
+    zh: `${label} 创建${prNoun(f.kind)}失败 HTTP ${r.status}: ${tail(r.text, 300)}`,
+    en: `${label} couldn’t create the ${prNoun(f.kind)}: HTTP ${r.status}: ${tail(r.text, 300)}`
+  }))
   if (f.kind === 'github') {
     const r = await call(f, token, 'POST', `/repos/${f.path}/pulls`, { title: opts.title, head: opts.head, base: opts.base, body: opts.body })
     if (r.status < 300) return r.json.html_url

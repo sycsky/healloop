@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { randomBytes } from 'node:crypto'
 import { tail } from './util.js'
 import type { Repo, Skill } from './types.js'
+import { L } from './i18n.js'
 
 export function materializeSkills(worktree: string, repo: Repo, root = '.opencode/skills'): void {
   for (const s of repo.skills ?? []) {
@@ -38,8 +39,8 @@ export async function runSkill(repo: Repo, skill: Skill, args: any): Promise<{ o
       child.on('close', code => { clearTimeout(timer); resolve({ out, err, code: code ?? -1 }) })
       child.on('error', e => { clearTimeout(timer); reject(e) })
     })
-    if (result.code !== 0) return { ok: false, output: `脚本退出码 ${result.code}: ${tail(result.err || result.out, 800)}` }
-    return { ok: true, output: tail(result.out.trim() || '（脚本无输出）', 12_000) }
+    if (result.code !== 0) return { ok: false, output: L({ zh: `脚本退出码 ${result.code}: `, en: `The script exited with code ${result.code}: ` }) + tail(result.err || result.out, 800) }
+    return { ok: true, output: tail(result.out.trim() || L({ zh: '（脚本无输出）', en: '(The script printed nothing)' }), 12_000) }
   } catch (e) {
     return { ok: false, output: e instanceof Error ? e.message : String(e) }
   } finally {

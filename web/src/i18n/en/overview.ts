@@ -98,4 +98,10 @@ export default {
   '近 {n} 天每天新问题的处理结果': 'Outcomes of new issues per day, last {n} days',
   '近 {n} 天没有新问题。': 'No new issues in the last {n} days.',
   '近 {n} 天共 {all} 个问题：{list}': (v) => plural(v.count ?? v.all, '{all} issue in the last {n} days: {list}', '{all} issues in the last {n} days: {list}'),
+  // 内容语言提示（只在英文界面出现）
+  'AI 写的说明、通知和复盘现在是中文。要改成英文吗？对所有人生效。':
+    'AI-written text, notifications and postmortems are in Chinese. Switch them to English? This applies to everyone.',
+  '改成英文': 'Switch to English',
+  '不再提示': "Don't show again",
+  '新写的内容会改用英文': 'New content will be written in English',
 } satisfies Record<string, Entry>

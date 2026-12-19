@@ -10,6 +10,8 @@ function arg(name: string): string {
 const api = arg('--api').replace(/\/+$/, '')
 const token = arg('--token')
 const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' }
+// 独立子进程，读不到设置：内容语言由启动方传进来（--lang）
+const en = arg('--lang') === 'en'
 
 async function resolve(): Promise<{ repoId: string | null; tools: any[] }> {
   try {
@@ -30,7 +32,7 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
 
 server.setRequestHandler(CallToolRequestSchema, async (req) => {
   const r = await resolve()
-  if (!r.repoId) return { content: [{ type: 'text', text: '当前工作目录未关联仓库，无可用工具' }], isError: true }
+  if (!r.repoId) return { content: [{ type: 'text', text: en ? 'The working directory isn\'t linked to a repository, so no tools are available' : '当前工作目录未关联仓库，无可用工具' }], isError: true }
   const res = await fetch(`${api}/api/tools/call`, {
     method: 'POST',
     headers,

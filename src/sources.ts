@@ -1,5 +1,6 @@
 import { dotGet, hmacHex, now, safeEqual } from './util.js'
 import type { Source, SourceKind } from './types.js'
+import { L } from './i18n.js'
 
 // 各监控平台推来的数据格式不同，这里统一成「服务名 / 错误信息 / 级别 / 堆栈」，
 // payload 只保留排查有用的字段：它会进入提示词，原样存 Sentry 事件会塞满面包屑和请求头
@@ -135,7 +136,7 @@ function sentryStack(ev: any): string {
     const shown = (inApp.length ? inApp : frames).slice(-MAX_FRAMES).reverse()
     const head = `${i ? 'Caused by: ' : ''}${v?.type ?? 'Error'}${v?.value ? `: ${v.value}` : ''}`
     const omitted = frames.length - shown.length
-    return [head, ...shown.map(sentryFrame), ...(omitted > 0 ? [`    …另有 ${omitted} 帧（第三方库或更早的调用）`] : [])].join('\n')
+    return [head, ...shown.map(sentryFrame), ...(omitted > 0 ? [L({ zh: `    …另有 ${omitted} 帧（第三方库或更早的调用）`, en: `    …${omitted} more frame${omitted === 1 ? '' : 's'} (third-party code or earlier calls)` })] : [])].join('\n')
   }).join('\n')
 }
 
@@ -144,7 +145,7 @@ function sentryEvent(ev: any, outer: any): LogItem {
   const values: any[] = Array.isArray(ev?.exception?.values) ? ev.exception.values : []
   const top = values[values.length - 1]
   const message = String(ev.title || (top ? `${top.type ?? 'Error'}${top.value ? `: ${top.value}` : ''}` : '')
-    || ev.logentry?.formatted || ev.message || outer?.message || 'Sentry 事件')
+    || ev.logentry?.formatted || ev.message || outer?.message || L({ zh: 'Sentry 事件', en: 'Sentry event' }))
   // 事件的 API 地址里带项目 slug：/api/0/projects/<org>/<project>/events/<id>/
   const project = outer?.project_slug || (typeof outer?.project === 'string' ? outer.project : '')
     || String(ev.url ?? '').match(/\/projects\/[^/]+\/([^/]+)\//)?.[1] || ''
@@ -281,7 +282,7 @@ function parseOtlp(payload: any): Parsed {
         const { 'exception.stacktrace': _, ...rest } = a
         items.push({
           service: str(res['service.name']) || 'unknown',
-          message: exc || bodyText || 'OTLP 日志',
+          message: exc || bodyText || L({ zh: 'OTLP 日志', en: 'OTLP log' }),
           level: text || (sev >= SEVERITY_BASE.FATAL ? 'fatal' : 'error'),
           stack,
           payload: compact({

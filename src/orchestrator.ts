@@ -20,6 +20,7 @@ import { parseVerdict, reviewPrompt, type Verdict } from './review.js'
 import { describeSignature, label as reproLabel, MISSING_DECLARATION, parseDeclaration, REPRO_INSTRUCTIONS, reworkPrompt, signatureOf, stripTags, unmatched, type Declaration, type Repro } from './repro.js'
 import { attackLabel, attackSection, runAttack, stripAttackTags, type Attack } from './attack.js'
 import { rulesBlock } from './learn.js'
+import { L } from './i18n.js'
 import { ACTIVE_STATUSES, DIRECT_PUSH_NOTE, SELFTEST_REPO_ID } from './types.js'
 import type { EngineName, Incident, IncidentStatus, Repo, Run } from './types.js'
 
@@ -32,7 +33,8 @@ async function runTriage(inc: Incident): Promise<void> {
   try {
     await triage(inc)
   } catch (e) {
-    setStatus(inc.id, 'escalated', `分诊异常: ${e instanceof Error ? e.message : String(e)}`)
+    const msg = e instanceof Error ? e.message : String(e)
+    setStatus(inc.id, 'escalated', L({ zh: `分诊异常: ${msg}`, en: `Triage error: ${msg}` }))
   }
 }
 
@@ -49,8 +51,14 @@ function recoverInterrupted(): void {
   for (const status of ACTIVE_STATUSES) {
     for (const inc of listIncidents(status, -1)) {
       const note = status === 'committing'
-        ? '服务重启，提交/推送过程被中断。重试前请先检查远端分支和 PR'
-        : '服务重启，修复被中断，可点击「手动修复」重试'
+        ? L({
+          zh: '服务重启，提交/推送过程被中断。重试前请先检查远端分支和 PR',
+          en: 'The server restarted while committing or pushing. Check the remote branch and PR before retrying.'
+        })
+        : L({
+          zh: '服务重启，修复被中断，可点击「手动修复」重试',
+          en: 'The server restarted and interrupted the fix. Click “Fix again” to retry.'
+        })
       for (const run of runsForIncident(inc.id)) {
         if (run.status === 'running') updateRun(run.id, { status: 'failed', error: note, finished_at: ts() })
       }
@@ -89,12 +97,17 @@ function setStatus(id: string, status: IncidentStatus, note?: string): void {
   if (fresh) emitIncident(fresh)
 }
 
-const SUMMARY_FORMAT = '完成后用中文做总结，写给没看代码的人，分三行：「原因：为什么会出这个错」「改动：改了什么、对功能有什么影响」「预防：以后怎样避免同类问题（如加校验、补测试、改流程），想不到就写无」'
+const summaryFormat = () => L({
+  zh: '完成后用中文做总结，写给没看代码的人，分三行：「原因：为什么会出这个错」「改动：改了什么、对功能有什么影响」「预防：以后怎样避免同类问题（如加校验、补测试、改流程），想不到就写无」',
+  en: 'When you’re done, write a summary in English for someone who hasn’t read the code, in exactly three lines: “Cause: why this error happened”, “Change: what you changed and how it affects behavior”, “Prevention: how to avoid this kind of problem in future (for example add validation, add tests, change a process); write None if nothing comes to mind”'
+})
+// 接在别的要求后面时带句末标点
+const summaryLine = () => summaryFormat() + L({ zh: '。', en: '.' })
 
 // 取引擎回复里的总结部分，用于通知
 function summaryOf(text: string): string {
   const clean = stripAttackTags(stripTags(text)).replace(/\*\*/g, '').trim()
-  const at = clean.lastIndexOf('原因：')
+  const at = Math.max(clean.lastIndexOf('原因：'), clean.lastIndexOf('Cause:'))
   return at >= 0 ? clean.slice(at, at + 800) : tail(clean, 600)
 }
 
@@ -106,46 +119,71 @@ function buildPrompt(inc: Incident, repo: Repo, engine: EngineName, canAsk: bool
   const events = eventsForIncident(inc.id, 3)
   const e = events[0]
   const d = inc.decision
-  return [
-    '你是自动运维修复 Agent，请修复以下线上错误对应的代码缺陷。',
-    '',
-    `## 线上错误（服务: ${inc.service}，累计 ${inc.event_count} 次）`,
-    `错误信息: ${e?.message ?? inc.title}`,
-    e?.payload ? `原始日志:\n${tail(e.payload, 3000)}` : '',
-    d?.hypothesis ? `\n## 决策模型根因假设\n${d.hypothesis}` : '',
-    d?.suspected_files?.length ? `疑似文件: ${d.suspected_files.join(', ')}` : '',
-    repo.skills?.length ? `\n## 可用调查技能（先查线索再修复）\n${repo.skills.map(s => `- ${s.name}: ${s.description}`).join('\n')}\n这些技能位于 ${skillsDir(engine)}/，先阅读对应 SKILL.md 了解用法，按文档运行脚本核实根因（查数据、拉日志链路），不要仅凭单条报错猜测。脚本配置在 .devops-env.json。` : '',
-    reproActive(repo) ? `\n${REPRO_INSTRUCTIONS}` : '',
-    rulesBlock(repo) ? `\n${rulesBlock(repo)}` : '',
-    '',
-    '## 要求',
-    '1. 最小改动修复根因，不做无关重构，不新增依赖',
-    '2. 禁止执行任何 git 写操作（commit/push/reset/checkout/add/branch/stash 等），git 完全由外部系统管理，你只负责改代码和跑测试',
-    repo.test_cmd ? `3. 修复后运行 \`${repo.test_cmd}\` 确认通过` : '3. 尽量自行验证改动正确性',
-    repo.deny_paths.length ? `4. 禁止修改这些路径: ${repo.deny_paths.join(', ')}` : '',
-    `5. ${SUMMARY_FORMAT}`,
-    `6. ${NO_CHANGE_HINT}`,
-    canAsk ? `\n${ASK_INSTRUCTIONS}` : ''
-  ].filter(Boolean).join('\n')
+  const rules = rulesBlock(repo)
+  const skills = repo.skills?.length ? repo.skills.map(s => `- ${s.name}: ${s.description}`).join('\n') : ''
+  return L({
+    zh: [
+      '你是自动运维修复 Agent，请修复以下线上错误对应的代码缺陷。',
+      '',
+      `## 线上错误（服务: ${inc.service}，累计 ${inc.event_count} 次）`,
+      `错误信息: ${e?.message ?? inc.title}`,
+      e?.payload ? `原始日志:\n${tail(e.payload, 3000)}` : '',
+      d?.hypothesis ? `\n## 决策模型根因假设\n${d.hypothesis}` : '',
+      d?.suspected_files?.length ? `疑似文件: ${d.suspected_files.join(', ')}` : '',
+      skills ? `\n## 可用调查技能（先查线索再修复）\n${skills}\n这些技能位于 ${skillsDir(engine)}/，先阅读对应 SKILL.md 了解用法，按文档运行脚本核实根因（查数据、拉日志链路），不要仅凭单条报错猜测。脚本配置在 .devops-env.json。` : '',
+      reproActive(repo) ? `\n${REPRO_INSTRUCTIONS()}` : '',
+      rules ? `\n${rules}` : '',
+      '',
+      '## 要求',
+      '1. 最小改动修复根因，不做无关重构，不新增依赖',
+      '2. 禁止执行任何 git 写操作（commit/push/reset/checkout/add/branch/stash 等），git 完全由外部系统管理，你只负责改代码和跑测试',
+      repo.test_cmd ? `3. 修复后运行 \`${repo.test_cmd}\` 确认通过` : '3. 尽量自行验证改动正确性',
+      repo.deny_paths.length ? `4. 禁止修改这些路径: ${repo.deny_paths.join(', ')}` : '',
+      `5. ${summaryFormat()}`,
+      `6. ${noChangeHint()}`,
+      canAsk ? `\n${ASK_INSTRUCTIONS()}` : ''
+    ],
+    en: [
+      'You are an automated operations fixing agent. Fix the code defect behind the production error below.',
+      '',
+      `## Production error (service: ${inc.service}, ${inc.event_count} occurrence${inc.event_count === 1 ? '' : 's'} so far)`,
+      `Error message: ${e?.message ?? inc.title}`,
+      e?.payload ? `Raw log:\n${tail(e.payload, 3000)}` : '',
+      d?.hypothesis ? `\n## Root-cause hypothesis from the triage model\n${d.hypothesis}` : '',
+      d?.suspected_files?.length ? `Suspected files: ${d.suspected_files.join(', ')}` : '',
+      skills ? `\n## Investigation skills (gather evidence before fixing)\n${skills}\nThese skills live in ${skillsDir(engine)}/. Read each SKILL.md first, then run the scripts as documented to confirm the root cause (query data, follow the log trail). Don’t guess from a single error. Script settings are in .devops-env.json.` : '',
+      reproActive(repo) ? `\n${REPRO_INSTRUCTIONS()}` : '',
+      rules ? `\n${rules}` : '',
+      '',
+      '## Requirements',
+      '1. Fix the root cause with the smallest change. No unrelated refactoring, no new dependencies.',
+      '2. Don’t run any git write commands (commit, push, reset, checkout, add, branch, stash and so on). git is managed entirely by an external system; you only change code and run tests.',
+      repo.test_cmd ? `3. After fixing, run \`${repo.test_cmd}\` and make sure it passes` : '3. Verify the change yourself as well as you can',
+      repo.deny_paths.length ? `4. Don’t modify these paths: ${repo.deny_paths.join(', ')}` : '',
+      `5. ${summaryFormat()}`,
+      `6. ${noChangeHint()}`,
+      canAsk ? `\n${ASK_INSTRUCTIONS()}` : ''
+    ]
+  }).filter(Boolean).join('\n')
 }
 
 function checkGuardrails(diff: string, files: string[], repo: Repo): void {
   const maxLines = Number(getSetting('max_diff_lines')) || 400
   if (diff.split('\n').length > maxLines) {
-    throw new Error(`改动超过 ${maxLines} 行上限，转人工处理`)
+    throw new Error(L({ zh: `改动超过 ${maxLines} 行上限，转人工处理`, en: `The change exceeds the ${maxLines}-line limit, so it was escalated` }))
   }
   for (const pattern of repo.deny_paths) {
     const isMatch = picomatch(pattern, { dot: true })
     const hit = files.find(f => isMatch(f))
-    if (hit) throw new Error(`改动触及禁止路径 ${pattern}（文件 ${hit}）`)
+    if (hit) throw new Error(L({ zh: `改动触及禁止路径 ${pattern}（文件 ${hit}）`, en: `The change touches the protected path ${pattern} (file ${hit})` }))
   }
   const secrets = scanSecrets(diff)
-  if (secrets.length) throw new Error(`diff 中检测到疑似密钥: ${secrets.join(', ')}，已阻止提交`)
+  if (secrets.length) throw new Error(L({ zh: `diff 中检测到疑似密钥: ${secrets.join(', ')}，已阻止提交`, en: `The diff looks like it contains secrets: ${secrets.join(', ')}. The commit was blocked.` }))
 }
 
 // 引擎停下来提问时抛出，中断当前流程但保留 worktree 和会话
 class NeedDecision extends Error {
-  constructor(public ask: Ask, public sessionId: string) { super('等待人工选择') }
+  constructor(public ask: Ask, public sessionId: string) { super(L({ zh: '等待人工选择', en: 'Waiting for a human to choose' })) }
 }
 
 // 审查出任何问题都算不通过，宁可多让人看一眼
@@ -165,11 +203,12 @@ async function reviewChange(inc: Incident, repo: Repo, engine: EngineName, wt: s
     run.tokens += r.tokens
     updateRun(run.id, { cost: run.cost, tokens: run.tokens })
     if (await git.snapshot(wt) !== before) {
-      return { pass: false, errored: true, summary: '审查期间代码被改动，结论作废', issues: [] }
+      return { pass: false, errored: true, summary: L({ zh: '审查期间代码被改动，结论作废', en: 'The code changed during the review, so the verdict was discarded' }), issues: [] }
     }
     return parseVerdict(r.text)
   } catch (err) {
-    return { pass: false, errored: true, summary: `审查调用失败: ${err instanceof Error ? err.message : String(err)}`.slice(0, 600), issues: [] }
+    const msg = err instanceof Error ? err.message : String(err)
+    return { pass: false, errored: true, summary: L({ zh: `审查调用失败: ${msg}`, en: `The review call failed: ${msg}` }).slice(0, 600), issues: [] }
   }
 }
 
@@ -197,11 +236,14 @@ async function attackChange(ctx: {
       updateRun(run.id, { cost: run.cost, tokens: run.tokens })
       return r
     },
-    fixer: prompt => ctx.fixer(`${prompt}\n${SUMMARY_FORMAT}。`)
+    fixer: prompt => ctx.fixer(`${prompt}\n${summaryLine()}`)
   })
 }
 
-const NO_CHANGE_HINT = '如果核实后确认当前代码不需要修改（例如已经修复过，或问题出在配置、数据、环境上），不要硬改，在回复末尾输出 <no-change>依据</no-change>。'
+const noChangeHint = () => L({
+  zh: '如果核实后确认当前代码不需要修改（例如已经修复过，或问题出在配置、数据、环境上），不要硬改，在回复末尾输出 <no-change>依据</no-change>。',
+  en: 'If after checking you’re sure the current code doesn’t need changing (for example it’s already fixed, or the problem is in configuration, data or the environment), don’t force a change. End your reply with <no-change>your evidence</no-change>.'
+})
 
 // 引擎核实后认为不用改代码，交给人确认，不算修复失败
 class NoChange extends Error {}
@@ -209,31 +251,81 @@ class EmptyDiff extends Error {}
 
 // 独立核实 AI 声明的复现测试：修复后必须通过；业务代码换回修复前、只保留测试文件时必须失败，且失败方式与线上一致
 export async function checkRepro(inc: Incident, wt: string, decl: Declaration | null, changed: string[], timeoutSec: number, log: (l: string) => void): Promise<Repro> {
-  if (!decl) return { status: 'not_reproduced', reason: 'AI 没有说明复现情况' }
+  if (!decl) return { status: 'not_reproduced', reason: L({ zh: 'AI 没有说明复现情况', en: 'The AI didn’t report whether it reproduced the error' }) }
   if (decl.kind === 'no-repro') return { status: 'skipped', reason: decl.reason }
   if (decl.kind === 'invalid') return { status: 'not_reproduced', reason: decl.reason }
   const base = { command: decl.command, files: decl.files }
   if (!decl.files.some(f => changed.includes(f))) {
-    return { ...base, status: 'not_reproduced', reason: `声明的测试文件不在这次的改动里：${decl.files.join(', ')}` }
+    return { ...base, status: 'not_reproduced', reason: L({ zh: `声明的测试文件不在这次的改动里：${decl.files.join(', ')}`, en: `The declared test files aren’t part of this change: ${decl.files.join(', ')}` }) }
   }
   const e = eventsForIncident(inc.id, 1)[0]
   const sig = signatureOf(e?.message ?? inc.title, e?.payload ?? '')
   if (!sig.type && !sig.core) {
-    return { ...base, status: 'not_reproduced', reason: '线上报错里没有可核对的异常类型或错误信息，无法确认测试复现的是同一个问题' }
+    return {
+      ...base, status: 'not_reproduced', reason: L({
+        zh: '线上报错里没有可核对的异常类型或错误信息，无法确认测试复现的是同一个问题',
+        en: 'The production error has no exception type or message to compare, so there’s no way to confirm the test reproduces the same problem'
+      })
+    }
   }
-  log(`[repro] 修复后运行复现测试：${decl.command}`)
+  log(L({ zh: `[repro] 修复后运行复现测试：${decl.command}`, en: `[repro] Running the reproduction test after the fix: ${decl.command}` }))
   const fixed = await execShell(decl.command, { cwd: wt, timeout: timeoutSec * 1000 })
-  if (fixed.code === 127) return { ...base, status: 'not_reproduced', reason: '复现命令在服务器上找不到', output: tail(fixed.stdout + fixed.stderr, 6000) }
-  if (fixed.code !== 0) return { ...base, status: 'not_reproduced', reason: `修复后复现测试仍然失败（退出码 ${fixed.code}）`, output: tail(fixed.stdout + fixed.stderr, 6000) }
-  log('[repro] 业务代码换回修复前的版本，再运行一次…')
+  if (fixed.code === 127) return { ...base, status: 'not_reproduced', reason: L({ zh: '复现命令在服务器上找不到', en: 'The reproduction command wasn’t found on the server' }), output: tail(fixed.stdout + fixed.stderr, 6000) }
+  if (fixed.code !== 0) return { ...base, status: 'not_reproduced', reason: L({ zh: `修复后复现测试仍然失败（退出码 ${fixed.code}）`, en: `The reproduction test still fails after the fix (exit code ${fixed.code})` }), output: tail(fixed.stdout + fixed.stderr, 6000) }
+  log(L({ zh: '[repro] 业务代码换回修复前的版本，再运行一次…', en: '[repro] Switching the application code back to before the fix and running it again…' }))
   const before = await git.withBaseSources(wt, decl.files, () => execShell(decl.command, { cwd: wt, timeout: timeoutSec * 1000 }))
   const output = tail(before.stdout + before.stderr, 20000)
-  if (before.code === 0) return { ...base, status: 'not_reproduced', reason: '在修复前的代码上测试也能通过，没有复现出问题', output: tail(output, 6000) }
+  if (before.code === 0) return { ...base, status: 'not_reproduced', reason: L({ zh: '在修复前的代码上测试也能通过，没有复现出问题', en: 'The test also passes on the code before the fix, so the problem wasn’t reproduced' }), output: tail(output, 6000) }
   const miss = unmatched(sig, output)
   if (miss.length) {
-    return { ...base, status: 'not_reproduced', reason: `修复前测试失败了，但失败方式和线上不一致：输出里没有${miss.join('、')}`, output: tail(output, 6000) }
+    return {
+      ...base, status: 'not_reproduced', output: tail(output, 6000), reason: L({
+        zh: `修复前测试失败了，但失败方式和线上不一致：输出里没有${miss.join('、')}`,
+        en: `The test fails before the fix, but not the way production does: the output is missing ${miss.join(', ')}`
+      })
+    }
   }
-  return { ...base, status: 'reproduced', reason: `修复前失败，${describeSignature(sig)}与线上一致；修复后通过`, output: tail(output, 6000) }
+  return {
+    ...base, status: 'reproduced', output: tail(output, 6000), reason: L({
+      zh: `修复前失败，${describeSignature(sig)}与线上一致；修复后通过`,
+      en: `Fails before the fix the same way production does (${describeSignature(sig)}); passes after the fix`
+    })
+  }
+}
+
+function prBody(o: { inc: Incident; label: string; sessionId: string; repro: Repro | null; attack: Attack | null; verdict: Verdict | null; tested: boolean }): string {
+  const { inc, label, repro, attack, verdict } = o
+  const issues = verdict ? verdict.issues.map(i => `\n- ${i}`).join('') : ''
+  return L({
+    zh: [
+      `自动运维修复 incident \`${inc.id}\``,
+      '',
+      `- 服务: ${inc.service}`,
+      `- 错误: ${inc.title}`,
+      `- 累计事件: ${inc.event_count}`,
+      inc.decision?.hypothesis ? `- 根因假设: ${inc.decision.hypothesis}` : '',
+      `- ${label} 会话: ${o.sessionId}`,
+      repro ? `\n## 复现：${reproLabel(repro)}\n${repro.reason}${repro.command ? `\n\n复现命令：\`${repro.command}\`` : ''}${repro.files?.length ? `\n测试文件：${repro.files.map(f => `\`${f}\``).join('、')}` : ''}` : '',
+      attack ? attackSection(attack) : '',
+      verdict ? `\n## AI 审查：${verdict.pass ? '通过' : '未通过'}\n${verdict.summary}${issues}` : '',
+      '',
+      o.tested ? '验证命令已通过。请人工审查后合并。' : '仓库没有配置测试命令，改动未经测试。请人工审查后合并。'
+    ],
+    en: [
+      `Automated fix for incident \`${inc.id}\``,
+      '',
+      `- Service: ${inc.service}`,
+      `- Error: ${inc.title}`,
+      `- Events so far: ${inc.event_count}`,
+      inc.decision?.hypothesis ? `- Suspected root cause: ${inc.decision.hypothesis}` : '',
+      `- ${label} session: ${o.sessionId}`,
+      repro ? `\n## Reproduction: ${reproLabel(repro)}\n${repro.reason}${repro.command ? `\n\nReproduction command: \`${repro.command}\`` : ''}${repro.files?.length ? `\nTest files: ${repro.files.map(f => `\`${f}\``).join(', ')}` : ''}` : '',
+      attack ? attackSection(attack) : '',
+      verdict ? `\n## AI review: ${verdict.pass ? 'passed' : 'failed'}\n${verdict.summary}${issues}` : '',
+      '',
+      o.tested ? 'The check commands passed. Please review before merging.' : 'The repository has no test command, so this change is untested. Please review before merging.'
+    ]
+  }).filter(Boolean).join('\n')
 }
 
 async function processFix(inc: Incident): Promise<void> {
@@ -266,7 +358,7 @@ async function processFix(inc: Incident): Promise<void> {
   const excludes = (r: Repo) => ['.opencode/', '.devops-env.json', ...(engine === 'claude' ? (r.skills ?? []).map(s => `${skillsDir(engine)}/${s.name}/`) : [])]
 
   try {
-    if (!repo) throw new Error('事件未绑定仓库')
+    if (!repo) throw new Error(L({ zh: '事件未绑定仓库', en: 'The incident has no repository' }))
     const token = repoToken(repo)
     const timeoutSec = Number(getSetting('fix_timeout_sec')) || 1800
     const canAsk = () => getSetting('allow_questions') === '1' && repo.id !== SELFTEST_REPO_ID && asked < MAX_QUESTIONS
@@ -295,13 +387,17 @@ async function processFix(inc: Incident): Promise<void> {
       branch = inc.branch
       deleteQuestion(inc.id)
       setStatus(inc.id, 'fixing')
-      log(`[fix] 收到选择「${resume.answer}」，${label} 继续修复…`)
-      const reply = `问题：${resume.question}\n人工的决定：${resume.answer}\n请按这个决定完成修复（禁止执行任何 git 写操作）。${SUMMARY_FORMAT}。` +
-        (canAsk() ? '' : '之后不要再提问，自行判断。')
+      log(L({ zh: `[fix] 收到选择「${resume.answer}」，${label} 继续修复…`, en: `[fix] Got the choice “${resume.answer}”; ${label} carries on with the fix…` }))
+      const reply = L({
+        zh: `问题：${resume.question}\n人工的决定：${resume.answer}\n请按这个决定完成修复（禁止执行任何 git 写操作）。${summaryLine()}` +
+          (canAsk() ? '' : '之后不要再提问，自行判断。'),
+        en: `Question: ${resume.question}\nThe human’s decision: ${resume.answer}\nFinish the fix according to this decision (don’t run any git write commands). ${summaryLine()}` +
+          (canAsk() ? '' : ' Don’t ask any more questions; decide for yourself.')
+      })
       result = await callEngine(reply, run.session_id)
     } else {
       deleteQuestion(inc.id)
-      log(`[prepare] 拉取 ${repo.name} 最新代码…`)
+      log(L({ zh: `[prepare] 拉取 ${repo.name} 最新代码…`, en: `[prepare] Fetching the latest code of ${repo.name}…` }))
       cache = await git.ensureCache(repo, token)
       const created = await git.createWorktree(repo, cache, inc.id)
       wt = created.path
@@ -310,13 +406,17 @@ async function processFix(inc: Incident): Promise<void> {
       materializeSkills(wt, repo, skillsDir(engine))
       updateRun(run.id, { worktree: wt })
       updateIncident(inc.id, { branch, updated_at: ts() })
-      log(`[prepare] worktree: ${wt} 分支: ${branch}` + (repo.skills?.length ? `，物化 ${repo.skills.length} 个 skill` : ''))
+      const nSkills = repo.skills?.length ?? 0
+      log(L({
+        zh: `[prepare] worktree: ${wt} 分支: ${branch}` + (nSkills ? `，物化 ${nSkills} 个 skill` : ''),
+        en: `[prepare] worktree: ${wt} branch: ${branch}` + (nSkills ? `, ${nSkills} skill${nSkills === 1 ? '' : 's'} written out` : '')
+      }))
 
       setStatus(inc.id, 'fixing')
-      log(`[fix] 调用 ${label} 修复…`)
+      log(L({ zh: `[fix] 调用 ${label} 修复…`, en: `[fix] Calling ${label} to fix…` }))
       result = await callEngine(buildPrompt(inc, repo, engine, canAsk()))
     }
-    log(`[fix] ${label} 完成（tokens=${run.tokens} cost=$${run.cost.toFixed(4)}）`)
+    log(L({ zh: `[fix] ${label} 完成（tokens=${run.tokens} cost=$${run.cost.toFixed(4)}）`, en: `[fix] ${label} finished (tokens=${run.tokens} cost=$${run.cost.toFixed(4)})` }))
 
     const verifyTimeout = Number(getSetting('verify_timeout_sec')) || 900
     const maxAttempts = 3
@@ -333,7 +433,7 @@ async function processFix(inc: Incident): Promise<void> {
       let staged: { diff: string; files: string[] }
       try {
         staged = await git.stageAndDiff(wt)
-        if (!staged.diff.trim()) throw new EmptyDiff(`${label} 未产生任何代码改动`)
+        if (!staged.diff.trim()) throw new EmptyDiff(L({ zh: `${label} 未产生任何代码改动`, en: `${label} made no code changes` }))
         checkGuardrails(staged.diff, staged.files, repo)
       } catch (ge) {
         if (ge instanceof EmptyDiff) {
@@ -342,25 +442,29 @@ async function processFix(inc: Incident): Promise<void> {
           // 只中性地确认一次，反复催促会逼着引擎为改而改
           if (nudged) throw ge
           nudged = true
-          log('[guard] 没有代码改动，向引擎确认')
+          log(L({ zh: '[guard] 没有代码改动，向引擎确认', en: '[guard] No code changes; asking the engine to confirm' }))
           setStatus(inc.id, 'fixing')
-          result = await callEngine(`没有检测到任何代码改动。需要修改就动手改（禁止执行任何 git 写操作）。${NO_CHANGE_HINT}`, result.sessionId)
+          result = await callEngine(L({
+            zh: `没有检测到任何代码改动。需要修改就动手改（禁止执行任何 git 写操作）。${noChangeHint()}`,
+            en: `No code changes were detected. If a change is needed, make it (don’t run any git write commands). ${noChangeHint()}`
+          }), result.sessionId)
           continue
         }
         const gmsg = ge instanceof Error ? ge.message : String(ge)
+        const baselineLost = ge instanceof git.BaselineLost
         // 对抗测试让改动超出护栏（行数上限、疑似密钥）时只是不提交这些测试，不让修复引擎为此返工
         const prev = attack as Attack | null
-        if (prev?.files?.length && !/基线丢失|HEAD 无效/.test(gmsg)) {
+        if (prev?.files?.length && !baselineLost) {
           for (const f of prev.files) rmSync(join(wt, f), { force: true })
-          attack = { ...prev, files: [], dropped: [...(prev.dropped ?? []), ...prev.files], reason: `${prev.reason}（测试没有提交：${gmsg}）` }
+          attack = { ...prev, files: [], dropped: [...(prev.dropped ?? []), ...prev.files], reason: L({ zh: `${prev.reason}（测试没有提交：${gmsg}）`, en: `${prev.reason} (tests not committed: ${gmsg})` }) }
           updateRun(run.id, { attack: JSON.stringify(attack) })
-          log(`[attack] 对抗测试触发护栏，不提交这些测试：${gmsg}`)
+          log(L({ zh: `[attack] 对抗测试触发护栏，不提交这些测试：${gmsg}`, en: `[attack] The adversarial tests tripped a guardrail, so they won’t be committed: ${gmsg}` }))
           continue
         }
         attempt++
         if (attempt > maxAttempts) throw ge
-        if (/基线丢失|HEAD 无效/.test(gmsg)) {
-          log(`[recover] git 基线被破坏，重建 worktree 重新修复（第 ${attempt} 轮）`)
+        if (baselineLost) {
+          log(L({ zh: `[recover] git 基线被破坏，重建 worktree 重新修复（第 ${attempt} 轮）`, en: `[recover] The git baseline is broken; recreating the worktree and fixing again (round ${attempt})` }))
           const rc = await git.createWorktree(repo, cache, inc.id)
           wt = rc.path
           git.addExclude(cache, excludes(repo))
@@ -370,44 +474,50 @@ async function processFix(inc: Incident): Promise<void> {
           result = await callEngine(buildPrompt(inc, repo, engine, canAsk()))
           continue
         }
-        log(`[guard] 护栏拒绝，第 ${attempt} 轮喂回 AI 返修：${gmsg}`)
+        log(L({ zh: `[guard] 护栏拒绝，第 ${attempt} 轮喂回 AI 返修：${gmsg}`, en: `[guard] Rejected by a guardrail; sending it back to the AI (round ${attempt}): ${gmsg}` }))
         setStatus(inc.id, 'fixing')
-        result = await callEngine(`你的改动被护栏拒绝，请修正代码（禁止执行任何 git 写操作，git 由外部系统管理）。${SUMMARY_FORMAT}。\n${gmsg}`, result.sessionId)
+        result = await callEngine(L({
+          zh: `你的改动被护栏拒绝，请修正代码（禁止执行任何 git 写操作，git 由外部系统管理）。${summaryLine()}\n${gmsg}`,
+          en: `Your change was rejected by a guardrail. Fix the code (don’t run any git write commands; git is managed by an external system). ${summaryLine()}\n${gmsg}`
+        }), result.sessionId)
         continue
       }
       updateRun(run.id, { diff: staged.diff })
-      log(`[guard] 改动 ${staged.files.length} 个文件，${staged.diff.split('\n').length} 行，护栏通过`)
+      const nFiles = staged.files.length
+      const nLines = staged.diff.split('\n').length
+      log(L({ zh: `[guard] 改动 ${nFiles} 个文件，${nLines} 行，护栏通过`, en: `[guard] ${nFiles} file${nFiles === 1 ? '' : 's'}, ${nLines} lines changed; guardrails passed` }))
 
       setStatus(inc.id, 'verifying')
-      log('[verify] 运行验证命令…')
+      log(L({ zh: '[verify] 运行验证命令…', en: '[verify] Running the check commands…' }))
       const v = await runVerify(repo, wt, verifyTimeout)
       updateRun(run.id, { test_output: v.output })
       if (v.ok) {
-        log('[verify] 验证通过')
+        log(L({ zh: '[verify] 验证通过', en: '[verify] Checks passed' }))
         if (reproOn) {
           try {
             repro = await checkRepro(inc, wt, declared, staged.files, verifyTimeout, log)
           } catch (re) {
             // 工作区没还原就不能再往下提交；其他错误（如 git 版本太旧）只是核实没做成
             if (re instanceof git.WorktreeNotRestored) throw re
-            repro = { status: 'not_reproduced', reason: `复现核实出错：${re instanceof Error ? re.message : String(re)}`.slice(0, 600) }
+            const msg = re instanceof Error ? re.message : String(re)
+            repro = { status: 'not_reproduced', reason: L({ zh: `复现核实出错：${msg}`, en: `Reproduction check failed: ${msg}` }).slice(0, 600) }
           }
           updateRun(run.id, { repro: JSON.stringify(repro) })
-          log(`[repro] ${reproLabel(repro)}：${repro.reason}`)
+          log(`[repro] ${reproLabel(repro)}${L({ zh: '：', en: ': ' })}${repro.reason}`)
           // 核实不成立就让 AI 修正一次；它判断复现不了（skipped）就不再追问
           if (repro.status === 'not_reproduced' && !reproReworked) {
             reproReworked = true
             setStatus(inc.id, 'fixing')
             result = await callEngine(declared
-              ? `${reworkPrompt(repro.reason, repro.output ?? '')}\n${SUMMARY_FORMAT}。`
-              : `${MISSING_DECLARATION}${SUMMARY_FORMAT}。`, result.sessionId)
+              ? `${reworkPrompt(repro.reason, repro.output ?? '')}\n${summaryLine()}`
+              : `${MISSING_DECLARATION()}${L({ zh: '', en: ' ' })}${summaryLine()}`, result.sessionId)
             continue
           }
         }
         // 对抗测试只做一轮；之后测试文件或补修的改动要重新过护栏和验证
         if (attackOn && !attack) {
           setStatus(inc.id, 'reviewing')
-          log('[attack] 另开会话写对抗测试，专门找修复没覆盖到的情况…')
+          log(L({ zh: '[attack] 另开会话写对抗测试，专门找修复没覆盖到的情况…', en: '[attack] Writing adversarial tests in a separate session to find cases the fix missed…' }))
           try {
             attack = await attackChange({
               inc, repo, engine, wt, diff: staged.diff, run, repro, timeoutSec: verifyTimeout, log,
@@ -419,38 +529,52 @@ async function processFix(inc: Incident): Promise<void> {
             })
           } catch (ae) {
             if (ae instanceof NeedDecision) throw ae
-            attack = { status: 'errored', reason: `对抗测试出错：${ae instanceof Error ? ae.message : String(ae)}`.slice(0, 600) }
+            const msg = ae instanceof Error ? ae.message : String(ae)
+            attack = { status: 'errored', reason: L({ zh: `对抗测试出错：${msg}`, en: `Adversarial tests failed to run: ${msg}` }).slice(0, 600) }
           }
           updateRun(run.id, { attack: JSON.stringify(attack) })
-          log(`[attack] ${attackLabel(attack)}：${attack.reason}`)
+          log(`[attack] ${attackLabel(attack)}${L({ zh: '：', en: ': ' })}${attack.reason}`)
           if (attack.status !== 'skipped') continue
         }
         if (getSetting('review_enabled') !== '1') break
         setStatus(inc.id, 'reviewing')
-        log('[review] 另开会话审查改动…')
+        log(L({ zh: '[review] 另开会话审查改动…', en: '[review] Reviewing the change in a separate session…' }))
         verdict = await reviewChange(inc, repo, engine, wt, staged.diff, run, repro, attack)
         updateRun(run.id, { review: JSON.stringify(verdict) })
-        log(`[review] ${verdict.pass ? '通过' : '未通过'}：${verdict.summary}${verdict.issues.map(i => `\n  - ${i}`).join('')}`)
+        const verdictLabel = verdict.pass ? L({ zh: '通过', en: 'Passed' }) : L({ zh: '未通过', en: 'Failed' })
+        log(`[review] ${verdictLabel}${L({ zh: '：', en: ': ' })}${verdict.summary}${verdict.issues.map(i => `\n  - ${i}`).join('')}`)
         // 有具体意见就让修复引擎返工一次；审查本身出错则没什么可返工的
         if (verdict.pass || verdict.errored || reworked) break
         reworked = true
         setStatus(inc.id, 'fixing')
-        result = await callEngine(`代码审查未通过，请据此修正（禁止执行任何 git 写操作）。如果认为某条意见不成立，保留原实现并说明理由。${SUMMARY_FORMAT}。\n${verdict.summary}\n${verdict.issues.map(i => `- ${i}`).join('\n')}`, result.sessionId)
+        const findings = `${verdict.summary}\n${verdict.issues.map(i => `- ${i}`).join('\n')}`
+        result = await callEngine(L({
+          zh: `代码审查未通过，请据此修正（禁止执行任何 git 写操作）。如果认为某条意见不成立，保留原实现并说明理由。${summaryLine()}\n${findings}`,
+          en: `The code review didn’t pass. Fix the code based on it (don’t run any git write commands). If you think a point is wrong, keep the original implementation and explain why. ${summaryLine()}\n${findings}`
+        }), result.sessionId)
         continue
       }
       // 缺命令是服务器环境问题，让引擎返修没有意义
-      if (v.missing) throw new Error(`验证命令在服务器上跑不起来（找不到命令），请在服务器安装所需工具或修改验证命令。本次改动没有提交，可在下方「代码改动」查看。\n${tail(v.output, 600)}`)
+      if (v.missing) {
+        throw new Error(L({
+          zh: '验证命令在服务器上跑不起来（找不到命令），请在服务器安装所需工具或修改验证命令。本次改动没有提交，可在下方「代码改动」查看。',
+          en: 'The check commands can’t run on the server (command not found). Install the tools they need on the server, or change the check commands. This change wasn’t committed; you can see it under “Code changes” below.'
+        }) + `\n${tail(v.output, 600)}`)
+      }
       attempt++
-      if (attempt > maxAttempts) throw new Error(`验证失败（已重试 ${maxAttempts} 轮）:\n${tail(v.output, 1500)}`)
-      log(`[verify] 未通过，第 ${attempt} 轮喂回 AI 返修…`)
+      if (attempt > maxAttempts) throw new Error(L({ zh: `验证失败（已重试 ${maxAttempts} 轮）:`, en: `Checks failed (after ${maxAttempts} retries):` }) + `\n${tail(v.output, 1500)}`)
+      log(L({ zh: `[verify] 未通过，第 ${attempt} 轮喂回 AI 返修…`, en: `[verify] Checks failed; sending it back to the AI (round ${attempt})…` }))
       setStatus(inc.id, 'fixing')
-      result = await callEngine(`验证未通过，请继续修复直到通过（禁止执行任何 git 写操作）。${SUMMARY_FORMAT}。验证输出:\n${tail(v.output, 4000)}`, result.sessionId)
+      result = await callEngine(L({
+        zh: `验证未通过，请继续修复直到通过（禁止执行任何 git 写操作）。${summaryLine()}验证输出:`,
+        en: `The checks failed. Keep fixing until they pass (don’t run any git write commands). ${summaryLine()} Check output:`
+      }) + `\n${tail(v.output, 4000)}`, result.sessionId)
     }
 
     setStatus(inc.id, 'committing')
     const message = `fix(${inc.service}): ${inc.title.slice(0, 80)}\n\nautofix-incident: ${inc.id}\nevents: ${inc.event_count}`
     await git.commit(wt, message)
-    log('[commit] 已提交')
+    log(L({ zh: '[commit] 已提交', en: '[commit] Committed' }))
     audit(inc.id, 'change_summary', { note: summaryOf(result.text), commit: await git.headSha(wt) })
 
     const forge = forgeOf(repo)
@@ -460,45 +584,43 @@ async function processFix(inc: Incident): Promise<void> {
     // 直推主分支要同时满足：审查通过、配了测试命令（否则没有任何自动化验证兜底）、开启复现时确实复现了、对抗测试没有争议
     const direct = repo.policy === 'direct' && approved && !!repo.test_cmd.trim() && reproduced && undisputed
     if (repo.policy === 'direct' && !direct) {
-      const why = !approved ? 'AI 审查未通过' : !repo.test_cmd.trim() ? '仓库没有配置测试命令' : !reproduced ? '没有复现出线上错误' : '对抗测试有争议'
-      audit(inc.id, 'direct_downgraded', { note: `${why}，没有推到主分支，改为提交分支待人工合并` })
-      log(`[push] ${why}，不直推主分支`)
+      const why = !approved ? L({ zh: 'AI 审查未通过', en: 'The AI review failed' })
+        : !repo.test_cmd.trim() ? L({ zh: '仓库没有配置测试命令', en: 'The repository has no test command' })
+          : !reproduced ? L({ zh: '没有复现出线上错误', en: 'The production error wasn’t reproduced' })
+            : L({ zh: '对抗测试有争议', en: 'The adversarial tests are disputed' })
+      audit(inc.id, 'direct_downgraded', {
+        note: L({ zh: `${why}，没有推到主分支，改为提交分支待人工合并`, en: `${why}, so nothing was pushed to the default branch. A branch was pushed for a human to merge instead.` })
+      })
+      log(L({ zh: `[push] ${why}，不直推主分支`, en: `[push] ${why}; not pushing to the default branch` }))
     }
     if (direct) {
       await git.push(wt, repo, token, repo.default_branch)
-      log(`[push] 已直接推送到 ${repo.default_branch}`)
+      log(L({ zh: `[push] 已直接推送到 ${repo.default_branch}`, en: `[push] Pushed directly to ${repo.default_branch}` }))
       updateIncident(inc.id, { pr_url: '', updated_at: ts() })
       setStatus(inc.id, 'pushed', DIRECT_PUSH_NOTE)
     } else {
       await git.push(wt, repo, token, branch)
-      log(`[push] 已推送分支 ${branch}`)
+      log(L({ zh: `[push] 已推送分支 ${branch}`, en: `[push] Pushed branch ${branch}` }))
       if (forge?.kind && token) {
         const url = await openPullRequest(forge, token, {
-          title: `[autofix]${approved ? '' : '[审查未通过]'} ${inc.service}: ${inc.title.slice(0, 60)}`,
+          title: `[autofix]${approved ? '' : L({ zh: '[审查未通过]', en: '[review failed]' })} ${inc.service}: ${inc.title.slice(0, 60)}`,
           head: branch,
           base: repo.default_branch,
-          body: [
-            `自动运维修复 incident \`${inc.id}\``,
-            '',
-            `- 服务: ${inc.service}`,
-            `- 错误: ${inc.title}`,
-            `- 累计事件: ${inc.event_count}`,
-            inc.decision?.hypothesis ? `- 根因假设: ${inc.decision.hypothesis}` : '',
-            `- ${label} 会话: ${result.sessionId}`,
-            repro ? `\n## 复现：${reproLabel(repro)}\n${repro.reason}${repro.command ? `\n\n复现命令：\`${repro.command}\`` : ''}${repro.files?.length ? `\n测试文件：${repro.files.map(f => `\`${f}\``).join('、')}` : ''}` : '',
-            attack ? attackSection(attack) : '',
-            verdict ? `\n## AI 审查：${verdict.pass ? '通过' : '未通过'}\n${verdict.summary}${verdict.issues.map(i => `\n- ${i}`).join('')}` : '',
-            '',
-            repo.test_cmd.trim() ? '验证命令已通过。请人工审查后合并。' : '仓库没有配置测试命令，改动未经测试。请人工审查后合并。'
-          ].filter(Boolean).join('\n')
+          body: prBody({ inc, label, sessionId: result.sessionId, repro, attack, verdict, tested: !!repo.test_cmd.trim() })
         })
         updateIncident(inc.id, { pr_url: url, updated_at: ts() })
         setStatus(inc.id, 'pr_opened', url)
         log(`[pr] ${url}`)
       } else {
         setStatus(inc.id, 'pushed', forge?.kind
-          ? `未配置 ${FORGE_LABEL[forge.kind]} 访问令牌，仅推送分支，没有开${prNoun(forge.kind)}`
-          : '没有识别出代码平台（可在仓库设置里指定 GitHub / GitLab / Gitea），仅推送分支')
+          ? L({
+            zh: `未配置 ${FORGE_LABEL[forge.kind]} 访问令牌，仅推送分支，没有开${prNoun(forge.kind)}`,
+            en: `No ${FORGE_LABEL[forge.kind]} access token is configured, so only the branch was pushed and no ${prNoun(forge.kind)} was opened`
+          })
+          : L({
+            zh: '没有识别出代码平台（可在仓库设置里指定 GitHub / GitLab / Gitea），仅推送分支',
+            en: 'Couldn’t tell which code host this is (you can set GitHub, GitLab or Gitea in the repository settings), so only the branch was pushed'
+          }))
       }
     }
     bumpRepoFailure(repo.id, false)
@@ -513,9 +635,12 @@ async function processFix(inc: Incident): Promise<void> {
       return
     }
     if (e instanceof NoChange) {
-      log(`[fix] ${label} 判断无需修改代码：${e.message}`)
+      log(L({ zh: `[fix] ${label} 判断无需修改代码：${e.message}`, en: `[fix] ${label} decided the code doesn’t need changing: ${e.message}` }))
       updateRun(run.id, { status: 'no_change' })
-      setStatus(inc.id, 'escalated', `AI 判断无需修改代码，请确认后关闭事件。依据：${e.message}`)
+      setStatus(inc.id, 'escalated', L({
+        zh: `AI 判断无需修改代码，请确认后关闭事件。依据：${e.message}`,
+        en: `The AI decided the code doesn’t need changing. Check, then close the incident. Evidence: ${e.message}`
+      }))
       succeeded = true // 现场没有改动，可以清掉
       return
     }
@@ -553,7 +678,7 @@ export function skipIncident(id: string): boolean {
   const inc = getIncident(id)
   if (!inc || [...ACTIVE_STATUSES, 'triaging'].includes(inc.status)) return false
   abandonQuestion(inc)
-  setStatus(id, 'skipped', '人工跳过')
+  setStatus(id, 'skipped', L({ zh: '人工跳过', en: 'Skipped by a human' }))
   return true
 }
 
@@ -561,7 +686,7 @@ export function resolveIncident(id: string): boolean {
   const inc = getIncident(id)
   if (!inc || [...ACTIVE_STATUSES, 'triaging'].includes(inc.status)) return false
   abandonQuestion(inc)
-  setStatus(id, 'resolved', '人工关闭')
+  setStatus(id, 'resolved', L({ zh: '人工关闭', en: 'Closed by a human' }))
   return true
 }
 export function answerQuestion(id: string, answer: string): boolean {
@@ -569,7 +694,7 @@ export function answerQuestion(id: string, answer: string): boolean {
   const q = getQuestion(id)
   if (!inc || inc.status !== 'waiting' || !q || !answer.trim()) return false
   saveQuestion({ ...q, answer: answer.trim().slice(0, 1000) })
-  setStatus(id, 'queued', `人工选择：${answer.trim().slice(0, 200)}`)
+  setStatus(id, 'queued', L({ zh: '人工选择：', en: 'Human choice: ' }) + answer.trim().slice(0, 200))
   return true
 }
 
@@ -578,7 +703,7 @@ export function abandonQuestion(inc: Incident): void {
   const q = getQuestion(inc.id)
   if (!q) return
   const run = runsForIncident(inc.id).find(r => r.id === q.run_id)
-  if (run?.status === 'waiting') updateRun(run.id, { status: 'failed', error: '提问未回答，事件已被关闭' })
+  if (run?.status === 'waiting') updateRun(run.id, { status: 'failed', error: L({ zh: '提问未回答，事件已被关闭', en: 'The question went unanswered and the incident was closed' }) })
   if (run?.worktree && inc.repo_id) void git.removeWorktree(git.cachePath(inc.repo_id), run.worktree)
   deleteQuestion(inc.id)
 }

@@ -6,6 +6,7 @@ import { getSetting } from './db.js'
 import { emitHealth, runLog } from './bus.js'
 import { tail } from './util.js'
 import { toolDetail } from './claude.js'
+import { L, lang } from './i18n.js'
 import type { ChatEvent, ChatHooks } from './chat.js'
 import type { AppConfig } from './types.js'
 
@@ -56,7 +57,7 @@ function mcpConfig(): Record<string, unknown> {
   return {
     'devops-author': {
       type: 'local',
-      command: ['node', join(here, 'mcp-author.js'), '--api', apiBase, '--token', internalToken, '--cwd', join(dataRoot, 'authoring')],
+      command: ['node', join(here, 'mcp-author.js'), '--api', apiBase, '--token', internalToken, '--cwd', join(dataRoot, 'authoring'), '--lang', lang()],
       enabled: true
     }
   }
@@ -137,7 +138,8 @@ function engineConfig(): { sig: string; env: Record<string, string> } {
     const configFile = join(confDir, 'opencode.json')
     writeFileSync(configFile, JSON.stringify(cfgObj, null, 2))
     return {
-      sig: JSON.stringify(cfgObj),
+      // 签名不含 mcp：其中只有内容语言会变，改语言不应该重启引擎、打断正在跑的修复，下次重启时生效
+      sig: JSON.stringify({ ...cfgObj, mcp: undefined }),
       env: { XDG_CONFIG_HOME: confDir, OPENCODE_DATA_DIR: dataDir, OPENCODE_CONFIG: configFile }
     }
   }
@@ -187,7 +189,7 @@ export async function ensureRunning(): Promise<void> {
       }
       await new Promise(r => setTimeout(r, 500))
     }
-    throw new Error(`opencode serve 启动超时: ${tail(procLog.join('\n'), 500)}`)
+    throw new Error(L({ zh: `opencode serve 启动超时: ${tail(procLog.join('\n'), 500)}`, en: `opencode serve timed out starting: ${tail(procLog.join('\n'), 500)}` }))
   })().finally(() => { starting = null })
   return starting
 }
@@ -260,7 +262,10 @@ function handleEvent(raw: any): void {
         headers: headers(),
         body: JSON.stringify({
           reply: 'reject',
-          message: `无人值守运行，没人能确认「${props.permission}」权限，已自动拒绝。请换一种不需要该权限的做法，例如只在当前工作目录内操作。`
+          message: L({
+            zh: `无人值守运行，没人能确认「${props.permission}」权限，已自动拒绝。请换一种不需要该权限的做法，例如只在当前工作目录内操作。`,
+            en: `This run is unattended and nobody can approve the "${props.permission}" permission, so it was rejected automatically. Find an approach that doesn’t need it, for example by working only inside the current working directory.`
+          })
         })
       }).catch(() => {})
       break
@@ -322,7 +327,10 @@ export async function runFix(opts: {
       headers: headers(),
       body: JSON.stringify({ title: opts.title ?? 'autofix' })
     })
-    if (!res.ok) throw new Error(`创建 opencode 会话失败 HTTP ${res.status}: ${tail(await res.text(), 300)}`)
+    if (!res.ok) {
+      const body = tail(await res.text(), 300)
+      throw new Error(L({ zh: `创建 opencode 会话失败 HTTP ${res.status}: ${body}`, en: `Couldn’t create an opencode session: HTTP ${res.status}: ${body}` }))
+    }
     sessionId = (await res.json() as any).id
   }
   const w = watch(sessionId!, { route: { runId: opts.runId, incidentId: opts.incidentId } })
@@ -343,13 +351,16 @@ export async function runFix(opts: {
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(opts.timeoutSec * 1000)
     })
-    if (!res.ok) throw new Error(`opencode 消息失败 HTTP ${res.status}: ${tail(await res.text(), 300)}`)
+    if (!res.ok) {
+      const body = tail(await res.text(), 300)
+      throw new Error(L({ zh: `opencode 消息失败 HTTP ${res.status}: ${body}`, en: `opencode message failed: HTTP ${res.status}: ${body}` }))
+    }
     const json = await res.json() as any
     settle(w, json.parts)
     if (json.info?.error) {
       const err = json.info.error
       const detail = err?.data?.message ?? err?.message ?? JSON.stringify(err)
-      throw new Error(`OpenCode 模型调用失败: ${tail(String(detail), 400)}`)
+      throw new Error(L({ zh: `OpenCode 模型调用失败: ${tail(String(detail), 400)}`, en: `OpenCode model call failed: ${tail(String(detail), 400)}` }))
     }
     const text = (json.parts ?? []).filter((p: any) => p.type === 'text').map((p: any) => p.text).join('\n')
     const cost = Number(json.info?.cost ?? 0)
@@ -381,7 +392,7 @@ export async function testEngine(): Promise<EngineTestResult> {
     if (!sres.ok) return { ok: false, error: `创建会话失败 HTTP ${sres.status}: ${tail(await sres.text(), 200)}` }
     const sid = (await sres.json() as any).id
 
-    const body: Record<string, unknown> = { parts: [{ type: 'text', text: '只回复两个字：你好' }] }
+    const body: Record<string, unknown> = { parts: [{ type: 'text', text: L({ zh: '只回复两个字：你好', en: 'Reply with just: hello' }) }] }
     const modelSetting = getSetting('opencode_model')
     if (modelSetting.includes('/')) {
       const idx = modelSetting.indexOf('/')
@@ -414,12 +425,12 @@ export async function authorChat(message: string, existingSid: string | null | u
   let first = false
   if (!sid) {
     const r = await fetch(`${base()}/session?${dq}`, { method: 'POST', headers: headers(), body: JSON.stringify({ title: 'tool-author' }) })
-    if (!r.ok) throw new Error(`创建创作会话失败 HTTP ${r.status}`)
+    if (!r.ok) throw new Error(L({ zh: `创建创作会话失败 HTTP ${r.status}`, en: `Couldn’t create the assistant session: HTTP ${r.status}` }))
     sid = (await r.json() as any).id
     first = true
   }
   hooks.onSession(sid!)
-  const text = first ? `${AUTHOR_GUIDE}\n\n====\n用户请求：${message}` : message
+  const text = first ? authorPrompt(authorGuide('opencode', '.opencode/skills'), message) : message
   const w = watch(sid!, {
     sink: e => {
       // 用户消息已在事件处理里跳过，这里再防一道回放的提示词
@@ -435,7 +446,10 @@ export async function authorChat(message: string, existingSid: string | null | u
       body: JSON.stringify({ parts: [{ type: 'text', text }] }),
       signal: hooks.signal
     })
-    if (!res.ok) throw new Error(`聊天失败 HTTP ${res.status}: ${tail(await res.text(), 200)}`)
+    if (!res.ok) {
+      const body = tail(await res.text(), 200)
+      throw new Error(L({ zh: `聊天失败 HTTP ${res.status}: ${body}`, en: `Chat failed: HTTP ${res.status}: ${body}` }))
+    }
     const j = await res.json() as any
     settle(w, j.parts)
     if (j.info?.error) {
@@ -447,8 +461,11 @@ export async function authorChat(message: string, existingSid: string | null | u
     watched.delete(sid!)
   }
 }
-export const AUTHOR_GUIDE = `你是 healloop 运维系统的「技能创作助手」。用户会让你给某个仓库创建调查技能（skill）。
-skill = 说明文档(doc) + 脚本(script)，修复时以 opencode 原生技能形式提供给 AI（.opencode/skills/<name>/SKILL.md + script.mjs）。
+// 助手的说明，会话第一条消息时附在用户请求前面。engineName 和 skills 随编码引擎变（opencode / Claude Code）
+export function authorGuide(engineName: string, skills: string): string {
+  return L({
+    zh: `你是 healloop 运维系统的「技能创作助手」。用户会让你给某个仓库创建调查技能（skill）。
+skill = 说明文档(doc) + 脚本(script)，修复时以 ${engineName} 原生技能形式提供给 AI（${skills}/<name>/SKILL.md + script.mjs）。
 你拥有 devops-author MCP 工具集：
 - list_repos：列出仓库（id/name/已有技能/env变量名）
 - get_env_keys：查某仓库已有的环境变量名
@@ -462,7 +479,33 @@ skill = 说明文档(doc) + 脚本(script)，修复时以 opencode 原生技能�
 - 把结果打印到 stdout（console.log），出错非零退出
 - 脚本应只读、健壮、有超时意识
 
-doc 约定（Markdown）：写清用途、何时用、如何运行（node .opencode/skills/<name>/script.mjs '<JSON参数>'）、参数说明、需要哪些环境变量、示例。
+doc 约定（Markdown）：写清用途、何时用、如何运行（node ${skills}/<name>/script.mjs '<JSON参数>'）、参数说明、需要哪些环境变量、示例。
 
 工作流程：理解需求 → list_repos 找目标仓库 → 写 doc 和 script → register_skill 注册 → 用 set_env 设置所需环境变量（凭据可占位）→ test_skill 验证（缺凭据则说明需用户补全）。
-回答用中文，简洁说明创建了什么技能、需要哪些环境变量。`
+用用户提问的语言回答（通常是中文），简洁说明创建了什么技能、需要哪些环境变量。`,
+    en: `You are the "skill authoring assistant" of the healloop ops system. Users ask you to create investigation skills for a repository.
+A skill = a doc + a script. During fixes it is given to the AI as a ${engineName} native skill (${skills}/<name>/SKILL.md + script.mjs).
+You have the devops-author MCP tools:
+- list_repos: list repositories (id/name/existing skills/env variable names)
+- get_env_keys: list a repository’s existing environment variable names
+- set_env: set an environment variable on a repository (put the URLs, keys, index names and other parameters a skill needs here)
+- register_skill: register a skill (name/description/doc/script)
+- test_skill: run a skill script with arguments to check that it works
+
+Script conventions (Node.js ESM, file name script.mjs):
+- Read the repository’s environment variables from .devops-env.json in the working directory: JSON.parse(require('fs').readFileSync('.devops-env.json','utf8'))
+- Read the JSON arguments string from process.argv[2]: JSON.parse(process.argv[2] || '{}')
+- Print the result to stdout (console.log); exit non-zero on errors
+- Scripts should be read-only, robust and mindful of timeouts
+
+Doc conventions (Markdown): say what it is for, when to use it, how to run it (node ${skills}/<name>/script.mjs '<JSON arguments>'), the parameters, which environment variables it needs, and an example.
+
+Workflow: understand the request → find the target repository with list_repos → write the doc and script → register it with register_skill → set the needed environment variables with set_env (credentials can be placeholders) → check it with test_skill (if credentials are missing, say that the user needs to fill them in).
+Reply in the language the user writes in. Briefly say which skill you created and which environment variables it needs.`
+  })
+}
+
+// 会话第一条消息：说明 + 用户请求
+export function authorPrompt(guide: string, message: string): string {
+  return `${guide}\n\n====\n${L({ zh: '用户请求：', en: 'User request: ' })}${message}`
+}
