@@ -3,6 +3,7 @@ import { useBlocker } from '@tanstack/react-router'
 import { RadioGroup, Select as SelectPrimitive, Switch as SwitchPrimitive } from 'radix-ui'
 import { Check, ChevronDown, Copy, X } from 'lucide-react'
 import { toast } from 'sonner'
+import { t } from '@/i18n'
 import { cn, copyText } from '@/lib/utils'
 import { Button } from './button'
 import { ConfirmDialog } from './menu'
@@ -66,7 +67,7 @@ export function FormSelect({ id, value, onChange, options, placeholder }: {
       </SelectPrimitive.Trigger>
       <SelectPrimitive.Portal>
         <SelectPrimitive.Content position="popper" sideOffset={6}
-          className="z-50 max-h-80 min-w-(--radix-select-trigger-width) overflow-hidden rounded-xl border border-line-strong bg-surface-2 p-1 text-[13px] shadow-2xl shadow-black/50">
+          className="z-50 max-h-80 min-w-(--radix-select-trigger-width) overflow-hidden rounded-xl border border-line-strong bg-surface-2 p-1 text-[13px] shadow-2xl shadow-shade">
           <SelectPrimitive.Viewport>
             {options.map(o => (
               <SelectPrimitive.Item key={o.value || NONE} value={o.value || NONE}
@@ -131,12 +132,12 @@ export function TagInput({ id, value, onChange, placeholder, mono }: {
       {value.map(v => (
         <span key={v} className={cn('inline-flex h-6 items-center gap-1 rounded-md bg-surface-3 pr-1 pl-2 text-xs text-fg', mono && 'font-mono')}>
           {v}
-          <button type="button" aria-label={`移除 ${v}`} onClick={() => onChange(value.filter(x => x !== v))}
+          <button type="button" aria-label={t('移除 {v}', { v })} onClick={() => onChange(value.filter(x => x !== v))}
             className="grid size-4 place-items-center rounded text-fg-3 hover:bg-surface-2 hover:text-fg"><X className="size-3" /></button>
         </span>
       ))}
       <input id={id} value={draft} onChange={e => setDraft(e.target.value)} onKeyDown={onKey} onBlur={() => draft.trim() && add(draft)}
-        onPaste={e => { const t = e.clipboardData.getData('text'); if (/[,，\n]/.test(t)) { e.preventDefault(); add(t) } }}
+        onPaste={e => { const text = e.clipboardData.getData('text'); if (/[,，\n]/.test(text)) { e.preventDefault(); add(text) } }}
         placeholder={value.length ? '' : placeholder}
         className={cn('h-6 min-w-24 flex-1 bg-transparent px-1.5 text-[13px] outline-none placeholder:text-fg-3', mono && 'font-mono text-xs')} />
     </div>
@@ -149,7 +150,7 @@ export function useCopy() {
     if (await copyText(text)) {
       setCopied(key)
       setTimeout(() => setCopied(c => c === key ? '' : c), 1500)
-    } else toast.error('复制失败，请手动选中复制')
+    } else toast.error(t('复制失败，请手动选中复制'))
   }
   return { copied, copy }
 }
@@ -161,22 +162,22 @@ export function CopyField({ value, label, id }: { value: string; label: string; 
     <div className="flex min-w-0 gap-2">
       <input id={id} readOnly value={value} aria-label={label} onFocus={e => e.currentTarget.select()}
         className={cn(inputClass, 'h-9 min-w-0 flex-1 font-mono text-xs text-fg-2')} />
-      <Button onClick={() => copy(value)} aria-label={`复制${label}`}>
-        {copied === value ? <Check className="text-ok" /> : <Copy />}{copied === value ? '已复制' : '复制'}
+      <Button onClick={() => copy(value)} aria-label={t('复制{label}', { label })}>
+        {copied === value ? <Check className="text-ok" /> : <Copy />}{copied === value ? t('已复制') : t('复制')}
       </Button>
     </div>
   )
 }
 
 // 代码块：右上角复制
-export function CodeBlock({ code, label = '代码' }: { code: string; label?: string }) {
+export function CodeBlock({ code, label = t('代码') }: { code: string; label?: string }) {
   const { copied, copy } = useCopy()
   return (
     <div className="group relative">
-      <pre className="m-0 max-h-96 overflow-auto rounded-lg border border-line bg-bg p-3.5 pr-20 font-mono text-xs leading-relaxed text-[#d4d4d8]">{code}</pre>
-      <Button size="sm" variant="ghost" onClick={() => copy(code)} aria-label={`复制${label}`}
+      <pre className="m-0 max-h-96 overflow-auto rounded-lg border border-line bg-bg p-3.5 pr-20 font-mono text-xs leading-relaxed text-fg-soft">{code}</pre>
+      <Button size="sm" variant="ghost" onClick={() => copy(code)} aria-label={t('复制{label}', { label })}
         className="absolute top-2 right-2 h-7 bg-surface-2/80 px-2 text-xs backdrop-blur">
-        {copied === code ? <Check className="text-ok" /> : <Copy />}{copied === code ? '已复制' : '复制'}
+        {copied === code ? <Check className="text-ok" /> : <Copy />}{copied === code ? t('已复制') : t('复制')}
       </Button>
     </div>
   )
@@ -197,17 +198,17 @@ export function SaveBar({ dirty, saving, onSave, onReset, error }: {
       <div aria-hidden={!dirty}
         className={cn('pointer-events-none sticky bottom-4 z-20 mt-2 flex justify-center transition-all duration-200',
           dirty ? 'translate-y-0 opacity-100' : 'invisible translate-y-3 opacity-0')}>
-        <div role="region" aria-label="未保存的修改"
-          className="pointer-events-auto flex w-full max-w-xl flex-wrap items-center gap-3 rounded-xl border border-line-strong bg-surface-2/95 py-2.5 pr-2.5 pl-4 shadow-2xl shadow-black/60 backdrop-blur">
+        <div role="region" aria-label={t('未保存的修改')}
+          className="pointer-events-auto flex w-full max-w-xl flex-wrap items-center gap-3 rounded-xl border border-line-strong bg-surface-2/95 py-2.5 pr-2.5 pl-4 shadow-2xl shadow-shade backdrop-blur">
           <span className="min-w-0 flex-1 text-[13px]">
-            {error ? <span className="text-bad">{error}</span> : <span className="text-fg-2">有修改还没保存</span>}
+            {error ? <span className="text-bad">{error}</span> : <span className="text-fg-2">{t('有修改还没保存')}</span>}
           </span>
-          <Button variant="ghost" size="sm" onClick={onReset} disabled={saving}>撤销</Button>
-          <Button variant="primary" size="sm" onClick={onSave} disabled={saving}>{saving ? '保存中…' : '保存修改'}</Button>
+          <Button variant="ghost" size="sm" onClick={onReset} disabled={saving}>{t('撤销@@discard')}</Button>
+          <Button variant="primary" size="sm" onClick={onSave} disabled={saving}>{saving ? t('保存中…') : t('保存修改')}</Button>
         </div>
       </div>
       <ConfirmDialog open={blocker.status === 'blocked'} onOpenChange={o => { if (!o) blocker.reset?.() }}
-        title="有修改还没保存" description="离开后这些修改会丢掉。" confirmText="不保存，离开" danger
+        title={t('有修改还没保存')} description={t('离开后这些修改会丢掉。')} confirmText={t('不保存，离开')} danger
         onConfirm={() => blocker.proceed?.()} />
     </>
   )
@@ -223,9 +224,9 @@ export function SecretInput({ id, value, onChange, saved, placeholder }: {
       <Input id={id} type="password" autoComplete="new-password" className="min-w-0 flex-1"
         value={value === '***' ? '' : value}
         onChange={e => onChange(e.target.value || (saved ? '***' : ''))}
-        placeholder={value === '***' ? '已保存。输入新值可替换' : cleared ? '保存后会清除' : placeholder} />
-      {saved && value === '***' && <Button variant="ghost" onClick={() => onChange('')}>清除</Button>}
-      {cleared && <Button variant="ghost" onClick={() => onChange('***')}>撤销清除</Button>}
+        placeholder={value === '***' ? t('已保存。输入新值可替换') : cleared ? t('保存后会清除') : placeholder} />
+      {saved && value === '***' && <Button variant="ghost" onClick={() => onChange('')}>{t('清除')}</Button>}
+      {cleared && <Button variant="ghost" onClick={() => onChange('***')}>{t('撤销清除')}</Button>}
     </div>
   )
 }

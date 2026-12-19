@@ -5,6 +5,7 @@ import { AlertTriangle, ArrowUp, Check, ChevronDown, Link2, Plus, Sparkles, Squa
 import { del, post } from '@/api'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/menu'
+import { t } from '@/i18n'
 import { useChatSession, useChatSessions, useHealth, useRepos } from '@/lib/queries'
 import { relativeTime } from '@/lib/time'
 import { errorText } from '@/lib/utils'
@@ -16,13 +17,13 @@ const ACTIVE_KEY = 'ad-chat-active'
 function suggestions(ctx: PageContext | null, firstRepo: string): string[] {
   if (ctx?.kind === 'incident') {
     return ctx.repoName
-      ? [`给 ${ctx.repoName} 加一个能查这类报错相关日志的技能`, '排查这个报错还缺什么技能？帮我写一个']
-      : ['这个报错的服务还没有对应的仓库，列出现有的仓库看看']
+      ? [t('给 {repo} 加一个能查这类报错相关日志的技能', { repo: ctx.repoName }), t('排查这个报错还缺什么技能？帮我写一个')]
+      : [t('这个报错的服务还没有对应的仓库，列出现有的仓库看看')]
   }
-  if (ctx?.kind === 'repo') return ['给这个仓库加一个查生产日志的技能，地址从环境变量 LOG_URL 读', '这个仓库现在有哪些技能和环境变量？']
+  if (ctx?.kind === 'repo') return [t('给这个仓库加一个查生产日志的技能，地址从环境变量 LOG_URL 读'), t('这个仓库现在有哪些技能和环境变量？')]
   return [
-    `给 ${firstRepo || 'order-api'} 仓库加个查生产日志的技能，地址从环境变量 LOG_URL 读`,
-    '列出所有仓库和它们已有的技能'
+    t('给 {repo} 仓库加个查生产日志的技能，地址从环境变量 LOG_URL 读', { repo: firstRepo || 'order-api' }),
+    t('列出所有仓库和它们已有的技能')
   ]
 }
 
@@ -31,11 +32,11 @@ function EngineWarning() {
   const e = useHealth().data?.engine
   if (!e || e.name !== 'claude' || (e.running && !e.needsLogin)) return null
   return (
-    <div className="mx-4 mt-3 flex gap-2.5 rounded-lg border border-warn/30 bg-warn/[0.06] px-3 py-2.5 text-xs leading-relaxed text-[#fcd34d]">
+    <div className="mx-4 mt-3 flex gap-2.5 rounded-lg border border-warn/30 bg-warn/[0.06] px-3 py-2.5 text-xs leading-relaxed text-warn-fg">
       <AlertTriangle className="mt-px size-3.5 shrink-0" />
       <div>
-        {e.running ? 'Claude Code 要重新登录' : '没找到 claude 命令'}，AI 助手和修复都用不了。
-        <Link to="/settings" search={{ section: 'engine' }} className="ml-1 text-[#fcd34d] underline">去设置</Link>
+        {e.running ? t('Claude Code 要重新登录，AI 助手和修复都用不了。') : t('没找到 claude 命令，AI 助手和修复都用不了。')}
+        <Link to="/settings" search={{ section: 'engine' }} className="ml-1 text-warn-fg underline">{t('去设置')}</Link>
       </div>
     </div>
   )
@@ -82,7 +83,7 @@ export function AssistantPanel({ open, onClose, draft }: { open: boolean; onClos
       select(r.sessionId)
       void qc.invalidateQueries({ queryKey: ['chat'] })
     },
-    onError: (e, v) => { setInput(v.text); setErr(errorText(e, '发送失败')) }
+    onError: (e, v) => { setInput(v.text); setErr(errorText(e, t('发送失败'))) }
   })
   const running = messages.at(-1)?.status === 'running'
   const busy = running || send.isPending
@@ -107,7 +108,7 @@ export function AssistantPanel({ open, onClose, draft }: { open: boolean; onClos
       select(null)
       void qc.invalidateQueries({ queryKey: ['chat'], exact: true })
     } catch (e) {
-      setErr(errorText(e, '删除失败'))
+      setErr(errorText(e, t('删除失败')))
     }
   }
 
@@ -143,15 +144,15 @@ export function AssistantPanel({ open, onClose, draft }: { open: boolean; onClos
   }
 
   if (!open) return null
-  const title = session?.title || (activeId ? '…' : '新会话')
+  const title = session?.title || (activeId ? '…' : t('新会话'))
   const pending = send.isPending ? send.variables : undefined
   const shown = pending
     ? [...messages, { role: 'user' as const, text: pending.text, context: pending.context?.label }]
     : messages
 
   return (
-    <aside ref={asideRef} aria-label="AI 助手"
-      className="fixed inset-y-0 right-0 z-40 flex w-full flex-col border-l border-line-strong bg-surface shadow-2xl shadow-black/50 animate-in slide-in-from-right duration-200 motion-reduce:animate-none sm:w-[420px] lg:shadow-none"
+    <aside ref={asideRef} aria-label={t('AI 助手')}
+      className="fixed inset-y-0 right-0 z-40 flex w-full flex-col border-l border-line-strong bg-surface shadow-2xl shadow-shade animate-in slide-in-from-right duration-200 motion-reduce:animate-none sm:w-[420px] lg:shadow-none"
       onKeyDown={e => {
         // 只处理抽屉自己里面的 Esc：菜单、对话框是挂在别处的，它们自己关
         if (e.key === 'Escape' && asideRef.current?.contains(e.target as Node)) { e.stopPropagation(); onClose() }
@@ -160,12 +161,12 @@ export function AssistantPanel({ open, onClose, draft }: { open: boolean; onClos
         <Sparkles className="mr-1 size-4 shrink-0 text-accent-fg" aria-hidden />
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <button className="flex h-8 min-w-0 items-center gap-1 rounded-lg px-2 text-[13px] font-medium hover:bg-surface-2" aria-label={`切换会话，当前：${title}`}>
+            <button className="flex h-8 min-w-0 items-center gap-1 rounded-lg px-2 text-[13px] font-medium hover:bg-surface-2" aria-label={t('切换会话，当前：{title}', { title })}>
               <span className="truncate">{title}</span><ChevronDown className="size-3.5 shrink-0 text-fg-3" />
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" className="w-72">
-            {sessions.length === 0 && <div className="px-2.5 py-2 text-xs text-fg-3">还没有会话</div>}
+            {sessions.length === 0 && <div className="px-2.5 py-2 text-xs text-fg-3">{t('还没有会话')}</div>}
             <div className="max-h-72 overflow-y-auto">
               {sessions.map(s => (
                 <DropdownMenuItem key={s.id} onSelect={() => select(s.id)}>
@@ -176,13 +177,13 @@ export function AssistantPanel({ open, onClose, draft }: { open: boolean; onClos
               ))}
             </div>
             <DropdownMenuSeparator />
-            <DropdownMenuItem onSelect={() => select(null)}><Plus />新会话</DropdownMenuItem>
-            <DropdownMenuItem danger disabled={!activeId} onSelect={() => setConfirmDelete(true)}><Trash2 />删除当前会话</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => select(null)}><Plus />{t('新会话')}</DropdownMenuItem>
+            <DropdownMenuItem danger disabled={!activeId} onSelect={() => setConfirmDelete(true)}><Trash2 />{t('删除当前会话')}</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
         <div className="flex-1" />
-        <Button variant="ghost" size="icon-sm" onClick={() => select(null)} disabled={!activeId} aria-label="新会话" title="新会话"><Plus /></Button>
-        <Button variant="ghost" size="icon-sm" onClick={onClose} aria-label="收起 AI 助手" title="收起（Esc）"><X /></Button>
+        <Button variant="ghost" size="icon-sm" onClick={() => select(null)} disabled={!activeId} aria-label={t('新会话')} title={t('新会话')}><Plus /></Button>
+        <Button variant="ghost" size="icon-sm" onClick={onClose} aria-label={t('收起 AI 助手')} title={t('收起（Esc）')}><X /></Button>
       </div>
 
       <EngineWarning />
@@ -193,9 +194,9 @@ export function AssistantPanel({ open, onClose, draft }: { open: boolean; onClos
           <div className="flex flex-col gap-4 pt-6">
             <span className="grid size-10 place-items-center rounded-xl border border-line bg-surface-2"><Sparkles className="size-5 text-accent-fg" /></span>
             <div>
-              <h2 className="m-0 text-[15px] font-semibold">让 AI 给仓库写技能</h2>
+              <h2 className="m-0 text-[15px] font-semibold">{t('让 AI 给仓库写技能')}</h2>
               <p className="mt-1.5 mb-0 text-[13px] leading-relaxed text-fg-2">
-                技能是修复时 AI 可以调用的小工具：查生产日志、查数据库、调内部接口……直接说需求，AI 会写好脚本和说明，试跑通过后注册到仓库。
+                {t('技能是修复时 AI 可以调用的小工具：查生产日志、查数据库、调内部接口……直接说需求，AI 会写好脚本和说明，试跑通过后注册到仓库。')}
               </p>
             </div>
             <div className="flex flex-col gap-2">
@@ -206,7 +207,7 @@ export function AssistantPanel({ open, onClose, draft }: { open: boolean; onClos
                 </button>
               ))}
             </div>
-            <p className="m-0 text-xs text-fg-3">收起抽屉、刷新页面都不会打断回复。</p>
+            <p className="m-0 text-xs text-fg-3">{t('收起抽屉、刷新页面都不会打断回复。')}</p>
           </div>
         ) : <MessageList messages={shown} />}
       </div>
@@ -218,36 +219,36 @@ export function AssistantPanel({ open, onClose, draft }: { open: boolean; onClos
             <div className="px-2.5 pt-2.5">
               {attach ? (
                 <span className="inline-flex h-6 max-w-full items-center gap-1.5 rounded-md bg-surface-2 pr-1 pl-2 text-xs text-fg-2">
-                  <Link2 className="size-3 shrink-0" /><span className="truncate">附带{ctx.label}</span>
-                  <button type="button" onClick={() => setDetached(d => [...d, ctx.key])} aria-label={`不附带${ctx.label}`}
+                  <Link2 className="size-3 shrink-0" /><span className="truncate">{t('附带{label}', { label: ctx.label })}</span>
+                  <button type="button" onClick={() => setDetached(d => [...d, ctx.key])} aria-label={t('不附带{label}', { label: ctx.label })}
                     className="grid size-4 shrink-0 place-items-center rounded text-fg-3 hover:bg-surface-3 hover:text-fg"><X className="size-3" /></button>
                 </span>
               ) : (
                 <button type="button" onClick={() => setDetached(d => d.filter(k => k !== ctx.key))}
                   className="inline-flex h-6 max-w-full items-center gap-1.5 rounded-md border border-dashed border-line-strong px-2 text-xs text-fg-3 hover:text-fg">
-                  <Plus className="size-3 shrink-0" /><span className="truncate">附带{ctx.label}</span>
+                  <Plus className="size-3 shrink-0" /><span className="truncate">{t('附带{label}@@add', { label: ctx.label })}</span>
                 </button>
               )}
             </div>
           )}
-          <textarea ref={inputRef} rows={1} value={input} aria-label="消息"
-            placeholder={busy ? '等这条回复完再发…' : '说说要什么技能'}
+          <textarea ref={inputRef} rows={1} value={input} aria-label={t('消息')}
+            placeholder={busy ? t('等这条回复完再发…') : t('说说要什么技能')}
             onChange={e => setInput(e.target.value)} onKeyDown={onKeyDown}
             className="block max-h-[200px] w-full resize-none bg-transparent px-3 pt-2.5 pb-1 text-[13px] leading-relaxed text-fg outline-none placeholder:text-fg-3" />
           <div className="flex items-center gap-2 px-2 pb-2">
-            <span className="flex-1 pl-1 text-[11px] text-fg-3">Enter 发送 · Shift+Enter 换行</span>
+            <span className="flex-1 pl-1 text-[11px] text-fg-3">{t('Enter 发送 · Shift+Enter 换行')}</span>
             {running ? (
-              <Button size="sm" onClick={() => void stop()} aria-label="停止回复"><Square className="size-3 fill-current" />停止</Button>
+              <Button size="sm" onClick={() => void stop()} aria-label={t('停止回复')}><Square className="size-3 fill-current" />{t('停止')}</Button>
             ) : (
-              <Button size="icon-sm" variant="primary" onClick={submit} disabled={!input.trim() || busy} aria-label="发送">
+              <Button size="icon-sm" variant="primary" onClick={submit} disabled={!input.trim() || busy} aria-label={t('发送')}>
                 <ArrowUp />
               </Button>
             )}
           </div>
         </div>
       </div>
-      <ConfirmDialog open={confirmDelete} onOpenChange={setConfirmDelete} danger title="删除这个会话？"
-        description={`「${title}」的对话记录会被删掉，已经注册的技能不受影响。`} confirmText="删除" onConfirm={() => void remove()} />
+      <ConfirmDialog open={confirmDelete} onOpenChange={setConfirmDelete} danger title={t('删除这个会话？')}
+        description={t('「{title}」的对话记录会被删掉，已经注册的技能不受影响。', { title })} confirmText={t('删除')} onConfirm={() => void remove()} />
     </aside>
   )
 }

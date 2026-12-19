@@ -3,32 +3,46 @@ import { BellRing, Braces, Bug, Waypoints, type LucideIcon } from 'lucide-react'
 import type { SourceKind } from '@/api'
 import { CodeBlock } from '@/components/ui/form'
 import { Code } from '@/components/ui/card'
+import { t, tr } from '@/i18n'
 
 export const KIND_ORDER: SourceKind[] = ['sentry', 'alertmanager', 'otlp', 'generic']
 
 export const KINDS: Record<SourceKind, {
   label: string; description: string; icon: LucideIcon; defaultName: string
-  secret: { label: string; hint: string; random: boolean; preset: boolean }
+  // settingsHint：日志源「设置」里同一个字段的说明（已经建好了，不再提下一步）
+  secret: { label: string; hint: string; settingsHint: string; random: boolean; preset: boolean }
 }> = {
   sentry: {
     label: 'Sentry', icon: Bug, defaultName: 'Sentry',
-    description: '新问题首次出现或复发时推过来，带完整堆栈。SaaS 和自建都行。',
-    secret: { label: 'Client Secret', hint: '在 Sentry 建好集成后才拿得到，下一步再填也行。用旧版 WebHooks 插件时留空。', random: false, preset: false }
+    description: t('新问题首次出现或复发时推过来，带完整堆栈。SaaS 和自建都行。'),
+    secret: {
+      label: 'Client Secret', hint: t('在 Sentry 建好集成后才拿得到，下一步再填也行。用旧版 WebHooks 插件时留空。'),
+      settingsHint: t('在 Sentry 建好集成后才拿得到，用旧版 WebHooks 插件时留空。 改了之后，发送方也要一起改。'), random: false, preset: false
+    }
   },
   alertmanager: {
-    label: 'Alertmanager / Grafana', icon: BellRing, defaultName: '告警',
-    description: 'Prometheus Alertmanager 或 Grafana 告警的 Webhook，每条触发中的告警算一条报错。',
-    secret: { label: '访问令牌', hint: '请求头要带 Authorization: Bearer <令牌>。下一步的配置里已经帮你填好。', random: true, preset: true }
+    label: 'Alertmanager / Grafana', icon: BellRing, defaultName: t('告警'),
+    description: t('Prometheus Alertmanager 或 Grafana 告警的 Webhook，每条触发中的告警算一条报错。'),
+    secret: {
+      label: t('访问令牌'), hint: t('请求头要带 Authorization: Bearer <令牌>。下一步的配置里已经帮你填好。'),
+      settingsHint: t('请求头要带 Authorization: Bearer <令牌>。「接入说明」里的配置会跟着变。 改了之后，发送方也要一起改。'), random: true, preset: true
+    }
   },
   otlp: {
     label: 'OpenTelemetry', icon: Waypoints, defaultName: 'OpenTelemetry',
-    description: 'OTel Collector 的 otlphttp 导出器。ERROR 及以上、或带异常信息的日志会建事件。',
-    secret: { label: '访问令牌', hint: '请求头要带 Authorization: Bearer <令牌>。下一步的配置里已经帮你填好。', random: true, preset: true }
+    description: t('OTel Collector 的 otlphttp 导出器。ERROR 及以上、或带异常信息的日志会建事件。'),
+    secret: {
+      label: t('访问令牌'), hint: t('请求头要带 Authorization: Bearer <令牌>。下一步的配置里已经帮你填好。'),
+      settingsHint: t('请求头要带 Authorization: Bearer <令牌>。「接入说明」里的配置会跟着变。 改了之后，发送方也要一起改。'), random: true, preset: true
+    }
   },
   generic: {
-    label: '自定义 JSON', icon: Braces, defaultName: '自定义',
-    description: '你的服务或日志管道直接 POST JSON。字段名不一样时可以映射。',
-    secret: { label: 'HMAC 签名密钥', hint: '可选。设置后请求头要带 X-Signature: sha256=HMAC-SHA256(密钥, 请求体)。', random: true, preset: false }
+    label: t('自定义 JSON'), icon: Braces, defaultName: t('自定义'),
+    description: t('你的服务或日志管道直接 POST JSON。字段名不一样时可以映射。'),
+    secret: {
+      label: t('HMAC 签名密钥'), hint: t('可选。设置后请求头要带 X-Signature: sha256=HMAC-SHA256(密钥, 请求体)。'),
+      settingsHint: t('可选。设置后请求头要带 X-Signature: sha256=HMAC-SHA256(密钥, 请求体)。 改了之后，发送方也要一起改。'), random: true, preset: false
+    }
   }
 }
 
@@ -63,7 +77,7 @@ function Note({ children }: { children: ReactNode }) {
 }
 
 // warning 级别：分诊直接跳过，不调模型、不会去修代码
-const genericBody = '{"service":"healloop-test","level":"warning","message":"healloop 接入测试：这是一条测试报错"}'
+const genericBody = JSON.stringify({ service: 'healloop-test', level: 'warning', message: t('healloop 接入测试：这是一条测试报错') })
 
 export function curlExample(url: string, secret: string) {
   return `BODY='${genericBody}'
@@ -76,25 +90,25 @@ curl -X POST ${url} \\
 
 // 各平台的接入步骤，地址和令牌都已经填好。secretSlot：Sentry 那一步里直接填 Client Secret 的输入框
 export function Guide({ kind, url, secret, secretSlot }: { kind: SourceKind; url: string; secret: string; secretSlot?: ReactNode }) {
-  const token = secret || '<令牌>'
+  const token = secret || t('<令牌>')
   if (kind === 'sentry') {
     return (
       <div className="flex flex-col gap-5">
         <Steps>
-          <Step title={<>在 Sentry 打开 <b>Settings → Developer Settings → Custom Integrations</b>，新建一个 <b>Internal Integration</b>。</>} />
-          <Step title={<>Webhook URL 填接入地址，打开 <b>Alert Rule Action</b>，权限里 Issue &amp; Event 选 <b>Read</b>，保存。</>}>
-            <CodeBlock code={url} label="接入地址" />
+          <Step title={tr('在 Sentry 打开 {path}，新建一个 {type}。', { path: <b>Settings → Developer Settings → Custom Integrations</b>, type: <b>Internal Integration</b> })} />
+          <Step title={tr('Webhook URL 填接入地址，打开 {action}，权限里 Issue & Event 选 {read}，保存。', { action: <b>Alert Rule Action</b>, read: <b>Read</b> })}>
+            <CodeBlock code={url} label={t('接入地址')} />
           </Step>
-          <Step title={<>把集成页面上的 <b>Client Secret</b> 填到这里，用来确认请求确实来自 Sentry。</>}>{secretSlot}</Step>
-          <Step title={<>在 <b>Alerts → Create Alert → Issues</b> 里建一条告警规则，动作选「Send a notification via 你的集成名」。</>}>
-            <Note>新问题首次出现或复发时就会推过来。服务名取 Sentry 项目的 slug，异常、堆栈（只保留业务代码帧）、环境和版本号会一起带上。</Note>
+          <Step title={tr('把集成页面上的 {secret} 填到这里，用来确认请求确实来自 Sentry。', { secret: <b>Client Secret</b> })}>{secretSlot}</Step>
+          <Step title={tr('在 {path} 里建一条告警规则，动作选「Send a notification via 你的集成名」。', { path: <b>Alerts → Create Alert → Issues</b> })}>
+            <Note>{t('新问题首次出现或复发时就会推过来。服务名取 Sentry 项目的 slug，异常、堆栈（只保留业务代码帧）、环境和版本号会一起带上。')}</Note>
           </Step>
         </Steps>
         <details className="rounded-lg border border-line px-4 py-3 text-[13px] text-fg-2 [&[open]>summary]:mb-3">
-          <summary className="cursor-pointer text-fg">用的是旧版自建 Sentry（WebHooks 插件）？</summary>
+          <summary className="cursor-pointer text-fg">{t('用的是旧版自建 Sentry（WebHooks 插件）？')}</summary>
           <Steps>
-            <Step title={<>项目 <b>Settings → Legacy Integrations → WebHooks</b>，启用后在 Callback URLs 填接入地址。</>} />
-            <Step title={<>告警规则的动作选「Send a notification via WebHooks」。这种方式不带签名，Client Secret 请留空。</>} />
+            <Step title={tr('项目 {path}，启用后在 Callback URLs 填接入地址。', { path: <b>Settings → Legacy Integrations → WebHooks</b> })} />
+            <Step title={t('告警规则的动作选「Send a notification via WebHooks」。这种方式不带签名，Client Secret 请留空。')} />
           </Steps>
         </details>
       </div>
@@ -104,8 +118,8 @@ export function Guide({ kind, url, secret, secretSlot }: { kind: SourceKind; url
     return (
       <div className="flex flex-col gap-5">
         <Steps>
-          <Step title={<><b>Prometheus Alertmanager</b>：在 alertmanager.yml 里加一个接收器，并在路由里把要修复的告警指向它。</>}>
-            <CodeBlock label="Alertmanager 配置" code={`receivers:
+          <Step title={tr('{name}：在 alertmanager.yml 里加一个接收器，并在路由里把要修复的告警指向它。', { name: <b>Prometheus Alertmanager</b> })}>
+            <CodeBlock label={t('Alertmanager 配置')} code={`receivers:
   - name: healloop
     webhook_configs:
       - url: ${url}
@@ -114,14 +128,13 @@ export function Guide({ kind, url, secret, secretSlot }: { kind: SourceKind; url
           authorization:
             credentials: ${token}` : ''}`} />
           </Step>
-          <Step title={<>或者用 <b>Grafana 告警</b>：Alerting → Contact points → 新建，Integration 选 Webhook，URL 填接入地址。
-            {secret && <> 在 Optional settings 里把 Authorization Header 的 Scheme 设为 Bearer，Credentials 填 <Code>{token}</Code>。</>}</>}>
-            <CodeBlock code={url} label="接入地址" />
+          <Step title={<>{tr('或者用 {grafana}：Alerting → Contact points → 新建，Integration 选 Webhook，URL 填接入地址。', { grafana: <b>{t('Grafana 告警')}</b> })}
+            {secret && <>{' '}{tr('在 Optional settings 里把 Authorization Header 的 Scheme 设为 Bearer，Credentials 填 {token}。', { token: <Code>{token}</Code> })}</>}</>}>
+            <CodeBlock code={url} label={t('接入地址')} />
           </Step>
         </Steps>
         <Note>
-          每条触发中的告警算一条报错，已恢复的忽略。服务名依次取标签 service、service_name、app、job、container、namespace；
-          错误信息取注解 summary，其次 description。日志告警（比如 Loki 规则）请把报错内容和堆栈写进 description 注解，AI 才有线索。
+          {t('每条触发中的告警算一条报错，已恢复的忽略。服务名依次取标签 service、service_name、app、job、container、namespace； 错误信息取注解 summary，其次 description。日志告警（比如 Loki 规则）请把报错内容和堆栈写进 description 注解，AI 才有线索。')}
         </Note>
       </div>
     )
@@ -130,8 +143,8 @@ export function Guide({ kind, url, secret, secretSlot }: { kind: SourceKind; url
     return (
       <div className="flex flex-col gap-5">
         <Steps>
-          <Step title={<>在 OpenTelemetry Collector 里加一个 <b>otlphttp</b> 导出器，把日志管道接过去。只收 JSON 编码。</>}>
-            <CodeBlock label="Collector 配置" code={`exporters:
+          <Step title={tr('在 OpenTelemetry Collector 里加一个 {exporter} 导出器，把日志管道接过去。只收 JSON 编码。', { exporter: <b>otlphttp</b> })}>
+            <CodeBlock label={t('Collector 配置')} code={`exporters:
   otlphttp/healloop:
     logs_endpoint: ${url}
     encoding: json${secret ? `
@@ -139,7 +152,7 @@ export function Guide({ kind, url, secret, secretSlot }: { kind: SourceKind; url
       Authorization: Bearer ${token}` : ''}
 
 processors:
-  # 可选（contrib 版）：只把 ERROR 及以上发过来，省流量
+  # ${t('可选（contrib 版）：只把 ERROR 及以上发过来，省流量')}
   filter/errors:
     error_mode: ignore
     logs:
@@ -153,22 +166,21 @@ service:
       processors: [filter/errors]
       exporters: [otlphttp/healloop]`} />
           </Step>
-          <Step title="重启 Collector。" />
+          <Step title={t('重启 Collector。')} />
         </Steps>
-        <Note>服务名取资源属性 service.name；错误信息取 exception.type 和 exception.message，没有时用日志正文；堆栈取 exception.stacktrace。支持 gzip。</Note>
+        <Note>{t('服务名取资源属性 service.name；错误信息取 exception.type 和 exception.message，没有时用日志正文；堆栈取 exception.stacktrace。支持 gzip。')}</Note>
       </div>
     )
   }
   return (
     <div className="flex flex-col gap-5">
       <Steps>
-        <Step title="让你的服务或日志管道把报错 POST 到接入地址。可以先用这条命令试一下（warning 级别，不会触发修复）：">
-          <CodeBlock label="测试命令" code={curlExample(url, secret)} />
+        <Step title={t('让你的服务或日志管道把报错 POST 到接入地址。可以先用这条命令试一下（warning 级别，不会触发修复）：')}>
+          <CodeBlock label={t('测试命令@@request')} code={curlExample(url, secret)} />
         </Step>
       </Steps>
       <Note>
-        字段：service 服务名、message 错误信息、level 级别、stack 堆栈，其余字段原样保存给 AI 参考。可以一次 POST 一个数组（最多 100 条）。
-        字段名不一样时在「设置」里配字段映射，值支持 a.b 点路径，例如 <Code>{'{"message": "msg", "service": "app.name"}'}</Code>。
+        {tr('字段：service 服务名、message 错误信息、level 级别、stack 堆栈，其余字段原样保存给 AI 参考。可以一次 POST 一个数组（最多 100 条）。 字段名不一样时在「设置」里配字段映射，值支持 a.b 点路径，例如 {example}。', { example: <Code>{'{"message": "msg", "service": "app.name"}'}</Code> })}
       </Note>
     </div>
   )
@@ -176,22 +188,22 @@ service:
 
 // 等第一条报错时：怎么自己触发一条测试报错
 export function TestHint({ kind, url, secret }: { kind: SourceKind; url: string; secret: string }) {
-  if (kind === 'sentry') return <Note>在 Sentry 的告警规则页面点「Send Test Notification」，或者让项目抛一个新异常。</Note>
+  if (kind === 'sentry') return <Note>{t('在 Sentry 的告警规则页面点「Send Test Notification」，或者让项目抛一个新异常。')}</Note>
   if (kind === 'alertmanager') {
     return (
       <div className="flex flex-col gap-2">
-        <Note>Grafana：在 Contact point 页面点「Test」。Alertmanager：用 amtool 发一条测试告警：</Note>
-        <CodeBlock label="测试命令" code={`amtool alert add healloop_test service=healloop-test severity=critical \\
-  --annotation=summary="healloop 接入测试" \\
+        <Note>{t('Grafana：在 Contact point 页面点「Test」。Alertmanager：用 amtool 发一条测试告警：')}</Note>
+        <CodeBlock label={t('测试命令@@request')} code={`amtool alert add healloop_test service=healloop-test severity=critical \\
+  --annotation=summary="${t('healloop 接入测试')}" \\
   --alertmanager.url=http://localhost:9093`} />
       </div>
     )
   }
-  if (kind === 'otlp') return <Note>让接了 Collector 的服务打一条 ERROR 级别的日志。Collector 会攒一批再发，通常要等几秒。</Note>
+  if (kind === 'otlp') return <Note>{t('让接了 Collector 的服务打一条 ERROR 级别的日志。Collector 会攒一批再发，通常要等几秒。')}</Note>
   return (
     <div className="flex flex-col gap-2">
-      <Note>在终端里运行这条命令。它是 warning 级别，会建一个事件但不会触发修复，看完可以删掉。</Note>
-      <CodeBlock label="测试命令" code={curlExample(url, secret)} />
+      <Note>{t('在终端里运行这条命令。它是 warning 级别，会建一个事件但不会触发修复，看完可以删掉。')}</Note>
+      <CodeBlock label={t('测试命令@@request')} code={curlExample(url, secret)} />
     </div>
   )
 }

@@ -14,10 +14,13 @@ import { Chip, StatusChip, Tag } from '@/components/ui/chip'
 import { Select } from '@/components/ui/menu'
 import { TabCount, Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { rowProgress, rowVerdicts, TOTAL_STEPS } from './progress'
+import { lang, t } from '@/i18n'
 
 export interface InboxSearch { tab: IncidentGroup; q: string; service: string; repo: string; page: number }
 
 const GROUP_KEYS = GROUPS.map(g => g.key) as string[]
+// 英文的状态名和「yesterday 14:56」比中文长，这两列按语言给宽度，中文界面不留多余空白
+const COL = lang === 'en' ? { status: 'w-[156px]', updated: 'w-[132px]' } : { status: 'w-[120px]', updated: 'w-[112px]' }
 
 // 等于默认值的参数不写进地址栏
 export const INBOX_DEFAULTS: InboxSearch = { tab: 'all', q: '', service: '', repo: '', page: 1 }
@@ -35,7 +38,7 @@ export function validateInboxSearch(s: Partial<InboxSearch> & SearchSchemaInput)
 
 function LiveBadge() {
   const s = useStreamStatus()
-  const [label, cls] = s === 'open' ? ['实时', 'text-ok'] : s === 'connecting' ? ['连接中', 'text-fg-3'] : ['重连中', 'text-warn']
+  const [label, cls] = s === 'open' ? [t('实时'), 'text-ok'] : s === 'connecting' ? [t('连接中'), 'text-fg-3'] : [t('重连中'), 'text-warn']
   return (
     <span className="flex items-center gap-2 text-[13px] text-fg-2" role="status">
       <span className={cn('size-2 rounded-full bg-current', cls, s === 'open' && 'motion-safe:animate-pulse-ring')} />{label}
@@ -45,9 +48,9 @@ function LiveBadge() {
 
 function Progress({ inc }: { inc: IncidentListItem }) {
   const p = rowProgress(inc)
-  const fill = { accent: 'bg-accent', done: 'bg-accent', warn: 'bg-warn', bad: 'bg-bad', ok: 'bg-ok', muted: 'bg-[#52525b]' }[p.tone]
+  const fill = { accent: 'bg-accent', done: 'bg-accent', warn: 'bg-warn', bad: 'bg-bad', ok: 'bg-ok', muted: 'bg-fg-3/50' }[p.tone]
   return (
-    <div className="flex flex-col gap-1.5" aria-label={`${p.label}，第 ${p.step} 步，共 ${TOTAL_STEPS} 步`}>
+    <div className="flex flex-col gap-1.5" aria-label={t('{label}，第 {step} 步，共 {total} 步', { label: p.label, step: p.step, total: TOTAL_STEPS })}>
       <div className="h-1 w-24 overflow-hidden rounded-full bg-surface-3">
         <div className={cn('h-full rounded-full', fill)} style={{ width: `${(p.step / TOTAL_STEPS) * 100}%` }} />
       </div>
@@ -70,7 +73,7 @@ function Row({ inc, repoName, now }: { inc: IncidentListItem; repoName: string; 
       <td>
         <div className="flex min-w-0 flex-col gap-0.5">
           <Link to="/incidents/$id" params={{ id: inc.id }} className="truncate font-mono text-[13px] font-medium text-fg no-underline hover:underline">
-            {inc.repo_id === SELFTEST_REPO_ID && <Chip className="mr-2 h-5 align-[1px] font-sans">自检</Chip>}
+            {inc.repo_id === SELFTEST_REPO_ID && <Chip className="mr-2 h-5 align-[1px] font-sans">{t('自检')}</Chip>}
             {inc.title}
           </Link>
           <span className="truncate text-xs text-fg-3">{inc.service}{repoName ? ` · ${repoName}` : ''}</span>
@@ -110,7 +113,7 @@ export function InboxPage() {
 
   const set = (patch: Partial<InboxSearch>) => navigate({ to: '.', search: s => ({ ...s, page: 1, ...patch }) })
   const filtered = !!(search.q || search.service || search.repo)
-  const repoName = (id: string | null) => !id ? '' : id === SELFTEST_REPO_ID ? '链路自检' : repos?.find(r => r.id === id)?.name ?? ''
+  const repoName = (id: string | null) => !id ? '' : id === SELFTEST_REPO_ID ? t('链路自检') : repos?.find(r => r.id === id)?.name ?? ''
   const data = page.data
   const counts = data?.counts
   const group = GROUPS.find(g => g.key === search.tab)!
@@ -120,14 +123,14 @@ export function InboxPage() {
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-end gap-4">
         <div className="min-w-60 flex-1">
-          <h1 className="m-0 text-2xl font-semibold tracking-tight">事件</h1>
-          <p className="mt-1 mb-0 text-fg-2">相同的报错自动合并成一个事件；AI 处理中的事件实时更新，不用刷新。</p>
+          <h1 className="m-0 text-2xl font-semibold tracking-tight">{t('事件')}</h1>
+          <p className="mt-1 mb-0 text-fg-2">{t('相同的报错自动合并成一个事件；AI 处理中的事件实时更新，不用刷新。')}</p>
         </div>
         <LiveBadge />
       </div>
 
       <Tabs value={search.tab} onValueChange={v => set({ tab: v as IncidentGroup })}>
-        <TabsList aria-label="事件分组">
+        <TabsList aria-label={t('事件分组')}>
           {GROUPS.map(g => (
             <TabsTrigger key={g.key} value={g.key}>
               {g.label}
@@ -140,39 +143,39 @@ export function InboxPage() {
           <label className="relative block min-w-56 flex-1 sm:max-w-sm">
             <Search className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-fg-3" aria-hidden />
             <input
-              type="search" value={q} onChange={e => setQ(e.target.value)} aria-label="搜索事件" placeholder="搜索标题、服务、指纹或事件 ID"
+              type="search" value={q} onChange={e => setQ(e.target.value)} aria-label={t('搜索事件')} placeholder={t('搜索标题、服务、指纹或事件 ID')}
               className="h-9 w-full rounded-lg border border-line bg-surface pr-3 pl-8 text-[13px] outline-none placeholder:text-fg-3 focus:border-accent focus:ring-3 focus:ring-accent/25" />
           </label>
-          <Select label="服务" value={search.service} onChange={v => set({ service: v })}
+          <Select label={t('服务')} value={search.service} onChange={v => set({ service: v })}
             options={(data?.services ?? []).map(s => ({ value: s, label: s }))} />
-          <Select label="仓库" value={search.repo} onChange={v => set({ repo: v })}
-            options={[...(repos ?? []).map(r => ({ value: r.id, label: r.name })), { value: SELFTEST_REPO_ID, label: '链路自检' }]} />
+          <Select label={t('仓库@@one')} value={search.repo} onChange={v => set({ repo: v })}
+            options={[...(repos ?? []).map(r => ({ value: r.id, label: r.name })), { value: SELFTEST_REPO_ID, label: t('链路自检') }]} />
           {filtered && (
             <Button variant="ghost" size="sm" onClick={() => { setQ(''); set({ q: '', service: '', repo: '' }) }}>
-              <X />清除筛选
+              <X />{t('清除筛选')}
             </Button>
           )}
-          {page.isFetching && !page.isPending && <span className="text-xs text-fg-3">更新中…</span>}
+          {page.isFetching && !page.isPending && <span className="text-xs text-fg-3">{t('更新中…')}</span>}
         </div>
 
         <TabsContent value={search.tab} className="mt-4">
           {page.isError ? (
             <Card className="flex flex-col items-center gap-3 px-6 py-12 text-center">
-              <div className="text-fg-2">事件列表加载失败：{errorText(page.error)}</div>
-              <Button size="sm" onClick={() => page.refetch()}><RotateCw />重试</Button>
+              <div className="text-fg-2">{t('事件列表加载失败：{error}', { error: errorText(page.error) })}</div>
+              <Button size="sm" onClick={() => page.refetch()}><RotateCw />{t('重试')}</Button>
             </Card>
           ) : (
             <Card className="overflow-x-auto">
               {/* 内容区窄（手机、助手抽屉停靠）时收起核实、报错数、PR 三列，留下状态、问题、进度、更新 */}
               <table className="w-full min-w-[700px] table-fixed border-separate border-spacing-0 @4xl:min-w-[960px]">
                 <colgroup>
-                  <col className="w-[120px]" /><col /><col className="w-[160px]" /><col className="hidden w-[190px] @4xl:table-column" />
-                  <col className="hidden w-[76px] @4xl:table-column" /><col className="hidden w-[72px] @4xl:table-column" /><col className="w-[112px]" />
+                  <col className={COL.status} /><col /><col className="w-[160px]" /><col className="hidden w-[190px] @4xl:table-column" />
+                  <col className="hidden w-[76px] @4xl:table-column" /><col className="hidden w-[72px] @4xl:table-column" /><col className={COL.updated} />
                 </colgroup>
                 <thead>
                   <tr className="[&>th]:border-b [&>th]:border-line [&>th]:px-4 [&>th]:py-2.5 [&>th]:text-left [&>th]:text-xs [&>th]:font-medium [&>th]:text-fg-3">
-                    <th scope="col">状态</th><th scope="col">问题</th><th scope="col">进度</th><th scope="col" className="hidden @4xl:table-cell">核实</th>
-                    <th scope="col" className="hidden @4xl:table-cell !text-right">报错数</th><th scope="col" className="hidden @4xl:table-cell">PR</th><th scope="col">更新</th>
+                    <th scope="col">{t('状态')}</th><th scope="col">{t('问题')}</th><th scope="col">{t('进度')}</th><th scope="col" className="hidden @4xl:table-cell">{t('核实')}</th>
+                    <th scope="col" className="hidden @4xl:table-cell !text-right">{t('报错数')}</th><th scope="col" className="hidden @4xl:table-cell">PR</th><th scope="col">{t('更新')}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -190,9 +193,9 @@ export function InboxPage() {
               </table>
               {data && data.items.length === 0 && (
                 <div className="flex flex-col items-center gap-3 px-6 py-14 text-center text-fg-2">
-                  {filtered ? '没有符合筛选条件的事件。' : group.empty}
-                  {filtered && <Button size="sm" onClick={() => { setQ(''); set({ q: '', service: '', repo: '' }) }}>清除筛选</Button>}
-                  {!filtered && search.tab === 'all' && <Link to="/sources" className="text-accent-fg no-underline hover:underline">去创建日志源</Link>}
+                  {filtered ? t('没有符合筛选条件的事件。') : group.empty}
+                  {filtered && <Button size="sm" onClick={() => { setQ(''); set({ q: '', service: '', repo: '' }) }}>{t('清除筛选')}</Button>}
+                  {!filtered && search.tab === 'all' && <Link to="/sources" className="text-accent-fg no-underline hover:underline">{t('去创建日志源')}</Link>}
                 </div>
               )}
             </Card>
@@ -202,9 +205,9 @@ export function InboxPage() {
 
       {data && data.total > 0 && (
         <div className="flex flex-wrap items-center gap-3 text-[13px] text-fg-3">
-          <span className="flex-1">第 {from + 1}–{from + data.items.length} 条，共 {data.total} 条</span>
-          <Button size="sm" disabled={search.page <= 1} onClick={() => navigate({ to: '.', search: s => ({ ...s, page: s.page - 1 }) })}><ChevronLeft />上一页</Button>
-          <Button size="sm" disabled={from + data.items.length >= data.total} onClick={() => navigate({ to: '.', search: s => ({ ...s, page: s.page + 1 }) })}>下一页<ChevronRight /></Button>
+          <span className="flex-1">{t('第 {from}–{to} 条，共 {total} 条', { from: from + 1, to: from + data.items.length, total: data.total })}</span>
+          <Button size="sm" disabled={search.page <= 1} onClick={() => navigate({ to: '.', search: s => ({ ...s, page: s.page - 1 }) })}><ChevronLeft />{t('上一页')}</Button>
+          <Button size="sm" disabled={from + data.items.length >= data.total} onClick={() => navigate({ to: '.', search: s => ({ ...s, page: s.page + 1 }) })}>{t('下一页')}<ChevronRight /></Button>
         </div>
       )}
     </div>

@@ -1,4 +1,5 @@
 import type { ForgeKind, Repo } from '@/api'
+import { t } from '@/i18n'
 
 export const FORGE_LABEL: Record<ForgeKind, string> = { github: 'GitHub', gitlab: 'GitLab', gitea: 'Gitea / Forgejo' }
 
@@ -27,9 +28,9 @@ export function nameFromUrl(url: string): string {
 export const displayUrl = (url: string) => url.replace(/\/\/[^@/]+@/, '//')
 
 export const TOKEN_HINT: Record<ForgeKind, string> = {
-  github: '需要 Contents 和 Pull requests 的读写权限。github.com 的仓库留空时用设置页的全局 GitHub Token；Enterprise 请单独填写。',
-  gitlab: 'Project 或 Personal Access Token，权限选 api 和 write_repository（Developer 及以上角色）。',
-  gitea: '应用令牌，权限选 repository 读写。'
+  github: t('需要 Contents 和 Pull requests 的读写权限。github.com 的仓库留空时用设置页的全局 GitHub Token；Enterprise 请单独填写。'),
+  gitlab: t('Project 或 Personal Access Token，权限选 api 和 write_repository（Developer 及以上角色）。'),
+  gitea: t('应用令牌，权限选 repository 读写。')
 }
 
 // 配置页的表单：令牌显示为 ***，原样提交表示不改
@@ -58,12 +59,12 @@ export const fromForm = (f: ConfigForm): Partial<Repo> => ({
 // 表单里能挑出来的问题；有错误时不让保存
 export function formErrors(f: ConfigForm): Partial<Record<'name' | 'url' | 'env', string>> {
   const e: Partial<Record<'name' | 'url' | 'env', string>> = {}
-  if (!f.name.trim()) e.name = '名称不能为空'
-  if (!f.url.trim()) e.url = 'Git 地址不能为空'
+  if (!f.name.trim()) e.name = t('名称不能为空')
+  if (!f.url.trim()) e.url = t('Git 地址不能为空')
   const keys = f.env.map(([k]) => k.trim()).filter(Boolean)
   const bad = keys.find(k => !/^[A-Za-z_][A-Za-z0-9_]*$/.test(k))
-  if (bad) e.env = `变量名 ${bad} 只能用字母、数字和下划线，且不能以数字开头`
-  else if (new Set(keys).size !== keys.length) e.env = '有重复的变量名'
+  if (bad) e.env = t('变量名 {name} 只能用字母、数字和下划线，且不能以数字开头', { name: bad })
+  else if (new Set(keys).size !== keys.length) e.env = t('有重复的变量名')
   return e
 }
 

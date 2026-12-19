@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { cn } from '@/lib/utils'
+import { t } from '@/i18n'
 
 // 指标卡：名称 · 数值 · 和上一个同长周期比的变化 · 底部一行（迷你趋势线、进度条或说明）
 
@@ -23,7 +24,7 @@ export function StatTile({ label, value, delta, foot, title }: {
 export function Delta({ diff, good, text, vs }: { diff: number; good?: boolean; text: string; vs: string }) {
   if (!Number.isFinite(diff)) return null
   const tone = diff === 0 || good == null ? 'text-fg-3' : good ? 'text-ok' : 'text-bad'
-  return <span className={cn('text-xs', tone)} title={`和${vs}比`}>{diff === 0 ? '持平' : text}</span>
+  return <span className={cn('text-xs', tone)} title={t('和{vs}比', { vs })}>{diff === 0 ? t('持平') : text}</span>
 }
 
 // 迷你趋势线：灰色线，最后一个点（今天）用强调色

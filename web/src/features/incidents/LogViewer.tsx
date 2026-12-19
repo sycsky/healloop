@@ -3,6 +3,7 @@ import { Copy } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn, copyText } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
+import { t } from '@/i18n'
 
 // 日志行开头的 [fix]、[verify] 等标签按含义上色
 const TAG_CLS: Record<string, string> = {
@@ -17,7 +18,7 @@ function Line({ text }: { text: string }) {
   return <div><span className={TAG_CLS[m[1]] ?? 'text-fg-2'}>{m[0]}</span>{text.slice(m[0].length)}</div>
 }
 
-export function LogViewer({ lines, live, empty = '（还没有日志）', className }: { lines: string[]; live?: boolean; empty?: string; className?: string }) {
+export function LogViewer({ lines, live, empty = t('（还没有日志）'), className }: { lines: string[]; live?: boolean; empty?: string; className?: string }) {
   const box = useRef<HTMLPreElement>(null)
   const [follow, setFollow] = useState(true)
 
@@ -29,23 +30,23 @@ export function LogViewer({ lines, live, empty = '（还没有日志）', classN
   useEffect(() => { setFollow(true) }, [live])
 
   const copy = async () => {
-    if (await copyText(lines.join('\n'))) toast.success('已复制日志')
-    else toast.error('复制失败，请手动选择文本复制')
+    if (await copyText(lines.join('\n'))) toast.success(t('已复制日志'))
+    else toast.error(t('复制失败，请手动选择文本复制'))
   }
 
   return (
     <div className={cn('relative', className)}>
       {lines.length > 0 && (
-        <Button size="icon-sm" variant="ghost" onClick={copy} aria-label="复制日志" title="复制日志" className="absolute top-2 right-3 z-10 bg-surface/80">
+        <Button size="icon-sm" variant="ghost" onClick={copy} aria-label={t('复制日志')} title={t('复制日志')} className="absolute top-2 right-3 z-10 bg-surface/80">
           <Copy />
         </Button>
       )}
       <pre
         ref={box}
         onScroll={e => { const el = e.currentTarget; setFollow(el.scrollHeight - el.scrollTop - el.clientHeight < 40) }}
-        className="m-0 max-h-[65vh] min-h-24 overflow-auto rounded-xl border border-line bg-[#0b0b0d] p-4 font-mono text-xs leading-5 break-all whitespace-pre-wrap text-[#d4d4d8]">
+        className="m-0 max-h-[65vh] min-h-24 overflow-auto rounded-xl border border-line bg-code p-4 font-mono text-xs leading-5 break-all whitespace-pre-wrap text-fg-soft">
         {lines.length ? lines.map((l, i) => <Line key={i} text={l} />) : <span className="text-fg-3">{empty}</span>}
-        {live && <div className="mt-1 flex items-center gap-2 text-fg-3"><span className="size-1.5 rounded-full bg-accent text-accent motion-safe:animate-pulse-ring" />运行中</div>}
+        {live && <div className="mt-1 flex items-center gap-2 text-fg-3"><span className="size-1.5 rounded-full bg-accent text-accent motion-safe:animate-pulse-ring" />{t('运行中')}</div>}
       </pre>
     </div>
   )

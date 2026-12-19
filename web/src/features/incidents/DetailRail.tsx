@@ -7,6 +7,7 @@ import { POLICY_LABEL, type Tone } from '@/lib/status'
 import { dateTime, relativeTime } from '@/lib/time'
 import { cn, parseJson, prNumber } from '@/lib/utils'
 import { Card } from '@/components/ui/card'
+import { t } from '@/i18n'
 
 const Row = ({ label, children, mono }: { label: string; children: ReactNode; mono?: boolean }) => (
   <>
@@ -19,28 +20,28 @@ export function DetailsCard({ inc, repo }: { inc: Incident; repo?: Repo }) {
   const selftest = inc.repo_id === SELFTEST_REPO_ID
   return (
     <Card className="p-4">
-      <h2 className="m-0 mb-3 text-[13px] font-semibold text-fg-2">详情</h2>
-      <dl className="m-0 grid grid-cols-[64px_1fr] gap-x-3 gap-y-2.5 text-[13px]">
-        <Row label="服务">{inc.service}</Row>
-        <Row label="仓库">
-          {selftest ? '链路自检' : repo
+      <h2 className="m-0 mb-3 text-[13px] font-semibold text-fg-2">{t('详情')}</h2>
+      <dl className="m-0 grid grid-cols-[minmax(64px,max-content)_1fr] gap-x-3 gap-y-2.5 text-[13px]">
+        <Row label={t('服务')}>{inc.service}</Row>
+        <Row label={t('仓库@@one')}>
+          {selftest ? t('链路自检') : repo
             ? <Link to="/repos" className="text-fg hover:text-accent-fg">{repo.name}</Link>
-            : <span className="text-fg-3">未绑定</span>}
+            : <span className="text-fg-3">{t('未绑定')}</span>}
         </Row>
-        {repo && !selftest && <Row label="策略">{POLICY_LABEL[repo.policy] ?? repo.policy}</Row>}
-        <Row label="分支" mono>{inc.branch || <span className="font-sans text-fg-3">—</span>}</Row>
+        {repo && !selftest && <Row label={t('策略')}>{POLICY_LABEL[repo.policy] ?? repo.policy}</Row>}
+        <Row label={t('分支')} mono>{inc.branch || <span className="font-sans text-fg-3">—</span>}</Row>
         {inc.pr_url && (
           <Row label="PR">
             <a href={inc.pr_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-accent-fg">
-              {prNumber(inc.pr_url) ? `#${prNumber(inc.pr_url)}` : '打开'}
+              {prNumber(inc.pr_url) ? `#${prNumber(inc.pr_url)}` : t('打开')}
               <ExternalLink className="size-3" aria-hidden />
             </a>
           </Row>
         )}
-        <Row label="出现">{inc.event_count} 次</Row>
-        <Row label="首次">{dateTime(inc.created_at)}</Row>
-        <Row label="最近">{dateTime(inc.updated_at)}</Row>
-        <Row label="指纹" mono>{inc.fingerprint}</Row>
+        <Row label={t('出现')}>{t('{n} 次', { n: inc.event_count })}</Row>
+        <Row label={t('首次')}>{dateTime(inc.created_at)}</Row>
+        <Row label={t('最近')}>{dateTime(inc.updated_at)}</Row>
+        <Row label={t('指纹')} mono>{inc.fingerprint}</Row>
         <Row label="ID" mono>{inc.id}</Row>
       </dl>
     </Card>
@@ -68,10 +69,10 @@ export function SampleCard({ events }: { events: EventRow[] }) {
   return (
     <Card className="p-4">
       <div className="mb-3 flex items-center gap-2">
-        <h2 className="m-0 flex-1 text-[13px] font-semibold text-fg-2">报错样本</h2>
+        <h2 className="m-0 flex-1 text-[13px] font-semibold text-fg-2">{t('报错样本')}</h2>
         <span className="text-xs text-fg-3">{relativeTime(e.received_at)}</span>
       </div>
-      <pre className="m-0 max-h-80 overflow-auto rounded-lg border border-line bg-[#0b0b0d] p-3 font-mono text-[11.5px] leading-[18px] whitespace-pre-wrap break-all text-[#d4d4d8]">
+      <pre className="m-0 max-h-80 overflow-auto rounded-lg border border-line bg-code p-3 font-mono text-[11.5px] leading-[18px] whitespace-pre-wrap break-all text-fg-soft">
         <span className="text-bad">{e.message}</span>
         {stack && !stack.startsWith(e.message) && '\n'}
         {stack && <span className="text-fg-2">{stack.startsWith(e.message) ? stack.slice(e.message.length) : stack}</span>}
@@ -89,8 +90,8 @@ export function ActivityCard({ audit }: { audit: AuditRow[] }) {
   const shown = all ? items : items.slice(0, LIMIT)
   return (
     <Card className="p-4">
-      <h2 className="m-0 mb-3 text-[13px] font-semibold text-fg-2">活动</h2>
-      {items.length === 0 && <div className="text-[13px] text-fg-3">还没有记录</div>}
+      <h2 className="m-0 mb-3 text-[13px] font-semibold text-fg-2">{t('活动')}</h2>
+      {items.length === 0 && <div className="text-[13px] text-fg-3">{t('还没有记录')}</div>}
       <ol className="m-0 list-none p-0">
         {shown.map((a, i) => (
           <li key={a.id + i} className="relative flex gap-3 pb-3.5 last:pb-0">
@@ -110,7 +111,7 @@ export function ActivityCard({ audit }: { audit: AuditRow[] }) {
       </ol>
       {items.length > LIMIT && (
         <button onClick={() => setAll(v => !v)} className="mt-3 text-xs text-fg-2 hover:text-fg">
-          {all ? '收起' : `显示全部 ${items.length} 条`}
+          {all ? t('收起') : t('显示全部 {n} 条', { n: items.length })}
         </button>
       )}
     </Card>

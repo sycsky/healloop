@@ -1,0 +1,62 @@
+import type { Entry } from './index'
+
+// 多处共用的词：导航、通用按钮、几个核心名词。各功能区的词典不要重复定义这里有的 key。
+export default {
+  'healloop 自动修复': 'healloop · auto-fix',
+  '自动修复 Agent': 'Auto-fix agent',
+
+  // 导航与核心名词
+  '概览': 'Overview',
+  '事件': 'Incidents',
+  '仓库': 'Repositories',
+  '日志源': 'Log sources',
+  '设置': 'Settings',
+  '工作台': 'Workspace',
+  '接入': 'Connect',
+  '系统': 'System',
+  '编码引擎': 'Coding engine',
+  '决策模型': 'Triage model',
+  '代码平台': 'Code host',
+  '接入日志源': 'Connect a log source',
+  '添加仓库': 'Add repository',
+  '链路自检': 'Pipeline self-test',
+  '问 AI': 'Ask AI',
+  '停机': 'Pause',
+  '服务': 'Service',
+  '模型': 'Model',
+  '名称': 'Name',
+  '今天': 'Today',
+
+  // 通用按钮与状态词
+  '保存': 'Save',
+  '保存中…': 'Saving…',
+  '已保存': 'Saved',
+  '取消': 'Cancel',
+  '删除': 'Delete',
+  '编辑': 'Edit',
+  '关闭': 'Close',
+  '确认': 'Confirm',
+  '重试': 'Retry',
+  '复制': 'Copy',
+  '已复制': 'Copied',
+  '复制失败': 'Copy failed',
+  '撤销': 'Undo',
+  '全部': 'All',
+  '已启用': 'Enabled',
+  '已停用': 'Disabled',
+  '已配置': 'Configured',
+  '检测中': 'Checking',
+  '加载中…': 'Loading…',
+  '更多操作': 'More actions',
+  '去设置': 'Open settings',
+
+  // 外观与语言
+  '外观与语言': 'Appearance & language',
+  '主题': 'Theme',
+  '跟随系统': 'System',
+  '浅色': 'Light',
+  '深色': 'Dark',
+  '语言': 'Language',
+  '切换到浅色主题': 'Switch to light theme',
+  '切换到深色主题': 'Switch to dark theme',
+} satisfies Record<string, Entry>

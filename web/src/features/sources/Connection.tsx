@@ -5,6 +5,7 @@ import type { SourceDetail, SourceView } from '@/api'
 import { useNow } from '@/lib/hooks'
 import { relativeTime } from '@/lib/time'
 import { cn } from '@/lib/utils'
+import { t, tr, tServer } from '@/i18n'
 
 export type ConnState = 'off' | 'waiting' | 'rejected' | 'ignored' | 'ok'
 
@@ -21,11 +22,11 @@ export function connState(s: SourceView): ConnState {
 }
 
 export const CONN_LABEL: Record<ConnState, { label: string; dot: string; text: string }> = {
-  off: { label: '已停用', dot: 'bg-fg-3', text: 'text-fg-3' },
-  waiting: { label: '还没收到', dot: 'bg-fg-3', text: 'text-fg-2' },
-  rejected: { label: '请求被拒绝', dot: 'bg-bad', text: 'text-bad' },
-  ignored: { label: '请求没建事件', dot: 'bg-warn', text: 'text-warn' },
-  ok: { label: '正常', dot: 'bg-ok', text: 'text-ok' }
+  off: { label: t('已停用'), dot: 'bg-fg-3', text: 'text-fg-3' },
+  waiting: { label: t('还没收到'), dot: 'bg-fg-3', text: 'text-fg-2' },
+  rejected: { label: t('请求被拒绝'), dot: 'bg-bad', text: 'text-bad' },
+  ignored: { label: t('请求没建事件'), dot: 'bg-warn', text: 'text-warn' },
+  ok: { label: t('正常'), dot: 'bg-ok', text: 'text-ok' }
 }
 
 function Panel({ tone, icon, title, children }: { tone: 'ok' | 'bad' | 'warn' | 'muted'; icon: ReactNode; title: ReactNode; children?: ReactNode }) {
@@ -55,28 +56,28 @@ export function ConnectionStatus({ source, hint, done }: { source: SourceDetail;
   const req = source.last_request
   const latest = source.events[0]
   if (state === 'off') {
-    return <Panel tone="muted" icon={<CircleSlash />} title="日志源已停用">打到接入地址的请求都会被拒绝。在「设置」里重新启用。</Panel>
+    return <Panel tone="muted" icon={<CircleSlash />} title={t('日志源已停用')}>{t('打到接入地址的请求都会被拒绝。在「设置」里重新启用。')}</Panel>
   }
   if (state === 'rejected' && req) {
     return (
-      <Panel tone="bad" icon={<AlertTriangle />} title={<>收到了请求，但被拒绝了 <span className="font-mono text-xs font-normal text-fg-3">HTTP {req.status}</span></>}>
-        <span className="text-fg">{req.note}</span>
-        <span className="text-xs text-fg-3">{relativeTime(req.at, now)} · 改好后再发一次，这里会自动更新</span>
+      <Panel tone="bad" icon={<AlertTriangle />} title={tr('收到了请求，但被拒绝了 {status}', { status: <span className="font-mono text-xs font-normal text-fg-3">HTTP {req.status}</span> })}>
+        <span className="text-fg">{tServer(req.note)}</span>
+        <span className="text-xs text-fg-3">{relativeTime(req.at, now)} · {t('改好后再发一次，这里会自动更新')}</span>
       </Panel>
     )
   }
   if (state === 'ignored' && req) {
     return (
-      <Panel tone="warn" icon={<AlertTriangle />} title="收到了请求，但里面没有要处理的报错">
-        <span className="text-fg">{req.note || '没有解析出报错'}</span>
-        <span className="text-xs text-fg-3">{relativeTime(req.at, now)} · 连通没问题，等真正的报错来就行</span>
+      <Panel tone="warn" icon={<AlertTriangle />} title={t('收到了请求，但里面没有要处理的报错')}>
+        <span className="text-fg">{tServer(req.note) || t('没有解析出报错')}</span>
+        <span className="text-xs text-fg-3">{relativeTime(req.at, now)} · {t('连通没问题，等真正的报错来就行')}</span>
         {hint}
       </Panel>
     )
   }
   if (state === 'ok' && latest) {
     return (
-      <Panel tone="ok" icon={<Check />} title={source.stats.events_24h > 1 ? `连通了，24 小时内收到 ${source.stats.events_24h} 条报错` : '连通了，收到报错'}>
+      <Panel tone="ok" icon={<Check />} title={source.stats.events_24h > 1 ? t('连通了，24 小时内收到 {n} 条报错', { n: source.stats.events_24h }) : t('连通了，收到报错')}>
         <Link to="/incidents/$id" params={{ id: latest.incident_id }}
           className="block rounded-lg border border-line bg-bg/60 px-3 py-2 text-fg no-underline hover:border-line-strong">
           <div className="truncate font-mono text-xs">{latest.message}</div>
@@ -87,17 +88,17 @@ export function ConnectionStatus({ source, hint, done }: { source: SourceDetail;
     )
   }
   return (
-    <Panel tone="muted" icon={<Radio className="motion-safe:animate-pulse" />} title="正在等第一条报错…">
-      <span>按左边的步骤配置好之后，报错一进来这里就会显示，不用刷新。</span>
+    <Panel tone="muted" icon={<Radio className="motion-safe:animate-pulse" />} title={t('正在等第一条报错…')}>
+      <span>{t('按左边的步骤配置好之后，报错一进来这里就会显示，不用刷新。')}</span>
       {hint}
     </Panel>
   )
 }
 
 export function Stepper({ step }: { step: 1 | 2 | 3 }) {
-  const steps = ['选平台', '填信息', '接入并验证']
+  const steps = [t('选平台'), t('填信息'), t('接入并验证')]
   return (
-    <ol aria-label="接入步骤" className="m-0 flex list-none flex-wrap items-center gap-x-3 gap-y-2 p-0 text-[13px]">
+    <ol aria-label={t('接入步骤')} className="m-0 flex list-none flex-wrap items-center gap-x-3 gap-y-2 p-0 text-[13px]">
       {steps.map((s, i) => {
         const n = i + 1
         const state = n < step ? 'done' : n === step ? 'current' : 'todo'
@@ -108,7 +109,7 @@ export function Stepper({ step }: { step: 1 | 2 | 3 }) {
               state === 'done' && 'border-accent bg-accent text-white',
               state === 'current' && 'border-accent text-accent-fg',
               state === 'todo' && 'border-line-strong text-fg-3')}>
-              {state === 'done' ? <Check className="size-3.5" aria-label="已完成" /> : n}
+              {state === 'done' ? <Check className="size-3.5" aria-label={t('已完成@@step')} /> : n}
             </span>
             <span className={state === 'todo' ? 'text-fg-3' : 'text-fg'}>{s}</span>
           </li>

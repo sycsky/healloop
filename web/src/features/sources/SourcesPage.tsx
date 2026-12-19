@@ -8,6 +8,7 @@ import { Field, FormSelect, Input, Textarea } from '@/components/ui/form'
 import { useRepos, useSourceMutation, useSources } from '@/lib/queries'
 import { relativeTime } from '@/lib/time'
 import { cn, errorText } from '@/lib/utils'
+import { t, tr } from '@/i18n'
 import { CONN_LABEL, connState, Stepper } from './Connection'
 import { KIND_ORDER, KindIcon, KINDS, randomHex } from './kinds'
 
@@ -28,10 +29,10 @@ function SourceRow({ s, repoName }: { s: SourceView; repoName: string }) {
         <div className="col-span-2 row-start-2 flex min-w-0 items-center gap-2 text-xs @2xl:col-span-1 @2xl:row-start-auto">
           <span className={cn('size-2 shrink-0 rounded-full', c.dot)} aria-hidden />
           <span className={c.text}>{c.label}</span>
-          {s.stats.last_at && state !== 'off' && <span className="truncate text-fg-3">· 最近 {relativeTime(s.stats.last_at)}</span>}
+          {s.stats.last_at && state !== 'off' && <span className="truncate text-fg-3">· {t('最近 {time}', { time: relativeTime(s.stats.last_at) })}</span>}
         </div>
         <div className="flex items-center gap-4 text-xs text-fg-3">
-          <span className="text-right"><span className="font-medium text-fg tabular-nums">{s.stats.events_24h}</span> 条 / 24 小时</span>
+          <span className="text-right">{tr('{n} 条 / 24 小时', { n: <span className="font-medium text-fg tabular-nums">{s.stats.events_24h}</span>, count: s.stats.events_24h })}</span>
           <ChevronRight className="hidden size-4 transition-transform group-hover:translate-x-0.5 @2xl:block" aria-hidden />
         </div>
       </Link>
@@ -59,21 +60,21 @@ function KindPicker({ compact }: { compact?: boolean }) {
 export function SourcesPage() {
   const sources = useSources()
   const repos = useRepos().data
-  const repoName = (id: string | null) => id ? repos?.find(r => r.id === id)?.name ?? '已删除的仓库' : '按服务名匹配仓库'
+  const repoName = (id: string | null) => id ? repos?.find(r => r.id === id)?.name ?? t('已删除的仓库') : t('按服务名匹配仓库')
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-end gap-4">
         <div className="min-w-60 flex-1">
-          <h1 className="m-0 text-2xl font-semibold tracking-tight">日志源</h1>
-          <p className="mt-1 mb-0 text-fg-2">报错从这里进来。每个日志源有一个专属接入地址，填到 Sentry、告警系统或你的服务里。</p>
+          <h1 className="m-0 text-2xl font-semibold tracking-tight">{t('日志源')}</h1>
+          <p className="mt-1 mb-0 text-fg-2">{t('报错从这里进来。每个日志源有一个专属接入地址，填到 Sentry、告警系统或你的服务里。')}</p>
         </div>
-        {!!sources.data?.length && <Button variant="primary" asChild><Link to="/sources/new"><Plus />接入日志源</Link></Button>}
+        {!!sources.data?.length && <Button variant="primary" asChild><Link to="/sources/new"><Plus />{t('接入日志源')}</Link></Button>}
       </div>
 
       {sources.isError ? (
         <Card className="flex flex-col items-center gap-3 px-6 py-12 text-center">
-          <div className="text-fg-2">日志源加载失败：{errorText(sources.error)}</div>
-          <Button size="sm" onClick={() => sources.refetch()}><RotateCw />重试</Button>
+          <div className="text-fg-2">{t('日志源加载失败：{error}', { error: errorText(sources.error) })}</div>
+          <Button size="sm" onClick={() => sources.refetch()}><RotateCw />{t('重试')}</Button>
         </Card>
       ) : sources.isPending ? (
         <Card className="divide-y divide-surface-3">
@@ -81,7 +82,7 @@ export function SourcesPage() {
         </Card>
       ) : sources.data.length === 0 ? (
         <div className="flex flex-col gap-3">
-          <p className="m-0 text-[13px] text-fg-2">还没有日志源。选一个报错从哪来：</p>
+          <p className="m-0 text-[13px] text-fg-2">{t('还没有日志源。选一个报错从哪来：')}</p>
           <KindPicker compact />
         </div>
       ) : (
@@ -115,10 +116,10 @@ function NewSourceForm({ kind }: { kind: SourceKind }) {
   })
   const submit = () => {
     setError('')
-    if (!name.trim()) return setError('请填写名称')
+    if (!name.trim()) return setError(t('请填写名称'))
     let parsed: Record<string, string> = {}
     if (mapping.trim()) {
-      try { parsed = JSON.parse(mapping) } catch { return setError('字段映射不是合法的 JSON') }
+      try { parsed = JSON.parse(mapping) } catch { return setError(t('字段映射不是合法的 JSON')) }
     }
     create.mutate({ name: name.trim(), kind, repo_id: repoId || null, secret: secret.trim(), mapping: parsed })
   }
@@ -133,36 +134,36 @@ function NewSourceForm({ kind }: { kind: SourceKind }) {
         </div>
       </div>
       <form className="flex flex-col gap-4" onSubmit={e => { e.preventDefault(); submit() }}>
-        <Field label="名称" hint="自己认得出就行，比如「生产 Sentry」。">
+        <Field label={t('名称')} hint={t('自己认得出就行，比如「生产 Sentry」。')}>
           {id => <Input id={id} value={name} onChange={e => setName(e.target.value)} autoFocus />}
         </Field>
-        <Field label="报错交给哪个仓库" hint={repoId ? '这个日志源的报错都进这个仓库，不看服务名。' : '按日志里的服务名去匹配仓库绑定的服务。多个项目共用一个日志源时选这个。'}>
+        <Field label={t('报错交给哪个仓库')} hint={repoId ? t('这个日志源的报错都进这个仓库，不看服务名。') : t('按日志里的服务名去匹配仓库绑定的服务。多个项目共用一个日志源时选这个。')}>
           {id => <FormSelect id={id} value={repoId} onChange={setRepoId}
-            options={[{ value: '', label: '按服务名匹配仓库' }, ...repos.map(r => ({ value: r.id, label: r.name }))]} />}
+            options={[{ value: '', label: t('按服务名匹配仓库') }, ...repos.map(r => ({ value: r.id, label: r.name }))]} />}
         </Field>
         <Field label={meta.secret.label} hint={meta.secret.hint}>
           {id => (
             <div className="flex gap-2">
-              <Input id={id} mono autoComplete="off" value={secret} onChange={e => setSecret(e.target.value)} placeholder={kind === 'sentry' ? '可以下一步再填' : '留空则不校验'} />
-              {meta.secret.random && <Button onClick={() => setSecret(randomHex())}>随机生成</Button>}
+              <Input id={id} mono autoComplete="off" value={secret} onChange={e => setSecret(e.target.value)} placeholder={kind === 'sentry' ? t('可以下一步再填') : t('留空则不校验')} />
+              {meta.secret.random && <Button onClick={() => setSecret(randomHex())}>{t('随机生成')}</Button>}
             </div>
           )}
         </Field>
         {(kind === 'generic' || kind === 'alertmanager') && (
           <details className="rounded-lg border border-line px-4 py-3 [&[open]>summary]:mb-3">
-            <summary className="cursor-pointer text-[13px] text-fg-2">字段映射（可选）</summary>
-            <Field label="字段映射" hint={kind === 'generic'
-              ? '字段名和默认的 service / message / level / stack 不一样时填。值支持 a.b 点路径，例如 {"message": "msg", "service": "app.name"}。'
-              : '路径相对单条告警，例如 {"service": "labels.app"}。'}>
+            <summary className="cursor-pointer text-[13px] text-fg-2">{t('字段映射（可选）')}</summary>
+            <Field label={t('字段映射')} hint={kind === 'generic'
+              ? t('字段名和默认的 service / message / level / stack 不一样时填。值支持 a.b 点路径，例如 {"message": "msg", "service": "app.name"}。')
+              : t('路径相对单条告警，例如 {"service": "labels.app"}。')}>
               {id => <Textarea id={id} mono rows={3} value={mapping} onChange={e => setMapping(e.target.value)} placeholder='{"service": "labels.app"}' />}
             </Field>
           </details>
         )}
         {error && <p className="m-0 text-[13px] text-bad" role="alert">{error}</p>}
         <div className="flex flex-wrap items-center gap-2 border-t border-line pt-4">
-          <Button variant="ghost" asChild><Link to="/sources/new"><ChevronLeft />换个平台</Link></Button>
+          <Button variant="ghost" asChild><Link to="/sources/new"><ChevronLeft />{t('换个平台')}</Link></Button>
           <span className="flex-1" />
-          <Button type="submit" variant="primary" disabled={create.isPending}>{create.isPending ? '创建中…' : '创建，获取接入地址'}<ChevronRight /></Button>
+          <Button type="submit" variant="primary" disabled={create.isPending}>{create.isPending ? t('创建中…') : t('创建，获取接入地址')}<ChevronRight /></Button>
         </div>
       </form>
     </Card>
@@ -174,8 +175,8 @@ export function NewSourcePage() {
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-6">
       <div>
-        <h1 className="m-0 text-2xl font-semibold tracking-tight">接入日志源</h1>
-        <p className="mt-1 mb-0 text-fg-2">三步：选报错从哪来、填几项信息、把接入地址配到那边，然后在这里等第一条报错进来。</p>
+        <h1 className="m-0 text-2xl font-semibold tracking-tight">{t('接入日志源')}</h1>
+        <p className="mt-1 mb-0 text-fg-2">{t('三步：选报错从哪来、填几项信息、把接入地址配到那边，然后在这里等第一条报错进来。')}</p>
       </div>
       <Stepper step={kind ? 2 : 1} />
       {kind ? <NewSourceForm key={kind} kind={kind} /> : <KindPicker />}

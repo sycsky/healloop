@@ -3,8 +3,9 @@ import { ChevronDown, ChevronRight } from 'lucide-react'
 import { parseDiff, type DiffFile } from '@/lib/diff'
 import { cn } from '@/lib/utils'
 import { Chip } from '@/components/ui/chip'
+import { t } from '@/i18n'
 
-const CHANGE_LABEL: Record<DiffFile['change'], string> = { modified: '', added: '新增', deleted: '删除', renamed: '改名', binary: '二进制' }
+const CHANGE_LABEL: Record<DiffFile['change'], string> = { modified: '', added: t('新增@@file'), deleted: t('删除@@file'), renamed: t('改名'), binary: t('二进制') }
 
 function FileBlock({ file, maxLines, defaultOpen }: { file: DiffFile; maxLines?: number; defaultOpen: boolean }) {
   const [open, setOpen] = useState(defaultOpen)
@@ -30,13 +31,13 @@ function FileBlock({ file, maxLines, defaultOpen }: { file: DiffFile; maxLines?:
                   <span className="pr-2 text-right text-fg-3 select-none">{l.oldNo ?? ''}</span>
                   <span className="pr-2 text-right text-fg-3 select-none">{l.newNo ?? ''}</span>
                   <span className={cn('text-center select-none', l.type === 'add' ? 'text-ok' : l.type === 'del' ? 'text-bad' : '')}>{l.type === 'add' ? '+' : l.type === 'del' ? '−' : ''}</span>
-                  <code className="pr-4 text-[#e4e4e7]">{l.text}</code>
+                  <code className="pr-4 text-fg">{l.text}</code>
                 </div>
               ))}
             {maxLines && file.lines.length > maxLines && (
-              <div className="px-4 pt-1.5 text-fg-3">还有 {file.lines.length - maxLines} 行…</div>
+              <div className="px-4 pt-1.5 text-fg-3">{t('还有 {n} 行…', { n: file.lines.length - maxLines })}</div>
             )}
-            {file.change === 'binary' && <div className="px-4 py-1 text-fg-3">二进制文件，不显示内容</div>}
+            {file.change === 'binary' && <div className="px-4 py-1 text-fg-3">{t('二进制文件，不显示内容')}</div>}
           </div>
         </div>
       )}

@@ -1,3 +1,4 @@
+import { t, tServer } from '@/i18n'
 export type ForgeKind = 'github' | 'gitlab' | 'gitea'
 
 export interface Repo {
@@ -173,11 +174,14 @@ export async function req<T>(path: string, opts: RequestInit = {}): Promise<T> {
   })
   if (res.status === 401) {
     window.dispatchEvent(new Event('ad-unauthorized'))
-    throw new Error('未登录')
+    // 登录接口密码错也是 401，要显示它带回来的原因，而不是笼统的「未登录」
+    const j = await res.json().catch(() => ({})) as { error?: string }
+    throw new Error(j.error ? tServer(j.error) : t('未登录'))
   }
   if (!res.ok) {
     const j = await res.json().catch(() => ({})) as { error?: string }
-    throw new Error(j.error || `HTTP ${res.status}`)
+    // 后端报错是中文；英文界面对得上词典的就翻译
+    throw new Error(j.error ? tServer(j.error) : `HTTP ${res.status}`)
   }
   return res.json() as Promise<T>
 }

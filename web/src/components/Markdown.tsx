@@ -66,13 +66,13 @@ function parse(text: string): Block[] {
 
 export function Markdown({ text, className }: { text: string; className?: string }) {
   return (
-    <div className={cn('flex flex-col gap-3 text-[14px] leading-relaxed text-[#d4d4d8]', className)}>
+    <div className={cn('flex flex-col gap-3 text-[14px] leading-relaxed text-fg-soft', className)}>
       {parse(text).map((b, i) => {
         if (b.kind === 'h') {
           const cls = b.level === 1 ? 'text-lg' : b.level === 2 ? 'mt-2 text-[15px]' : 'text-sm'
           return <div key={i} role="heading" aria-level={b.level + 1} className={`font-semibold text-fg ${cls}`}>{inline(b.text)}</div>
         }
-        if (b.kind === 'code') return <pre key={i} className="m-0 overflow-x-auto rounded-lg border border-line bg-[#0b0b0d] p-3 font-mono text-xs leading-relaxed whitespace-pre text-[#e4e4e7]">{b.text}</pre>
+        if (b.kind === 'code') return <pre key={i} className="m-0 overflow-x-auto rounded-lg border border-line bg-code p-3 font-mono text-xs leading-relaxed whitespace-pre text-fg-soft">{b.text}</pre>
         if (b.kind === 'quote') return <blockquote key={i} className="m-0 border-l-2 border-line-strong pl-3 whitespace-pre-wrap text-fg-2">{inline(b.text)}</blockquote>
         if (b.kind === 'list') {
           const List = b.ordered ? 'ol' : 'ul'

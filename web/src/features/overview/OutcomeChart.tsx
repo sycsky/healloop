@@ -3,15 +3,16 @@ import { Table2 } from 'lucide-react'
 import type { DayOutcomes } from '@/api'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
+import { t } from '@/i18n'
 
 // 每天新建的事件按处理结果分段堆叠。堆叠顺序固定，颜色在 index.css 的 viz 变量里，做过相邻色的色盲区分校验
 
 export const OUTCOMES = [
-  { key: 'fixed', label: '已修复', cls: 'bg-viz-fixed' },
-  { key: 'active', label: '处理中', cls: 'bg-viz-active' },
-  { key: 'attention', label: '待人工', cls: 'bg-viz-attention' },
-  { key: 'failed', label: '失败', cls: 'bg-viz-failed' },
-  { key: 'skipped', label: '跳过', cls: 'bg-viz-skipped' }
+  { key: 'fixed', label: t('已修复'), cls: 'bg-viz-fixed' },
+  { key: 'active', label: t('处理中'), cls: 'bg-viz-active' },
+  { key: 'attention', label: t('待人工'), cls: 'bg-viz-attention' },
+  { key: 'failed', label: t('失败@@outcome'), cls: 'bg-viz-failed' },
+  { key: 'skipped', label: t('跳过@@outcome'), cls: 'bg-viz-skipped' }
 ] as const
 
 type Key = typeof OUTCOMES[number]['key']
@@ -38,7 +39,8 @@ function Column({ d, top, label, today, active, onActive }: {
 }) {
   const sum = total(d)
   const segs = OUTCOMES.filter(o => d[o.key] > 0)
-  const name = `${today ? '今天' : d.date}：${sum} 个问题${segs.length ? '，' + segs.map(o => `${o.label} ${d[o.key]}`).join('，') : ''}`
+  const join = t('，@@join')
+  const name = t('{day}：{n} 个问题', { day: today ? t('今天') : d.date, n: sum }) + (segs.length ? join + segs.map(o => `${o.label} ${d[o.key]}`).join(join) : '')
   return (
     <button
       type="button"
@@ -69,14 +71,14 @@ function Tooltip({ d, today, index, count }: { d: DayOutcomes; today: boolean; i
     : { right: `calc(${100 - (index / count) * 100}% + 8px)` }
   return (
     <div role="presentation"
-      className="pointer-events-none absolute top-0 z-10 w-40 rounded-lg border border-line-strong bg-surface-2 px-3 py-2.5 text-xs shadow-xl shadow-black/40"
+      className="pointer-events-none absolute top-0 z-10 w-max min-w-40 rounded-lg border border-line-strong bg-surface-2 px-3 py-2.5 text-xs shadow-xl shadow-shade"
       style={side}>
-      <div className="mb-1.5 flex justify-between text-fg-2"><span>{today ? '今天' : d.date}</span><span>共 {total(d)}</span></div>
+      <div className="mb-1.5 flex justify-between text-fg-2"><span>{today ? t('今天') : d.date}</span><span>{t('共 {n}', { n: total(d) })}</span></div>
       {OUTCOMES.map(o => (
         <div key={o.key} className="flex items-center gap-2 py-px">
           <span className={cn('size-2 rounded-[2px]', o.cls)} aria-hidden />
           <span className="w-6 text-right font-semibold text-fg tabular-nums">{d[o.key]}</span>
-          <span className="text-fg-2">{o.label}</span>
+          <span className="whitespace-nowrap text-fg-2">{o.label}</span>
         </div>
       ))}
     </div>
@@ -97,12 +99,12 @@ export function OutcomeChart({ series, dim }: { series: DayOutcomes[]; dim?: boo
   return (
     <div className={cn('flex flex-col gap-4 transition-opacity', dim && 'opacity-60')}>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <ul className="m-0 flex flex-1 list-none flex-wrap gap-x-4 gap-y-1 p-0 text-xs text-fg-2" aria-label="图例">
+        <ul className="m-0 flex flex-1 list-none flex-wrap gap-x-4 gap-y-1 p-0 text-xs text-fg-2" aria-label={t('图例')}>
           {OUTCOMES.map(o => (
             <li key={o.key} className="flex items-center gap-1.5"><span className={cn('size-2 rounded-[2px]', o.cls)} aria-hidden />{o.label}</li>
           ))}
         </ul>
-        <Button size="sm" variant="ghost" aria-pressed={table} onClick={() => setTable(t => !t)}><Table2 />{table ? '看图' : '表格'}</Button>
+        <Button size="sm" variant="ghost" aria-pressed={table} onClick={() => setTable(v => !v)}><Table2 />{table ? t('看图') : t('表格')}</Button>
       </div>
 
       {table ? (
@@ -110,15 +112,15 @@ export function OutcomeChart({ series, dim }: { series: DayOutcomes[]; dim?: boo
           <table className="w-full border-collapse text-[13px] tabular-nums">
             <thead className="sticky top-0 bg-surface-2 text-xs text-fg-3">
               <tr>
-                <th className="px-3 py-2 text-left font-medium">日期</th>
+                <th className="px-3 py-2 text-left font-medium">{t('日期')}</th>
                 {OUTCOMES.map(o => <th key={o.key} className="px-3 py-2 text-right font-medium">{o.label}</th>)}
-                <th className="px-3 py-2 text-right font-medium">合计</th>
+                <th className="px-3 py-2 text-right font-medium">{t('合计')}</th>
               </tr>
             </thead>
             <tbody>
               {[...series].reverse().map((d, i) => (
                 <tr key={d.date} className="border-t border-surface-3">
-                  <td className="px-3 py-1.5 font-mono text-xs text-fg-2">{i === 0 ? `${d.date}（今天）` : d.date}</td>
+                  <td className="px-3 py-1.5 font-mono text-xs text-fg-2">{i === 0 ? t('{date}（今天）', { date: d.date }) : d.date}</td>
                   {OUTCOMES.map(o => <td key={o.key} className={cn('px-3 py-1.5 text-right', !d[o.key] && 'text-fg-3')}>{d[o.key]}</td>)}
                   <td className="px-3 py-1.5 text-right font-medium">{total(d)}</td>
                 </tr>
@@ -130,21 +132,21 @@ export function OutcomeChart({ series, dim }: { series: DayOutcomes[]; dim?: boo
         <div className="flex gap-3">
           {/* 纵轴刻度 */}
           <div className="relative w-6 shrink-0 font-mono text-[11px] text-fg-3 tabular-nums" style={{ height: PLOT_H }} aria-hidden>
-            {ticks.map(t => (
-              <span key={t} className="absolute right-0 translate-y-1/2 leading-none" style={{ bottom: (t / top) * PLOT_H }}>{t}</span>
+            {ticks.map(v => (
+              <span key={v} className="absolute right-0 translate-y-1/2 leading-none" style={{ bottom: (v / top) * PLOT_H }}>{v}</span>
             ))}
           </div>
           <div className="relative min-w-0 flex-1">
             {/* 网格线：细实线，在柱子下面 */}
             <div className="pointer-events-none absolute inset-x-0 top-0" style={{ height: PLOT_H }} aria-hidden>
-              {ticks.map(t => (
-                <div key={t} className={cn('absolute inset-x-0 h-px', t === 0 ? 'bg-line-strong' : 'bg-surface-3')} style={{ bottom: (t / top) * PLOT_H }} />
+              {ticks.map(v => (
+                <div key={v} className={cn('absolute inset-x-0 h-px', v === 0 ? 'bg-line-strong' : 'bg-surface-3')} style={{ bottom: (v / top) * PLOT_H }} />
               ))}
             </div>
-            <div role="group" aria-label={`近 ${series.length} 天每天新问题的处理结果`} className="relative flex gap-0.5 sm:gap-1" style={{ height: PLOT_H }}>
+            <div role="group" aria-label={t('近 {n} 天每天新问题的处理结果', { n: series.length })} className="relative flex gap-0.5 sm:gap-1" style={{ height: PLOT_H }}>
               {series.map((d, i) => (
                 <Column key={d.date} d={d} top={top} today={i === last} active={hover === i}
-                  label={i === last ? '今天' : shortDate(d.date)}
+                  label={i === last ? t('今天') : shortDate(d.date)}
                   onActive={on => setHover(h => on ? i : h === i ? null : h)} />
               ))}
               {hover != null && <Tooltip d={series[hover]} today={hover === last} index={hover} count={series.length} />}
@@ -152,7 +154,7 @@ export function OutcomeChart({ series, dim }: { series: DayOutcomes[]; dim?: boo
             <div className="mt-2 flex gap-0.5 font-mono text-[11px] text-fg-3 sm:gap-1" aria-hidden>
               {series.map((d, i) => (
                 <span key={d.date} className="min-w-0 flex-1 overflow-visible text-center whitespace-nowrap">
-                  {i === last ? '今天' : (last - i) % every === 0 ? shortDate(d.date) : ''}
+                  {i === last ? t('今天') : (last - i) % every === 0 ? shortDate(d.date) : ''}
                 </span>
               ))}
             </div>
@@ -161,9 +163,8 @@ export function OutcomeChart({ series, dim }: { series: DayOutcomes[]; dim?: boo
       )}
 
       <p className="m-0 text-[13px] text-fg-2">
-        {all === 0 ? `近 ${series.length} 天没有新问题。` : (
-          <>近 {series.length} 天共 {all} 个问题：{OUTCOMES.filter(o => sums[o.key]).map(o => `${o.label} ${sums[o.key]}`).join(' · ')}</>
-        )}
+        {all === 0 ? t('近 {n} 天没有新问题。', { n: series.length })
+          : t('近 {n} 天共 {all} 个问题：{list}', { n: series.length, all, count: all, list: OUTCOMES.filter(o => sums[o.key]).map(o => `${o.label} ${sums[o.key]}`).join(' · ') })}
       </p>
     </div>
   )

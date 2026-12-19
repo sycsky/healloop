@@ -1,4 +1,5 @@
 import type { AuditRow, Incident, Run } from '../api.js'
+import { t } from '@/i18n'
 import { clock } from './time.js'
 import { parseJson, prNumber } from './utils.js'
 
@@ -20,7 +21,9 @@ export interface Stage {
 
 export interface Pipeline { stages: Stage[]; running: boolean }
 
-const LABEL: Record<StageKey, string> = { receive: '接收', triage: '分诊', fix: '修复', verify: '验证', review: '审查', commit: '提交' }
+const LABEL: Record<StageKey, string> = {
+  receive: t('接收@@step'), triage: t('分诊@@step'), fix: t('修复@@step'), verify: t('验证@@step'), review: t('审查@@step'), commit: t('提交@@step')
+}
 const RUN_STAGES = ['fix', 'verify', 'review', 'commit'] as const
 type RunStage = typeof RUN_STAGES[number]
 const STAGE_OF: Record<string, RunStage> = {
@@ -29,7 +32,7 @@ const STAGE_OF: Record<string, RunStage> = {
 const PAUSES = new Set(['status_waiting', 'status_queued'])
 const ENDS = new Set(['status_pr_opened', 'status_pushed', 'status_failed', 'status_escalated', 'status_resolved', 'status_skipped'])
 const TRIAGE_OUTCOME: Record<string, string> = {
-  triage_queued: '建议修复', triage_escalated: '转人工', triage_skipped: '跳过', triage_notified: '仅通知'
+  triage_queued: t('建议修复'), triage_escalated: t('转人工@@outcome'), triage_skipped: t('跳过@@outcome'), triage_notified: t('仅通知')
 }
 const BUSY = new Set(['preparing', 'fixing', 'verifying', 'reviewing', 'committing'])
 
@@ -38,10 +41,10 @@ const at = (iso: string) => Date.parse(iso)
 function commitNote(inc: Incident, audit: AuditRow[]): string {
   if (inc.pr_url) {
     const num = prNumber(inc.pr_url)
-    return num ? `PR #${num}` : '已开 PR'
+    return num ? `PR #${num}` : t('已开 PR')
   }
-  if (isDirectPush(audit)) return '已推主分支'
-  return audit.some(a => a.kind === 'status_pushed') ? '已推分支' : ''
+  if (isDirectPush(audit)) return t('已推主分支')
+  return audit.some(a => a.kind === 'status_pushed') ? t('已推分支') : ''
 }
 
 // 直推主分支和推到修复分支都记成 pushed，靠状态说明区分（后端写的是「直接推送主分支」）
@@ -57,7 +60,7 @@ export function buildPipeline(inc: Incident, audit: AuditRow[], runs: Run[]): Pi
 
   const received = audit.find(a => a.kind === 'received')
   const source = parseJson<{ source?: string }>(received?.detail)?.source
-  stages.push(make('receive', 'done', 0, source ? `来自 ${source}` : clock(inc.created_at)))
+  stages.push(make('receive', 'done', 0, source ? t('来自 {source}', { source }) : clock(inc.created_at)))
 
   const outcomeAt = audit.findIndex(a => a.kind in TRIAGE_OUTCOME)
   const outcome = outcomeAt >= 0 ? audit[outcomeAt] : undefined
@@ -68,9 +71,9 @@ export function buildPipeline(inc: Incident, audit: AuditRow[], runs: Run[]): Pi
   } else if (inc.status === 'triaging') {
     triage = make('triage', 'active', 0, '', at(triageStart?.created_at ?? inc.updated_at))
   } else if (inc.status === 'received') {
-    triage = make('triage', 'queued', 0, '排队中')
+    triage = make('triage', 'queued', 0, t('排队中'))
   } else {
-    triage = make('triage', 'skipped', 0, '手动触发')
+    triage = make('triage', 'skipped', 0, t('手动触发'))
   }
   stages.push(triage)
 
@@ -78,7 +81,7 @@ export function buildPipeline(inc: Incident, audit: AuditRow[], runs: Run[]): Pi
   if (!run) {
     if (inc.status === 'escalated' && triage.state === 'done') triage.state = 'stopped'
     for (const k of RUN_STAGES) {
-      stages.push(k === 'fix' && inc.status === 'queued' ? make(k, 'queued', 0, '排队中') : make(k, inc.status === 'queued' ? 'pending' : 'skipped'))
+      stages.push(k === 'fix' && inc.status === 'queued' ? make(k, 'queued', 0, t('排队中')) : make(k, inc.status === 'queued' ? 'pending' : 'skipped'))
     }
     return { stages, running: stages.some(s => s.state === 'active') }
   }
@@ -87,8 +90,8 @@ export function buildPipeline(inc: Incident, audit: AuditRow[], runs: Run[]): Pi
   const runStart = at(run.started_at)
   const points = [{ at: runStart, kind: 'status_fixing' }]
   for (const a of audit) {
-    const t = at(a.created_at)
-    if (t >= runStart && (a.kind in STAGE_OF || PAUSES.has(a.kind) || ENDS.has(a.kind))) points.push({ at: t, kind: a.kind })
+    const ts = at(a.created_at)
+    if (ts >= runStart && (a.kind in STAGE_OF || PAUSES.has(a.kind) || ENDS.has(a.kind))) points.push({ at: ts, kind: a.kind })
   }
   points.sort((a, b) => a.at - b.at)
 
@@ -116,23 +119,23 @@ export function buildPipeline(inc: Incident, audit: AuditRow[], runs: Run[]): Pi
   const success = end === 'status_pr_opened' || end === 'status_pushed' || run.status === 'success'
   let stop: { k: RunStage; state: StageState; note: string; since?: number } | null = null
   if (!success) {
-    if (end === 'status_failed') stop = { k: last, state: 'failed', note: '失败' }
-    else if (end === 'status_escalated') stop = { k: last, state: 'stopped', note: '转人工' }
-    else if (end) stop = { k: last, state: 'stopped', note: end === 'status_resolved' ? '已关闭' : '已跳过' }
+    if (end === 'status_failed') stop = { k: last, state: 'failed', note: t('失败') }
+    else if (end === 'status_escalated') stop = { k: last, state: 'stopped', note: t('转人工@@outcome') }
+    else if (end) stop = { k: last, state: 'stopped', note: end === 'status_resolved' ? t('已关闭') : t('已跳过') }
     else if (BUSY.has(inc.status)) stop = { k: last, state: 'active', note: '', since: lastAt }
-    else if (inc.status === 'waiting' || paused === 'status_waiting') stop = { k: last, state: 'paused', note: '等你选择' }
-    else if (inc.status === 'queued' || paused === 'status_queued') stop = { k: last, state: 'queued', note: '排队继续' }
+    else if (inc.status === 'waiting' || paused === 'status_waiting') stop = { k: last, state: 'paused', note: t('等你选择') }
+    else if (inc.status === 'queued' || paused === 'status_queued') stop = { k: last, state: 'queued', note: t('排队继续') }
     else stop = { k: last, state: 'stopped', note: '' }
   }
   const stopIndex = stop ? RUN_STAGES.indexOf(stop.k) : -1
   const pushedNote = commitNote(inc, audit)
 
   RUN_STAGES.forEach((k, i) => {
-    const note = k === 'verify' && verifyRounds > 1 ? `${verifyRounds} 轮` : k === 'commit' && success ? pushedNote : ''
+    const note = k === 'verify' && verifyRounds > 1 ? t('{n} 轮', { n: verifyRounds }) : k === 'commit' && success ? pushedNote : ''
     if (stop && k === stop.k) stages.push(make(k, stop.state, ms[k], stop.note || note, stop.since))
     else if (stop && i > stopIndex) stages.push(make(k, 'pending', ms[k], note))
     else if (entered.has(k)) stages.push(make(k, 'done', ms[k], note))
-    else stages.push(make(k, success ? 'skipped' : 'pending', 0, success && k === 'review' ? '未开启' : ''))
+    else stages.push(make(k, success ? 'skipped' : 'pending', 0, success && k === 'review' ? t('未开启') : ''))
   })
   return { stages, running: stages.some(s => s.state === 'active') }
 }

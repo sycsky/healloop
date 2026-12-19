@@ -1,6 +1,7 @@
 import { createHashHistory, createRootRoute, createRoute, createRouter, Link, stripSearchParams } from '@tanstack/react-router'
 import { AppShell } from '@/components/layout/AppShell'
 import { Button } from '@/components/ui/button'
+import { t } from '@/i18n'
 import { DETAIL_DEFAULTS, DetailPage, validateDetailSearch } from '@/features/incidents/DetailPage'
 import { INBOX_DEFAULTS, InboxPage, validateInboxSearch } from '@/features/incidents/InboxPage'
 import { OVERVIEW_DEFAULTS, OverviewPage, validateOverviewSearch } from '@/features/overview/OverviewPage'
@@ -15,8 +16,8 @@ import { NewSourcePage, SourcesPage, validateNewSourceSearch } from '@/features/
 function NotFound() {
   return (
     <div className="flex flex-col items-center gap-4 py-24 text-center">
-      <div className="text-base font-medium">没有这个页面</div>
-      <Button asChild variant="primary"><Link to="/">回到概览</Link></Button>
+      <div className="text-base font-medium">{t('没有这个页面')}</div>
+      <Button asChild variant="primary"><Link to="/">{t('回到概览')}</Link></Button>
     </div>
   )
 }

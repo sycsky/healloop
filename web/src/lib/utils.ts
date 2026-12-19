@@ -1,11 +1,12 @@
 import { clsx, type ClassValue } from 'clsx'
 import { twMerge } from 'tailwind-merge'
+import { t } from '@/i18n'
 
 export function cn(...inputs: ClassValue[]): string {
   return twMerge(clsx(inputs))
 }
 
-export const errorText = (e: unknown, fallback = '操作失败'): string => e instanceof Error ? e.message : fallback
+export const errorText = (e: unknown, fallback = t('操作失败')): string => e instanceof Error ? e.message : fallback
 
 // 解析后端存的 JSON 字段，坏数据不让页面崩
 export function parseJson<T>(text: string | null | undefined): T | null {

@@ -2,13 +2,15 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { Command, defaultFilter } from 'cmdk'
-import { ArrowRight, CornerDownLeft, FolderGit2, Inbox, LayoutDashboard, Loader2, Plug, Power, Search, Settings2, Sparkles } from 'lucide-react'
+import { ArrowRight, CornerDownLeft, FolderGit2, Inbox, Languages, LayoutDashboard, Loader2, Moon, Plug, Power, Search, Settings2, Sparkles, Sun } from 'lucide-react'
 import { get, SELFTEST_REPO_ID, type IncidentGroup, type IncidentPage } from '@/api'
 import { StatusChip } from '@/components/ui/chip'
 import { useHealth, useRepos, useSources } from '@/lib/queries'
 import { GROUPS } from '@/lib/status'
 import { shortId } from '@/lib/utils'
 import { SECTIONS, type SettingsSection } from '@/features/settings/SettingsPage'
+import { lang, setLang, t } from '@/i18n'
+import { setThemePref, useTheme } from '@/lib/theme'
 import { useShell } from './shell'
 import { KillSwitchConfirm } from './Topbar'
 
@@ -62,6 +64,7 @@ const SECTION_KEYWORDS: Record<string, string[]> = {
 function Body({ close, onKillSwitch }: { close: () => void; onKillSwitch: () => void }) {
   const navigate = useNavigate()
   const shell = useShell()
+  const light = useTheme().theme === 'light'
   const [search, setSearch] = useState('')
   const q = useDebounced(search.trim(), 200)
   const incidents = useQuery({
@@ -81,15 +84,15 @@ function Body({ close, onKillSwitch }: { close: () => void; onKillSwitch: () => 
     <>
       <div className="flex items-center gap-2.5 border-b border-line px-4">
         <Search className="size-4 shrink-0 text-fg-3" />
-        <Command.Input value={search} onValueChange={setSearch} placeholder="搜事件、仓库、日志源，或跳到某个页面…"
+        <Command.Input value={search} onValueChange={setSearch} placeholder={t('搜事件、仓库、日志源，或跳到某个页面…')}
           className="h-12 min-w-0 flex-1 bg-transparent text-sm text-fg outline-none placeholder:text-fg-3" />
-        {incidents.isFetching && <Loader2 className="size-4 shrink-0 animate-spin text-fg-3" aria-label="搜索中" />}
+        {incidents.isFetching && <Loader2 className="size-4 shrink-0 animate-spin text-fg-3" aria-label={t('搜索中')} />}
       </div>
       <Command.List className="max-h-[min(60vh,440px)] scroll-py-2 overflow-y-auto p-2">
-        <Command.Empty className="px-3 py-8 text-center text-[13px] text-fg-3">没有找到</Command.Empty>
+        <Command.Empty className="px-3 py-8 text-center text-[13px] text-fg-3">{t('没有找到')}</Command.Empty>
 
         {found.length > 0 && (
-          <Command.Group heading="事件" className={groupClass}>
+          <Command.Group heading={t('事件')} className={groupClass}>
             {found.map(i => (
               <Item key={i.id} value={`inc:${i.id}`} icon={<Inbox />} onSelect={() => go(() => navigate({ to: '/incidents/$id', params: { id: i.id } }))}
                 hint={<span className="font-mono">{shortId(i.id)}</span>}>
@@ -100,47 +103,47 @@ function Body({ close, onKillSwitch }: { close: () => void; onKillSwitch: () => 
             ))}
             {incidents.data && incidents.data.total > found.length && (
               <Item value={`inc:more:${q}`} icon={<ArrowRight />} onSelect={() => go(() => navigate({ to: '/incidents', search: { q } }))}>
-                在事件里搜「{q}」，共 {incidents.data.total} 个
+                {t('在事件里搜「{q}」，共 {n} 个', { q, n: incidents.data.total })}
               </Item>
             )}
           </Command.Group>
         )}
 
-        <Command.Group heading="跳转" className={groupClass}>
-          <Item value="概览" keywords={['overview', 'home', 'gailan']} icon={<LayoutDashboard />} onSelect={() => go(() => navigate({ to: '/' }))}>概览</Item>
+        <Command.Group heading={t('跳转')} className={groupClass}>
+          <Item value={t('概览')} keywords={['overview', 'home', 'gailan', '概览']} icon={<LayoutDashboard />} onSelect={() => go(() => navigate({ to: '/' }))}>{t('概览')}</Item>
           {GROUPS.map(g => (
-            <Item key={g.key} value={`事件 · ${g.label}`} keywords={INBOX_KEYWORDS[g.key]} icon={<Inbox />}
+            <Item key={g.key} value={`${t('事件')} · ${g.label}`} keywords={INBOX_KEYWORDS[g.key]} icon={<Inbox />}
               onSelect={() => go(() => navigate({ to: '/incidents', search: { tab: g.key } }))}>
-              事件 <span className="text-fg-3">·</span> {g.label}
+              {t('事件')} <span className="text-fg-3">·</span> {g.label}
             </Item>
           ))}
-          <Item value="仓库" keywords={['repos', 'repositories', 'cangku']} icon={<FolderGit2 />} onSelect={() => go(() => navigate({ to: '/repos' }))}>仓库</Item>
-          <Item value="日志源" keywords={['sources', 'logs', 'rizhi']} icon={<Plug />} onSelect={() => go(() => navigate({ to: '/sources' }))}>日志源</Item>
-          <Item value="接入日志源" keywords={['new source', 'sentry', 'alertmanager', 'otlp', 'webhook']} icon={<Plug />}
-            onSelect={() => go(() => navigate({ to: '/sources/new' }))}>接入日志源</Item>
+          <Item value={t('仓库')} keywords={['repos', 'repositories', 'cangku', '仓库']} icon={<FolderGit2 />} onSelect={() => go(() => navigate({ to: '/repos' }))}>{t('仓库')}</Item>
+          <Item value={t('日志源')} keywords={['sources', 'logs', 'rizhi', '日志源']} icon={<Plug />} onSelect={() => go(() => navigate({ to: '/sources' }))}>{t('日志源')}</Item>
+          <Item value={t('接入日志源')} keywords={['new source', 'connect', 'sentry', 'alertmanager', 'otlp', 'webhook', '接入日志源']} icon={<Plug />}
+            onSelect={() => go(() => navigate({ to: '/sources/new' }))}>{t('接入日志源')}</Item>
           {SECTIONS.map(s => (
-            <Item key={s.key} value={`设置 · ${s.label}`} keywords={SECTION_KEYWORDS[s.key]} icon={<Settings2 />}
+            <Item key={s.key} value={`${t('设置')} · ${s.label}`} keywords={SECTION_KEYWORDS[s.key]} icon={<Settings2 />}
               onSelect={() => go(() => navigate({ to: '/settings', search: { section: s.key as SettingsSection } }))}>
-              设置 <span className="text-fg-3">·</span> {s.label}
+              {t('设置')} <span className="text-fg-3">·</span> {s.label}
             </Item>
           ))}
         </Command.Group>
 
         {typing && repos.length > 0 && (
-          <Command.Group heading="仓库" className={groupClass}>
+          <Command.Group heading={t('仓库')} className={groupClass}>
             {repos.map(r => (
-              <Item key={r.id} value={`仓库 ${r.name}`} keywords={r.services} icon={<FolderGit2 />}
+              <Item key={r.id} value={`${t('仓库')} ${r.name}`} keywords={r.services} icon={<FolderGit2 />}
                 onSelect={() => go(() => navigate({ to: '/repos/$id', params: { id: r.id } }))}
-                hint={r.services.slice(0, 2).join('、')}>
+                hint={r.services.slice(0, 2).join(t('、'))}>
                 <span className="truncate">{r.name}</span>
               </Item>
             ))}
           </Command.Group>
         )}
         {typing && sources.length > 0 && (
-          <Command.Group heading="日志源" className={groupClass}>
+          <Command.Group heading={t('日志源')} className={groupClass}>
             {sources.map(s => (
-              <Item key={s.id} value={`日志源 ${s.name}`} keywords={[s.kind]} icon={<Plug />}
+              <Item key={s.id} value={`${t('日志源')} ${s.name}`} keywords={[s.kind]} icon={<Plug />}
                 onSelect={() => go(() => navigate({ to: '/sources/$id', params: { id: s.id } }))}>
                 <span className="truncate">{s.name}</span>
               </Item>
@@ -148,22 +151,30 @@ function Body({ close, onKillSwitch }: { close: () => void; onKillSwitch: () => 
           </Command.Group>
         )}
 
-        <Command.Group heading="操作" className={groupClass}>
+        <Command.Group heading={t('操作')} className={groupClass}>
           {typing
             ? <Item value={`ask:${search}`} icon={<Sparkles />} onSelect={() => go(() => shell.openAssistant(search.trim()))}>
-                <span className="truncate">问 AI：{search.trim()}</span>
+                <span className="truncate">{t('问 AI：{q}', { q: search.trim() })}</span>
               </Item>
-            : <Item value="问 AI" keywords={['ai', 'assistant', 'chat', 'skill', '技能', '助手']} icon={<Sparkles />} onSelect={() => go(() => shell.openAssistant())}>问 AI</Item>}
-          <Item value={stopped ? '恢复流水线' : '停机'} keywords={['kill switch', 'stop', 'pause', 'resume', '停止', '暂停', '恢复']} icon={<Power />}
+            : <Item value={t('问 AI')} keywords={['ai', 'assistant', 'chat', 'skill', '技能', '助手', '问 AI']} icon={<Sparkles />} onSelect={() => go(() => shell.openAssistant())}>{t('问 AI')}</Item>}
+          <Item value={stopped ? t('恢复流水线') : t('停机')} keywords={['kill switch', 'stop', 'pause', 'resume', '停止', '暂停', '恢复', '停机']} icon={<Power />}
             onSelect={() => go(onKillSwitch)}>
-            {stopped ? '恢复流水线' : '停机：暂停自动修复'}
+            {stopped ? t('恢复流水线') : t('停机：暂停自动修复')}
+          </Item>
+          <Item value={light ? 'theme-dark' : 'theme-light'} keywords={['theme', 'dark', 'light', 'mode', 'appearance', '主题', '深色', '浅色', 'zhuti']}
+            icon={light ? <Moon /> : <Sun />} onSelect={() => go(() => setThemePref(light ? 'dark' : 'light'))}>
+            {light ? t('切换到深色主题') : t('切换到浅色主题')}
+          </Item>
+          <Item value="language" keywords={['language', 'english', 'chinese', '语言', '中文', '英文', 'yuyan']} icon={<Languages />}
+            onSelect={() => setLang(lang === 'zh' ? 'en' : 'zh')}>
+            {lang === 'zh' ? 'Switch to English' : '切换到中文'}
           </Item>
         </Command.Group>
       </Command.List>
       <div className="flex items-center gap-4 border-t border-line px-4 py-2 text-[11px] text-fg-3">
-        <span className="flex items-center gap-1"><kbd className="font-sans">↑↓</kbd>选择</span>
-        <span className="flex items-center gap-1"><CornerDownLeft className="size-3" />打开</span>
-        <span className="flex items-center gap-1"><kbd className="font-sans">Esc</kbd>关闭</span>
+        <span className="flex items-center gap-1"><kbd className="font-sans">↑↓</kbd>{t('选择')}</span>
+        <span className="flex items-center gap-1"><CornerDownLeft className="size-3" />{t('打开')}</span>
+        <span className="flex items-center gap-1"><kbd className="font-sans">Esc</kbd>{t('关闭')}</span>
       </div>
     </>
   )
@@ -173,9 +184,9 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
   const [killConfirm, setKillConfirm] = useState(false)
   return (
     <>
-      <Command.Dialog open={open} onOpenChange={onOpenChange} label="搜索或跳转" filter={filter} loop
-        overlayClassName="fixed inset-0 z-50 bg-black/60 backdrop-blur-[2px] data-[state=open]:animate-in data-[state=open]:fade-in-0"
-        contentClassName="fixed top-[12vh] left-1/2 z-50 flex w-[calc(100vw-32px)] max-w-xl -translate-x-1/2 flex-col overflow-hidden rounded-2xl border border-line-strong bg-surface shadow-2xl shadow-black/60 outline-none data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95">
+      <Command.Dialog open={open} onOpenChange={onOpenChange} label={t('搜索或跳转')} filter={filter} loop
+        overlayClassName="fixed inset-0 z-50 bg-scrim backdrop-blur-[2px] data-[state=open]:animate-in data-[state=open]:fade-in-0"
+        contentClassName="fixed top-[12vh] left-1/2 z-50 flex w-[calc(100vw-32px)] max-w-xl -translate-x-1/2 flex-col overflow-hidden rounded-2xl border border-line-strong bg-surface shadow-2xl shadow-shade outline-none data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95">
         <Body close={() => onOpenChange(false)} onKillSwitch={() => setKillConfirm(true)} />
       </Command.Dialog>
       <KillSwitchConfirm open={killConfirm} onOpenChange={setKillConfirm} />

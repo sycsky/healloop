@@ -1,3 +1,5 @@
+import { t } from '@/i18n'
+
 const pad = (n: number) => String(n).padStart(2, '0')
 
 export const clock = (iso: string) => {
@@ -18,12 +20,12 @@ function sameDay(a: Date, b: Date) {
 export function relativeTime(iso: string, now = Date.now()): string {
   const d = new Date(iso)
   const sec = Math.round((now - d.getTime()) / 1000)
-  if (sec < 45) return '刚刚'
-  if (sec < 3600) return `${Math.max(1, Math.round(sec / 60))} 分钟前`
+  if (sec < 45) return t('刚刚')
+  if (sec < 3600) return t('{n} 分钟前', { n: Math.max(1, Math.round(sec / 60)) })
   const today = new Date(now)
-  if (sameDay(d, today)) return `${Math.round(sec / 3600)} 小时前`
+  if (sameDay(d, today)) return t('{n} 小时前', { n: Math.round(sec / 3600) })
   const yesterday = new Date(now - 86_400_000)
-  if (sameDay(d, yesterday)) return `昨天 ${pad(d.getHours())}:${pad(d.getMinutes())}`
+  if (sameDay(d, yesterday)) return t('昨天 {time}', { time: `${pad(d.getHours())}:${pad(d.getMinutes())}` })
   const md = `${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
   return d.getFullYear() === today.getFullYear() ? `${md} ${pad(d.getHours())}:${pad(d.getMinutes())}` : `${d.getFullYear()}-${md}`
 }

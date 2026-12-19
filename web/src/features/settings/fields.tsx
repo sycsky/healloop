@@ -1,5 +1,6 @@
 import { createContext, useContext, useId, type ReactNode } from 'react'
 import { Field, FormSelect, Input, SecretInput, Switch, Textarea } from '@/components/ui/form'
+import { t, tr } from '@/i18n'
 import { cn } from '@/lib/utils'
 
 // 整页共用一份设置表单：切换分节不丢修改，保存时只提交改过的键
@@ -34,7 +35,7 @@ export function validate(form: Record<string, string>): Record<string, string> {
     const raw = (form[k] ?? '').trim()
     const n = Number(raw)
     if (raw === '' || !Number.isFinite(n) || n < r.min || (r.int && !Number.isInteger(n))) {
-      errors[k] = r.int ? `请填不小于 ${r.min} 的整数` : `请填不小于 ${r.min} 的数字`
+      errors[k] = r.int ? t('请填不小于 {min} 的整数', { min: r.min }) : t('请填不小于 {min} 的数字', { min: r.min })
     }
   }
   return errors
@@ -45,14 +46,14 @@ const isDirty = (s: SettingsForm, k: string) => s.dirtyKeys.includes(k)
 // 600 → 10 分钟，5400 → 1 小时 30 分钟，90 → 1 分 30 秒
 export function humanSeconds(sec: number): string {
   const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = Math.round(sec % 60)
-  if (h) return m ? `${h} 小时 ${m} 分钟` : `${h} 小时`
-  return s ? `${m} 分 ${s} 秒` : `${m} 分钟`
+  if (h) return m ? t('{h} 小时 {m} 分钟', { h, m }) : t('{h} 小时', { h })
+  return s ? t('{m} 分 {s} 秒', { m, s }) : t('{m} 分钟', { m })
 }
 
 // 改过没保存的字段，标签旁边一个小点
 function Label({ k, children }: { k: string; children: ReactNode }) {
   const s = useSettingsForm()
-  return <span className="inline-flex items-center gap-1.5">{children}{isDirty(s, k) && <span className="size-1.5 rounded-full bg-accent" aria-label="未保存" />}</span>
+  return <span className="inline-flex items-center gap-1.5">{children}{isDirty(s, k) && <span className="size-1.5 rounded-full bg-accent" aria-label={t('未保存')} />}</span>
 }
 
 export function TextField({ k, label, hint, placeholder, mono, className }: {
@@ -82,18 +83,18 @@ export function SecretField({ k, label, hint, placeholder, className, extra }: {
   )
 }
 
-export function NumberField({ k, label, hint, unit, className }: { k: string; label: string; hint?: ReactNode; unit?: string; className?: string }) {
+export function NumberField({ k, label, hint, unit, className }: { k: string; label: string; hint?: ReactNode; unit?: '秒' | '美元' | '行'; className?: string }) {
   const s = useSettingsForm()
   const v = s.form[k] ?? ''
   const err = s.errors[k]
   // 秒数顺带换算成好读的时长
-  const human = unit === '秒' && !err && Number(v) >= 60 ? `即 ${humanSeconds(Number(v))}` : ''
+  const human = unit === '秒' && !err && Number(v) >= 60 ? t('即 {d}', { d: humanSeconds(Number(v)) }) : ''
   return (
-    <Field label={<Label k={k}>{label}</Label>} error={err} hint={[human, hint].filter(Boolean).length ? <>{human}{human && hint ? '。' : ''}{hint}</> : undefined} className={className}>
+    <Field label={<Label k={k}>{label}</Label>} error={err} hint={human && hint ? tr('{a}。{b}', { a: human, b: hint }) : human || hint || undefined} className={className}>
       {id => (
         <div className="relative">
           <Input id={id} inputMode="decimal" value={v} aria-invalid={!!err} onChange={e => s.set(k, e.target.value.trim())} className={cn('tabular-nums', unit && 'pr-12')} />
-          {unit && <span className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-xs text-fg-3">{unit}</span>}
+          {unit && <span className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-xs text-fg-3">{t(unit)}</span>}
         </div>
       )}
     </Field>

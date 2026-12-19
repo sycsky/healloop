@@ -3,6 +3,7 @@ import { Outlet, useRouterState } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { connectStream } from '@/lib/live'
 import { cn } from '@/lib/utils'
+import { t } from '@/i18n'
 import { AssistantPanel } from '@/features/assistant/AssistantPanel'
 import { CommandPalette } from './CommandPalette'
 import { ShellCtx, type Shell } from './shell'
@@ -49,7 +50,7 @@ export function AppShell() {
         <Sidebar className="hidden md:flex" />
         {navOpen && (
           <div className="fixed inset-0 z-40 md:hidden">
-            <button className="absolute inset-0 bg-black/60" aria-label="关闭导航" onClick={() => setNavOpen(false)} />
+            <button className="absolute inset-0 bg-scrim" aria-label={t('关闭导航')} onClick={() => setNavOpen(false)} />
             <Sidebar className="relative flex h-full animate-in slide-in-from-left duration-200 motion-reduce:animate-none" />
           </div>
         )}

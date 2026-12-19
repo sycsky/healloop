@@ -3,7 +3,16 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>healloop 自动运维</title>
+    <title>healloop</title>
+    <!-- 首帧前定好主题，免得浅色主题先闪一下深色；规则和 src/lib/theme.ts 一致 -->
+    <script>
+      try {
+        var p = localStorage.getItem('hl-theme')
+        var light = p === 'light' || (p !== 'dark' && matchMedia('(prefers-color-scheme: light)').matches)
+        document.documentElement.dataset.theme = light ? 'light' : 'dark'
+        document.documentElement.style.colorScheme = light ? 'light' : 'dark'
+      } catch (e) {}
+    </script>
   </head>
   <body>
     <div id="root"></div>

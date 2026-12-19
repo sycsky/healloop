@@ -1,10 +1,11 @@
 import type { ComponentProps } from 'react'
 import { DropdownMenu as Menu, AlertDialog as Alert, Select as SelectPrimitive } from 'radix-ui'
 import { Check, ChevronDown } from 'lucide-react'
+import { t } from '@/i18n'
 import { cn } from '@/lib/utils'
 import { Button } from './button'
 
-const popover = 'z-50 min-w-44 overflow-hidden rounded-xl border border-line-strong bg-surface-2 p-1 text-[13px] text-fg shadow-2xl shadow-black/50 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 data-[state=closed]:animate-out data-[state=closed]:fade-out-0'
+const popover = 'z-50 min-w-44 overflow-hidden rounded-xl border border-line-strong bg-surface-2 p-1 text-[13px] text-fg shadow-2xl shadow-shade data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 data-[state=closed]:animate-out data-[state=closed]:fade-out-0'
 const item = 'flex cursor-pointer select-none items-center gap-2 rounded-md px-2.5 py-1.5 outline-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[highlighted]:bg-surface-3 [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-fg-2'
 
 // 下拉菜单
@@ -36,12 +37,12 @@ export function ConfirmDialog({ open, onOpenChange, title, description, confirmT
   return (
     <Alert.Root open={open} onOpenChange={onOpenChange}>
       <Alert.Portal>
-        <Alert.Overlay className="fixed inset-0 z-50 bg-black/60 backdrop-blur-[2px] data-[state=open]:animate-in data-[state=open]:fade-in-0" />
-        <Alert.Content className="fixed top-1/2 left-1/2 z-50 w-[calc(100vw-32px)] max-w-md -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-line-strong bg-surface p-6 shadow-2xl shadow-black/60 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95">
+        <Alert.Overlay className="fixed inset-0 z-50 bg-scrim backdrop-blur-[2px] data-[state=open]:animate-in data-[state=open]:fade-in-0" />
+        <Alert.Content className="fixed top-1/2 left-1/2 z-50 w-[calc(100vw-32px)] max-w-md -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-line-strong bg-surface p-6 shadow-2xl shadow-shade data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95">
           <Alert.Title className="m-0 text-base font-semibold">{title}</Alert.Title>
           <Alert.Description className="mt-2 mb-0 text-[13px] leading-relaxed text-fg-2">{description}</Alert.Description>
           <div className="mt-6 flex justify-end gap-2">
-            <Alert.Cancel asChild><Button>取消</Button></Alert.Cancel>
+            <Alert.Cancel asChild><Button>{t('取消')}</Button></Alert.Cancel>
             <Alert.Action asChild>
               <Button variant={danger ? 'danger' : 'primary'} onClick={onConfirm}>{confirmText}</Button>
             </Alert.Action>
@@ -69,13 +70,13 @@ export function Select({ label, value, onChange, options, className }: {
         aria-label={label}
         className={cn('inline-flex h-9 max-w-64 items-center gap-1.5 rounded-lg border border-line bg-surface px-3 text-[13px] text-fg-2 outline-none hover:border-line-strong data-[state=open]:border-line-strong', className)}>
         <span>{label}</span>
-        <span className="truncate text-fg"><SelectPrimitive.Value>{current?.label ?? '全部'}</SelectPrimitive.Value></span>
+        <span className="truncate text-fg"><SelectPrimitive.Value>{current?.label ?? t('全部')}</SelectPrimitive.Value></span>
         <ChevronDown className="size-3.5 shrink-0" aria-hidden />
       </SelectPrimitive.Trigger>
       <SelectPrimitive.Portal>
         <SelectPrimitive.Content position="popper" sideOffset={6} className={cn(popover, 'max-h-80')}>
           <SelectPrimitive.Viewport>
-            {[{ value: ALL, label: '全部' }, ...options].map(o => (
+            {[{ value: ALL, label: t('全部') }, ...options].map(o => (
               <SelectPrimitive.Item key={o.value} value={o.value} className={cn(item, 'pr-8 relative')}>
                 <SelectPrimitive.ItemText>{o.label}</SelectPrimitive.ItemText>
                 <SelectPrimitive.ItemIndicator className="absolute right-2"><Check /></SelectPrimitive.ItemIndicator>

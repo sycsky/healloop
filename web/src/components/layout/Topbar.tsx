@@ -8,9 +8,10 @@ import { cn, shortId } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/menu'
 import { SECTIONS } from '@/features/settings/SettingsPage'
+import { t } from '@/i18n'
 import { useShell } from './shell'
 
-const TITLES: Record<string, string> = { '/': '概览', '/incidents': '事件', '/repos': '仓库', '/sources': '日志源', '/settings': '设置' }
+const TITLES: Record<string, string> = { '/': t('概览'), '/incidents': t('事件'), '/repos': t('仓库'), '/sources': t('日志源'), '/settings': t('设置') }
 
 // 详情页的最后一级显示名字：仓库、日志源取自详情页同一个查询的缓存，不多发请求
 function RepoCrumb({ id }: { id: string }) {
@@ -28,14 +29,14 @@ function Crumbs() {
   const id = m ? decodeURIComponent(m[2]) : ''
   // 未知分节和页面一样回到第一节
   const sectionLabel = path === '/settings' && (SECTIONS.find(s => s.key === section) ?? SECTIONS[0]).label
-  const crumbs = sectionLabel ? [<Link key="p" to="/settings" className="shrink-0 text-fg-3 no-underline hover:text-fg">设置</Link>, <span key="d" className="text-fg">{sectionLabel}</span>]
+  const crumbs = sectionLabel ? [<Link key="p" to="/settings" className="shrink-0 text-fg-3 no-underline hover:text-fg">{t('设置')}</Link>, <span key="d" className="text-fg">{sectionLabel}</span>]
     : !m ? [<span key="t" className="text-fg">{TITLES[path] ?? ''}</span>]
     : m[1] === 'incidents' ? [parent, <span key="d" className="font-mono text-fg">{shortId(id)}</span>]
       : m[1] === 'repos' ? [parent, <RepoCrumb key="d" id={id} />]
-        : id === 'new' ? [parent, <span key="d" className="text-fg">接入日志源</span>]
+        : id === 'new' ? [parent, <span key="d" className="text-fg">{t('接入日志源')}</span>]
           : [parent, <SourceCrumb key="d" id={id} />]
   return (
-    <nav aria-label="位置" className="flex min-w-0 items-center gap-2 text-[13px] text-fg-3">
+    <nav aria-label={t('位置')} className="flex min-w-0 items-center gap-2 text-[13px] text-fg-3">
       {crumbs.map((c, i) => <Fragment key={i}>{i > 0 && <span aria-hidden>/</span>}{c}</Fragment>)}
     </nav>
   )
@@ -50,11 +51,11 @@ export function KillSwitchConfirm({ open, onOpenChange }: { open: boolean; onOpe
     <ConfirmDialog
       open={open}
       onOpenChange={onOpenChange}
-      title={stopped ? '恢复流水线？' : '开启停机开关？'}
+      title={stopped ? t('恢复流水线？') : t('开启停机开关？')}
       description={stopped
-        ? '恢复后会继续自动分诊和修复新的报错，停机期间收到的报错也会开始处理。'
-        : '开启后不再自动分诊和修复新的报错，报错照常记录。已经在跑的修复会继续跑完。'}
-      confirmText={stopped ? '恢复运行' : '停机'}
+        ? t('恢复后会继续自动分诊和修复新的报错，停机期间收到的报错也会开始处理。')
+        : t('开启后不再自动分诊和修复新的报错，报错照常记录。已经在跑的修复会继续跑完。')}
+      confirmText={stopped ? t('恢复运行') : t('停机')}
       danger={!stopped}
       onConfirm={() => toggle.mutate(!stopped)}
     />
@@ -73,12 +74,12 @@ function KillSwitch() {
       <button
         onClick={() => setConfirm(true)}
         disabled={pending}
-        aria-label={stopped ? '已停机，点击恢复流水线' : '流水线运行中，点击停机'}
+        aria-label={stopped ? t('已停机，点击恢复流水线') : t('流水线运行中，点击停机')}
         className={cn('flex h-9 items-center gap-2 rounded-full border px-3.5 text-[13px] transition-colors',
           stopped ? 'border-bad/40 bg-bad/10 text-bad hover:bg-bad/15' : 'border-line bg-surface text-fg hover:border-line-strong')}>
         <span className={cn('size-2 rounded-full bg-current', stopped ? 'text-bad' : 'text-ok motion-safe:animate-pulse-ring')} />
-        <span>{stopped ? '已停机' : <><span className="hidden sm:inline">流水线</span>运行中</>}</span>
-        <span className="hidden text-fg-3 sm:inline">· {stopped ? '恢复' : '停机'}</span>
+        <span>{stopped ? t('已停机') : <><span className="sm:hidden">{t('运行中')}</span><span className="hidden sm:inline">{t('流水线运行中')}</span></>}</span>
+        <span className="hidden text-fg-3 sm:inline">· {stopped ? t('恢复') : t('停机')}</span>
       </button>
       <KillSwitchConfirm open={confirm} onOpenChange={setConfirm} />
     </>
@@ -93,24 +94,24 @@ export function Topbar({ onMenu }: { onMenu: () => void }) {
   const shell = useShell()
   return (
     <header className="sticky top-0 z-30 flex min-h-[60px] items-center gap-3 border-b border-surface-3 bg-bg/85 px-4 backdrop-blur md:px-7">
-      <Button variant="ghost" size="icon-sm" className="md:hidden" onClick={onMenu} aria-label="打开导航"><Menu /></Button>
+      <Button variant="ghost" size="icon-sm" className="md:hidden" onClick={onMenu} aria-label={t('打开导航')}><Menu /></Button>
       <Crumbs />
       <div className="flex-1" />
       {stream === 'error' && (
         <span className="hidden items-center gap-1.5 text-xs text-warn sm:flex" role="status">
-          <span className="size-1.5 rounded-full bg-warn" />实时连接中断，正在重连
+          <span className="size-1.5 rounded-full bg-warn" />{t('实时连接中断，正在重连')}
         </span>
       )}
-      <button onClick={shell.openPalette} aria-label={`搜索或跳转（${PALETTE_KEY}）`} aria-keyshortcuts={isMac ? 'Meta+K' : 'Control+K'}
+      <button onClick={shell.openPalette} aria-label={t('搜索或跳转（{key}）', { key: PALETTE_KEY })} aria-keyshortcuts={isMac ? 'Meta+K' : 'Control+K'}
         className="flex h-9 items-center gap-2 rounded-lg border border-line bg-surface px-2.5 text-[13px] text-fg-3 transition-colors hover:border-line-strong hover:text-fg-2 lg:w-56">
         <Search className="size-4 shrink-0" />
-        <span className="hidden flex-1 text-left lg:inline">搜索或跳转…</span>
+        <span className="hidden flex-1 text-left lg:inline">{t('搜索或跳转…')}</span>
         <kbd className="hidden rounded border border-line px-1.5 font-sans text-[11px] text-fg-3 lg:inline">{PALETTE_KEY}</kbd>
       </button>
       <KillSwitch />
-      <Button onClick={shell.toggleAssistant} aria-pressed={shell.assistantOpen} aria-label="问 AI" className={cn(shell.assistantOpen && 'border-accent/50 bg-accent/10')}>
+      <Button onClick={shell.toggleAssistant} aria-pressed={shell.assistantOpen} aria-label={t('问 AI')} className={cn(shell.assistantOpen && 'border-accent/50 bg-accent/10')}>
         <Sparkles className="text-accent" />
-        <span className="hidden sm:inline">问 AI</span>
+        <span className="hidden sm:inline">{t('问 AI')}</span>
       </Button>
     </header>
   )

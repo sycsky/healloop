@@ -20,5 +20,5 @@ export function Skeleton({ className }: { className?: string }) {
 }
 
 export function Code({ className, children }: { className?: string; children: ReactNode }) {
-  return <code className={cn('rounded-[5px] bg-surface-3 px-1.5 py-px font-mono text-xs text-[#e4e4e7] [overflow-wrap:anywhere]', className)}>{children}</code>
+  return <code className={cn('rounded-[5px] bg-surface-3 px-1.5 py-px font-mono text-xs text-fg [overflow-wrap:anywhere]', className)}>{children}</code>
 }

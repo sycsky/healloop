@@ -7,6 +7,7 @@ import { put } from '@/api'
 import { Button } from '@/components/ui/button'
 import { Card, Skeleton } from '@/components/ui/card'
 import { SaveBar } from '@/components/ui/form'
+import { t, tr } from '@/i18n'
 import { useSettings } from '@/lib/queries'
 import { cn, errorText } from '@/lib/utils'
 import { SettingsCtx, validate, type SettingsForm } from './fields'
@@ -25,36 +26,36 @@ interface SectionMeta {
 
 export const SECTIONS: SectionMeta[] = [
   {
-    key: 'engine', label: '编码引擎', title: '编码引擎', icon: <Cpu />, component: EngineSection,
-    description: 'AI 用什么工具、什么模型改代码。',
+    key: 'engine', label: t('编码引擎'), title: t('编码引擎'), icon: <Cpu />, component: EngineSection,
+    description: t('AI 用什么工具、什么模型改代码。'),
     keys: ['engine', 'cc_mode', 'cc_api_key', 'cc_base_url', 'cc_model', 'oc_mode', 'opencode_model', 'oc_provider', 'oc_model', 'oc_base_url', 'oc_api_key', 'oc_npm']
   },
   {
-    key: 'decision', label: '决策模型', title: '决策模型', icon: <Scale />, component: DecisionSection,
-    description: '新报错进来后，由它判断要不要自动修。',
+    key: 'decision', label: t('决策模型'), title: t('决策模型'), icon: <Scale />, component: DecisionSection,
+    description: t('新报错进来后，由它判断要不要自动修。'),
     keys: ['decision_provider', 'triage_model', 'triage_effort', 'triage_timeout_sec', 'llm_base_url', 'llm_model', 'llm_api_key', 'jev_endpoint', 'jev_model', 'jev_api_key']
   },
   {
-    key: 'pipeline', label: '修复流程', title: '修复流程', icon: <Workflow />, component: PipelineSection,
-    description: '修复前后做哪些检查，什么时候停下来问你。',
+    key: 'pipeline', label: t('修复流程'), title: t('修复流程'), icon: <Workflow />, component: PipelineSection,
+    description: t('修复前后做哪些检查，什么时候停下来问你。'),
     keys: ['repro_enabled', 'attack_enabled', 'review_enabled', 'review_model', 'review_effort', 'allow_questions', 'learn_enabled', 'fix_effort']
   },
   {
-    key: 'limits', label: '限额与超时', title: '限额与超时', icon: <Gauge />, component: LimitsSection,
-    description: '花多少钱、同时修几个、每一步最多等多久。',
+    key: 'limits', label: t('限额与超时'), title: t('限额与超时'), icon: <Gauge />, component: LimitsSection,
+    description: t('花多少钱、同时修几个、每一步最多等多久。'),
     keys: ['daily_cost_budget', 'max_concurrent', 'max_diff_lines', 'dedup_window_sec', 'fix_timeout_sec', 'verify_timeout_sec']
   },
   {
-    key: 'git', label: '代码平台', title: '代码平台', icon: <GitBranch />, component: GitSection,
-    description: '全局的 GitHub 令牌，以及 PR 合并后通知 healloop 的 Webhook。',
+    key: 'git', label: t('代码平台'), title: t('代码平台'), icon: <GitBranch />, component: GitSection,
+    description: t('全局的 GitHub 令牌，以及 PR 合并后通知 healloop 的 Webhook。'),
     keys: ['github_token', 'github_webhook_secret']
   },
   {
-    key: 'notify', label: '通知', title: '通知', icon: <Bell />, component: NotifySection,
-    description: '需要你处理的事件发到哪里。',
+    key: 'notify', label: t('通知'), title: t('通知'), icon: <Bell />, component: NotifySection,
+    description: t('需要你处理的事件发到哪里。'),
     keys: ['feishu_webhook', 'feishu_secret', 'dingtalk_webhook', 'dingtalk_secret', 'wecom_webhook', 'slack_webhook', 'discord_webhook', 'public_url']
   },
-  { key: 'about', label: '版本', title: '版本与升级', icon: <Info />, component: AboutSection, description: '当前版本，以及在线升级。', keys: [] }
+  { key: 'about', label: t('版本'), title: t('版本与升级'), icon: <Info />, component: AboutSection, description: t('当前版本，以及在线升级。'), keys: [] }
 ]
 
 export type SettingsSection = 'engine' | 'decision' | 'pipeline' | 'limits' | 'git' | 'notify' | 'about'
@@ -126,18 +127,18 @@ export function SettingsPage() {
       await save.mutateAsync(Object.fromEntries(dirtyKeys.map(k => [k, form[k] ?? ''])))
       return true
     } catch (e) {
-      setSaveError(errorText(e, '保存失败'))
+      setSaveError(errorText(e, t('保存失败')))
       return false
     }
   }
-  const onSave = async () => { if (await saveDirty()) toast.success('已保存') }
+  const onSave = async () => { if (await saveDirty()) toast.success(t('已保存')) }
 
   if (q.isError && !form) {
     return (
       <Card className="mx-auto mt-8 flex max-w-md flex-col items-center gap-3 px-6 py-12 text-center">
-        <div className="text-[15px] font-medium">设置加载失败</div>
+        <div className="text-[15px] font-medium">{t('设置加载失败')}</div>
         <p className="m-0 text-[13px] text-fg-2">{errorText(q.error)}</p>
-        <Button size="sm" onClick={() => q.refetch()}><RotateCw />重试</Button>
+        <Button size="sm" onClick={() => q.refetch()}><RotateCw />{t('重试')}</Button>
       </Card>
     )
   }
@@ -156,11 +157,11 @@ export function SettingsPage() {
   return (
     <div className="flex flex-col gap-6">
       <div>
-        <h1 className="m-0 text-2xl font-semibold tracking-tight">设置</h1>
-        <p className="mt-1 mb-0 text-[13px] text-fg-3">全局设置，对所有仓库生效。仓库自己的配置在「<Link to="/repos" className="text-accent-fg">仓库</Link>」里。</p>
+        <h1 className="m-0 text-2xl font-semibold tracking-tight">{t('设置')}</h1>
+        <p className="mt-1 mb-0 text-[13px] text-fg-3">{tr('全局设置，对所有仓库生效。仓库自己的配置在「{link}」里。', { link: <Link to="/repos" className="text-accent-fg">{t('仓库')}</Link> })}</p>
       </div>
       <div className="grid grid-cols-1 gap-6 @3xl:grid-cols-[200px_minmax(0,1fr)] @3xl:gap-10">
-        <nav ref={navRef} aria-label="设置分节" className="-mx-4 overflow-x-auto px-4 @3xl:mx-0 @3xl:overflow-visible @3xl:px-0">
+        <nav ref={navRef} aria-label={t('设置分节')} className="-mx-4 overflow-x-auto px-4 @3xl:mx-0 @3xl:overflow-visible @3xl:px-0">
           <ul className="m-0 flex list-none gap-1 p-0 @3xl:sticky @3xl:top-20 @3xl:flex-col">
             {SECTIONS.map(s => {
               const changed = s.keys.some(k => dirtyKeys.includes(k))
@@ -174,7 +175,7 @@ export function SettingsPage() {
                       active ? 'bg-surface-2 font-medium text-fg' : 'text-fg-2 hover:bg-surface hover:text-fg')}>
                     <span className={active ? 'text-fg' : 'text-fg-3'}>{s.icon}</span>
                     <span className="flex-1">{s.label}</span>
-                    {changed && <span className="size-1.5 rounded-full bg-accent" aria-label="有未保存的修改" />}
+                    {changed && <span className="size-1.5 rounded-full bg-accent" aria-label={t('有未保存的修改')} />}
                   </Link>
                 </li>
               )

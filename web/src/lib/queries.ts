@@ -5,6 +5,7 @@ import {
   type Health, type IncidentDetail, type IncidentGroup, type IncidentPage, type Overview, type Repo, type RepoView, type Selftest,
   type ChatSession, type ChatSessionMeta, type ClaudeAuthInfo, type SourceDetail, type SourceView, type Stats, type UpgradeInfo
 } from '../api.js'
+import { t } from '@/i18n'
 import { errorText } from './utils.js'
 
 export const queryClient = new QueryClient({
@@ -92,7 +93,7 @@ export function useStartSelftest() {
   return useMutation({
     mutationFn: () => post<Selftest>('/api/selftest'),
     onSuccess: data => { qc.setQueryData(['selftest'], data) },
-    onError: e => { toast.error(errorText(e, '启动自检失败')) }
+    onError: e => { toast.error(errorText(e, t('启动自检失败'))) }
   })
 }
 
@@ -140,7 +141,7 @@ export function useKillSwitch() {
     mutationKey: ['kill-switch'],
     mutationFn: (on: boolean) => put('/api/settings', { kill_switch: on ? '1' : '0' }),
     onSuccess: (_d, on) => {
-      toast.success(on ? '已停机：不再自动分诊和修复新的报错' : '流水线已恢复运行')
+      toast.success(on ? t('已停机：不再自动分诊和修复新的报错') : t('流水线已恢复运行'))
       void qc.invalidateQueries({ queryKey: ['health'] })
     },
     onError: e => { toast.error(errorText(e)) }

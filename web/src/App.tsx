@@ -7,9 +7,11 @@ import { queryClient } from '@/lib/queries'
 import { Login } from '@/components/layout/Login'
 import { Logo } from '@/components/layout/Logo'
 import { router } from './router'
+import { useTheme } from '@/lib/theme'
 
 export default function App() {
   const [authed, setAuthed] = useState<boolean | null>(null)
+  const { theme } = useTheme()
 
   useEffect(() => {
     get('/api/stats').then(() => setAuthed(true)).catch(() => setAuthed(false))
@@ -31,7 +33,7 @@ export default function App() {
       {authed === false && <Login onOk={() => setAuthed(true)} />}
       {authed && <RouterProvider router={router} />}
       {/* 放顶栏中间：底部有保存条，放下面会挡住它 */}
-      <Toaster theme="dark" position="top-center" offset={10} mobileOffset={10} toastOptions={{ className: 'font-sans' }} />
+      <Toaster theme={theme} position="top-center" offset={10} mobileOffset={10} toastOptions={{ className: 'font-sans' }} />
     </QueryClientProvider>
   )
 }

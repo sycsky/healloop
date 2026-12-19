@@ -21,6 +21,7 @@ import { LogViewer } from './LogViewer'
 import { PipelineCard } from './Pipeline'
 import { QuestionCard } from './QuestionCard'
 import { AttackCard, ChangeCard, DecisionCard, Disclosure, ReproCard, ReviewCard } from './Results'
+import { t, tServer } from '@/i18n'
 
 const TABS = ['overview', 'changes', 'logs', 'events', 'postmortem'] as const
 export type DetailTab = typeof TABS[number]
@@ -49,10 +50,10 @@ function stopReason(inc: Incident, audit: AuditRow[], run: Run | undefined): { t
     return ''
   }
   switch (inc.status) {
-    case 'failed': return { tone: 'bad', title: '修复失败', text: run?.error || last(['status_failed']) }
-    case 'escalated': return { tone: 'warn', title: '需要人工处理', text: last(['status_escalated', 'triage_escalated']) }
-    case 'skipped': return { tone: 'muted', title: '已跳过', text: last(['status_skipped', 'triage_skipped']) }
-    case 'notified': return { tone: 'muted', title: '只发了通知，没有自动修复', text: last(['status_notified', 'triage_notified']) }
+    case 'failed': return { tone: 'bad', title: t('修复失败'), text: tServer(run?.error || last(['status_failed'])) }
+    case 'escalated': return { tone: 'warn', title: t('需要人工处理'), text: tServer(last(['status_escalated', 'triage_escalated'])) }
+    case 'skipped': return { tone: 'muted', title: t('已跳过'), text: tServer(last(['status_skipped', 'triage_skipped'])) }
+    case 'notified': return { tone: 'muted', title: t('只发了通知，没有自动修复'), text: tServer(last(['status_notified', 'triage_notified'])) }
     default: return null
   }
 }
@@ -117,13 +118,13 @@ function Overview({ d, run, fresh, onTab }: {
         <>
           {running && (
             <Card className="flex flex-col gap-3 p-4">
-              <CardHeader title="正在进行" extra={<Button size="sm" variant="ghost" onClick={() => onTab('logs')}>完整日志<ArrowRight /></Button>} />
+              <CardHeader title={t('正在进行')} extra={<Button size="sm" variant="ghost" onClick={() => onTab('logs')}>{t('完整日志')}<ArrowRight /></Button>} />
               <LogViewer lines={runLines(run, d.live, fresh).slice(-14)} live />
             </Card>
           )}
 
           {showResults && (
-            <div className="grid gap-3 @2xl:grid-cols-3">
+            <div className="grid grid-cols-1 gap-3 @2xl:grid-cols-3">
               <ReproCard run={run} />
               <AttackCard run={run} />
               <ReviewCard run={run} />
@@ -135,9 +136,9 @@ function Overview({ d, run, fresh, onTab }: {
           {files.length > 0 && (
             <div className="flex flex-col gap-3">
               <div className="flex items-center gap-3">
-                <h2 className="m-0 flex-1 text-[15px] font-semibold">代码改动</h2>
+                <h2 className="m-0 flex-1 text-[15px] font-semibold">{t('代码改动')}</h2>
                 <Button size="sm" variant="ghost" onClick={() => onTab('changes')}>
-                  {files.length > 1 ? `全部 ${files.length} 个文件` : '展开查看'}<ArrowRight />
+                  {files.length > 1 ? t('全部 {n} 个文件', { n: files.length }) : t('展开查看')}<ArrowRight />
                 </Button>
               </div>
               <DiffViewer files={files} limitFiles={1} maxLines={40} />
@@ -146,7 +147,7 @@ function Overview({ d, run, fresh, onTab }: {
 
           {run.test_output && (
             <Card className="p-4">
-              <Disclosure label="验证命令的输出">
+              <Disclosure label={t('验证命令的输出')}>
                 <LogViewer lines={run.test_output.split('\n')} />
               </Disclosure>
             </Card>
@@ -157,7 +158,7 @@ function Overview({ d, run, fresh, onTab }: {
       )}
       {!run && !inc.decision && !triage.lines.length && !reason && (
         <div className="rounded-xl border border-dashed border-line-strong px-6 py-12 text-center text-[13px] text-fg-3">
-          {inc.status === 'received' ? '报错已收到，等待分诊。' : inc.status === 'triaging' ? '正在分诊…' : '还没有分诊和修复记录。'}
+          {inc.status === 'received' ? t('报错已收到，等待分诊。') : inc.status === 'triaging' ? t('正在分诊…') : t('还没有分诊和修复记录。')}
         </div>
       )}
     </div>
@@ -168,7 +169,7 @@ function DetailSkeleton() {
   return (
     <div className="flex flex-col gap-5" aria-busy>
       <div className="flex flex-col gap-3"><Skeleton className="h-5 w-40" /><Skeleton className="h-7 w-2/3" /><Skeleton className="h-4 w-80" /></div>
-      <div className="grid gap-5 @3xl:grid-cols-[minmax(0,1fr)_320px]">
+      <div className="grid grid-cols-1 gap-5 @3xl:grid-cols-[minmax(0,1fr)_320px]">
         <div className="flex flex-col gap-4"><Skeleton className="h-28 rounded-xl" /><Skeleton className="h-10 w-96" /><Skeleton className="h-64 rounded-xl" /></div>
         <div className="flex flex-col gap-4"><Skeleton className="h-72 rounded-xl" /><Skeleton className="h-48 rounded-xl" /></div>
       </div>
@@ -194,11 +195,11 @@ export function DetailPage() {
     const missing = /not found/i.test(errorText(q.error, ''))
     return (
       <div className="flex flex-col items-center gap-4 py-24 text-center">
-        <div className="text-base font-medium">{missing ? '找不到这个事件' : '加载失败'}</div>
-        <p className="m-0 text-[13px] text-fg-2">{missing ? '它可能已经被删除了。' : errorText(q.error)}</p>
+        <div className="text-base font-medium">{missing ? t('找不到这个事件') : t('加载失败')}</div>
+        <p className="m-0 text-[13px] text-fg-2">{missing ? t('它可能已经被删除了。') : errorText(q.error)}</p>
         <div className="flex gap-2">
-          {!missing && <Button onClick={() => void q.refetch()}><RotateCw />重试</Button>}
-          <Button asChild variant={missing ? 'primary' : 'secondary'}><Link to="/incidents">回到事件列表</Link></Button>
+          {!missing && <Button onClick={() => void q.refetch()}><RotateCw />{t('重试')}</Button>}
+          <Button asChild variant={missing ? 'primary' : 'secondary'}><Link to="/incidents">{t('回到事件列表')}</Link></Button>
         </div>
       </div>
     )
@@ -220,11 +221,11 @@ export function DetailPage() {
 
   const setTab = (tab: DetailTab) => navigate({ to: '.', search: s => ({ ...s, tab }), replace: true })
   const setRun = (runId: string) => navigate({ to: '.', search: s => ({ ...s, run: runId }), replace: true })
-  const fix = () => act.mutate({ action: 'fix', done: '已开始修复' })
+  const fix = () => act.mutate({ action: 'fix', done: t('已开始修复') })
   const cost = totalCost(d)
   const tokens = d.runs.reduce((n, r) => n + r.tokens, 0)
   const summary = (now: number) => [
-    `用时 ${duration(pipeline.stages.reduce((n, s) => n + stageElapsed(s, now), 0))}`,
+    t('用时 {time}', { time: duration(pipeline.stages.reduce((n, s) => n + stageElapsed(s, now), 0)) }),
     cost > 0 ? money(cost) : '',
     tokens > 0 ? `${compactNumber(tokens)} tokens` : ''
   ].filter(Boolean).join(' · ')
@@ -236,61 +237,61 @@ export function DetailPage() {
           <div className="flex flex-wrap items-center gap-2">
             <StatusChip status={inc.status} direct={isDirectPush(d.audit)} />
             {severity && <Chip tone={severity === 'P0' ? 'bad' : severity === 'P1' ? 'warn' : 'muted'}>{severity}</Chip>}
-            {selftest && <Chip>链路自检</Chip>}
+            {selftest && <Chip>{t('链路自检')}</Chip>}
           </div>
           <h1 className="m-0 font-mono text-xl leading-snug font-semibold tracking-tight [overflow-wrap:anywhere]">{inc.title}</h1>
           <div className="flex flex-wrap items-center gap-x-2 text-[13px] text-fg-2">
             <span>{inc.service}</span>
             {repo && <><span className="text-fg-3">·</span><span>{repo.name}</span></>}
             <span className="text-fg-3">·</span>
-            <span>出现 {compactNumber(inc.event_count)} 次</span>
+            <span>{t('出现 {n} 次', { n: compactNumber(inc.event_count), count: inc.event_count })}</span>
             <span className="text-fg-3">·</span>
-            <span title={dateTime(inc.created_at)}>首次 {relativeTime(inc.created_at)}</span>
+            <span title={dateTime(inc.created_at)}>{t('首次 {time}', { time: relativeTime(inc.created_at) })}</span>
             <span className="text-fg-3">·</span>
-            <span title={dateTime(inc.updated_at)}>最近 {relativeTime(inc.updated_at)}</span>
+            <span title={dateTime(inc.updated_at)}>{t('最近 {time}@@updated', { time: relativeTime(inc.updated_at) })}</span>
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-2">
           {inc.pr_url && (
             <Button asChild>
-              <a href={inc.pr_url} target="_blank" rel="noreferrer"><ExternalLink />查看 PR</a>
+              <a href={inc.pr_url} target="_blank" rel="noreferrer"><ExternalLink />{t('查看 PR')}</a>
             </Button>
           )}
-          {canFix && <Button variant="primary" disabled={act.isPending} onClick={fix}><Play />{inc.status === 'failed' ? '重新修复' : '让 AI 修复'}</Button>}
+          {canFix && <Button variant="primary" disabled={act.isPending} onClick={fix}><Play />{inc.status === 'failed' ? t('重新修复') : t('让 AI 修复')}</Button>}
           {canClose && (
-            <Button disabled={act.isPending} onClick={() => act.mutate({ action: 'resolve', done: '事件已关闭' })}><CircleCheck />关闭</Button>
+            <Button disabled={act.isPending} onClick={() => act.mutate({ action: 'resolve', done: t('事件已关闭') })}><CircleCheck />{t('关闭')}</Button>
           )}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button size="icon" aria-label="更多操作"><Ellipsis /></Button>
+              <Button size="icon" aria-label={t('更多操作')}><Ellipsis /></Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
-              {canSkip && <DropdownMenuItem onSelect={() => act.mutate({ action: 'skip', done: '已跳过' })}><SkipForward />跳过</DropdownMenuItem>}
-              <DropdownMenuItem onSelect={() => setTab('postmortem')}><FileText />生成复盘</DropdownMenuItem>
-              <DropdownMenuItem onSelect={async () => { if (await copyText(inc.id)) toast.success('已复制事件 ID') }}><Copy />复制事件 ID</DropdownMenuItem>
+              {canSkip && <DropdownMenuItem onSelect={() => act.mutate({ action: 'skip', done: t('已跳过') })}><SkipForward />{t('跳过')}</DropdownMenuItem>}
+              <DropdownMenuItem onSelect={() => setTab('postmortem')}><FileText />{t('生成复盘')}</DropdownMenuItem>
+              <DropdownMenuItem onSelect={async () => { if (await copyText(inc.id)) toast.success(t('已复制事件 ID')) }}><Copy />{t('复制事件 ID')}</DropdownMenuItem>
               <DropdownMenuSeparator />
-              <DropdownMenuItem danger onSelect={() => setConfirmDelete(true)}><Trash2 />删除事件</DropdownMenuItem>
+              <DropdownMenuItem danger onSelect={() => setConfirmDelete(true)}><Trash2 />{t('删除事件')}</DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
       </header>
 
-      <div className="grid items-start gap-5 @3xl:grid-cols-[minmax(0,1fr)_320px]">
+      <div className="grid grid-cols-1 items-start gap-5 @3xl:grid-cols-[minmax(0,1fr)_320px]">
         <div className="flex min-w-0 flex-col gap-5">
           {inc.status === 'waiting' && d.question && (
             <QuestionCard question={d.question} busy={act.isPending}
-              onAnswer={answer => act.mutate({ action: 'answer', body: { answer }, done: '已提交，AI 继续修复' })} />
+              onAnswer={answer => act.mutate({ action: 'answer', body: { answer }, done: t('已提交，AI 继续修复') })} />
           )}
 
           <PipelineCard stages={pipeline.stages} running={pipeline.running} summary={summary} />
 
           <Tabs value={search.tab} onValueChange={v => setTab(v as DetailTab)}>
-            <TabsList aria-label="事件内容">
-              <TabsTrigger value="overview">概览</TabsTrigger>
-              <TabsTrigger value="changes">代码改动{files > 0 && <TabCount>{files}</TabCount>}</TabsTrigger>
-              <TabsTrigger value="logs">运行日志{latestRun && !latestRun.finished_at && latestRun.status === 'running' && <span className="size-1.5 rounded-full bg-accent text-accent motion-safe:animate-pulse-ring" aria-label="运行中" />}</TabsTrigger>
-              <TabsTrigger value="events">原始报错<TabCount>{inc.event_count}</TabCount></TabsTrigger>
-              <TabsTrigger value="postmortem">复盘</TabsTrigger>
+            <TabsList aria-label={t('事件内容')}>
+              <TabsTrigger value="overview">{t('概览')}</TabsTrigger>
+              <TabsTrigger value="changes">{t('代码改动')}{files > 0 && <TabCount>{files}</TabCount>}</TabsTrigger>
+              <TabsTrigger value="logs">{t('运行日志')}{latestRun && !latestRun.finished_at && latestRun.status === 'running' && <span className="size-1.5 rounded-full bg-accent text-accent motion-safe:animate-pulse-ring" aria-label={t('运行中')} />}</TabsTrigger>
+              <TabsTrigger value="events">{t('原始报错')}<TabCount>{inc.event_count}</TabCount></TabsTrigger>
+              <TabsTrigger value="postmortem">{t('复盘')}</TabsTrigger>
             </TabsList>
 
             <TabsContent value="overview" className="mt-5">
@@ -302,7 +303,7 @@ export function DetailPage() {
             </TabsContent>
             <TabsContent value="logs" className="mt-5 flex flex-col gap-4">
               <RunPicker runs={d.runs} value={search.run === TRIAGE_RUN ? TRIAGE_RUN : run?.id ?? ''} onChange={setRun}
-                extra={triage.lines.length ? [{ value: TRIAGE_RUN, label: '分诊：读代码的过程' }] : []} />
+                extra={triage.lines.length ? [{ value: TRIAGE_RUN, label: t('分诊：读代码的过程') }] : []} />
               <LogsTab incidentId={inc.id} run={search.run === TRIAGE_RUN ? undefined : run} snapshot={d.live} since={q.dataUpdatedAt}
                 triage={triage.lines.length || triage.live ? { lines: triage.lines, live: triage.live } : null} />
             </TabsContent>
@@ -315,7 +316,7 @@ export function DetailPage() {
           </Tabs>
         </div>
 
-        <aside className="flex min-w-0 flex-col gap-4" aria-label="事件信息">
+        <aside className="flex min-w-0 flex-col gap-4" aria-label={t('事件信息')}>
           <DetailsCard inc={inc} repo={repo} />
           <SampleCard events={d.events} />
           <ActivityCard audit={d.audit} />
@@ -324,10 +325,10 @@ export function DetailPage() {
 
       <ConfirmDialog
         open={confirmDelete} onOpenChange={setConfirmDelete} danger
-        title="删除这个事件？"
-        description="事件的原始报错、运行记录和日志都会删掉，不能恢复。同样的报错再来时会重新建一个事件。"
-        confirmText="删除"
-        onConfirm={() => act.mutate({ action: 'delete', done: '事件已删除' }, { onSuccess: () => void navigate({ to: '/incidents' }) })}
+        title={t('删除这个事件？')}
+        description={t('事件的原始报错、运行记录和日志都会删掉，不能恢复。同样的报错再来时会重新建一个事件。')}
+        confirmText={t('删除')}
+        onConfirm={() => act.mutate({ action: 'delete', done: t('事件已删除') }, { onSuccess: () => void navigate({ to: '/incidents' }) })}
       />
     </div>
   )

@@ -2,7 +2,9 @@ import { useState, type FormEvent } from 'react'
 import { post } from '@/api'
 import { errorText } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
+import { t } from '@/i18n'
 import { Logo } from './Logo'
+import { PrefsMenu } from './PrefsMenu'
 
 export function Login({ onOk }: { onOk: () => void }) {
   const [password, setPassword] = useState('')
@@ -17,26 +19,27 @@ export function Login({ onOk }: { onOk: () => void }) {
       await post('/api/login', { password })
       onOk()
     } catch (e) {
-      setErr(errorText(e, '登录失败'))
+      setErr(errorText(e, t('登录失败')))
     } finally {
       setBusy(false)
     }
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center px-4">
+    <div className="relative flex min-h-screen items-center justify-center px-4">
+      <PrefsMenu side="bottom" className="absolute top-4 right-4 p-1.5" />
       <form onSubmit={submit} className="w-full max-w-[360px] rounded-2xl border border-line bg-surface p-7">
         <Logo className="size-9 rounded-xl" />
-        <h1 className="mt-5 mb-1 text-xl font-semibold">登录 healloop</h1>
-        <p className="m-0 text-[13px] text-fg-2">管理密码在数据目录的 config.json 里，首次启动时也会打印在终端。</p>
-        <label htmlFor="password" className="mt-6 mb-1.5 block text-xs text-fg-2">管理密码</label>
+        <h1 className="mt-5 mb-1 text-xl font-semibold">{t('登录 healloop')}</h1>
+        <p className="m-0 text-[13px] text-fg-2">{t('管理密码在数据目录的 config.json 里，首次启动时也会打印在终端。')}</p>
+        <label htmlFor="password" className="mt-6 mb-1.5 block text-xs text-fg-2">{t('管理密码')}</label>
         <input
           id="password" type="password" value={password} autoFocus autoComplete="current-password"
           onChange={e => setPassword(e.target.value)}
           className="h-10 w-full rounded-lg border border-line-strong bg-bg px-3 text-sm outline-none focus:border-accent focus:ring-3 focus:ring-accent/25" />
         {err && <div className="mt-2 text-xs text-bad" role="alert">{err}</div>}
         <Button type="submit" variant="primary" className="mt-5 h-10 w-full" disabled={busy || !password}>
-          {busy ? '登录中…' : '登录'}
+          {busy ? t('登录中…') : t('登录')}
         </Button>
       </form>
     </div>

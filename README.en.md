@@ -9,7 +9,7 @@ error log → dedup → triage model → coding engine → guardrails → build/
                                         ↑___________ retry on failure ___________|
 ```
 
-> The web UI and prompts are currently in Chinese.
+> The web UI is available in English and Chinese: it follows your browser language, and you can switch it (and the light/dark theme) from the sidebar footer or the ⌘K command palette. Prompts, AI-written text (summaries, questions, postmortems) and chat notifications are currently in Chinese.
 
 ## Features
 
