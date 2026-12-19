@@ -155,6 +155,8 @@ export async function runClaude(opts: {
   authoring?: boolean
   // 只给读代码的工具，用于审查
   readOnly?: boolean
+  // false 时不给执行命令的工具（AI 助手的设置）
+  shell?: boolean
   model?: string
   // 思考强度：low | medium | high | xhigh | max，其他值忽略
   effort?: string
@@ -166,7 +168,7 @@ export async function runClaude(opts: {
   const args = [
     '-p', '--output-format', 'stream-json', '--verbose',
     '--permission-mode', 'acceptEdits',
-    '--tools', (opts.readOnly ? ['Read', 'Glob', 'Grep'] : TOOLS).join(','),
+    '--tools', (opts.readOnly ? ['Read', 'Glob', 'Grep'] : opts.shell === false ? TOOLS.filter(name => !SHELLS.includes(name)) : TOOLS).join(','),
     '--settings', writeConfig(
       opts.authoring ? 'settings-author.json' : 'settings-fix.json',
       permissionSettings(opts.authoring ? ['mcp__devops-author'] : [])

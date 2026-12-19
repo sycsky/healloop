@@ -193,6 +193,14 @@ export default {
     "Higher is slower and costs more. Under OpenCode, models support different levels, and a level the model doesn't support may have no effect.",
   '修复@@effort': 'Fixing',
 
+  // ---- AI 助手
+  'AI 助手在服务器上能做什么，风险由你决定。': 'What the assistant may do on the server. You decide how much risk to take.',
+  '执行命令': 'Running commands',
+  '只影响 AI 助手。修复时照常执行验证命令，不受这里控制。': "Only affects the assistant. Fixes still run your verification commands; this setting doesn't change that.",
+  '允许 AI 助手执行命令': 'Let the assistant run commands',
+  '开着时，助手能以运行 healloop 的系统用户身份执行任何命令，读写这个用户能访问的所有文件，包括 healloop 的数据库、密钥和安装目录。关掉后它不能执行命令，写好的技能仍由 healloop 代为试跑。从下一条消息起生效。':
+    "When on, the assistant can run any command as the user that runs healloop, and read or write every file that user can reach, including healloop's database, secrets and install directory. When off, it can't run commands, and healloop still test-runs the skills it writes. Takes effect from the next message.",
+
   // ---- 限额与超时
   '花费和并发': 'Cost and concurrency',
   '每日预算': 'Daily budget',

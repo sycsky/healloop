@@ -276,6 +276,7 @@ Read this before deploying.
 - **Failed logins are rate limited.** 5 failures from one source within 15 minutes lock it out, and 50 failures in total pause all logins; existing sessions keep working and a restart resets the counters. Still use a strong password and HTTPS when exposed.
 - **There is no sandbox.** The coding engine and your verification commands run as the user that runs healloop, with access to everything that user can read, including local credentials and the healloop data directory.
 - **Log content goes into the prompt.** Anyone who can call your webhook can influence the agent (prompt injection). Set an HMAC secret and keep webhook URLs private.
+- **The assistant can run commands by default**, unsandboxed as well. If you don't need that, turn it off under Settings → Assistant.
 - **Blocking git write commands is prefix matching**, not a security boundary.
 - **The reproduction and adversarial test commands come from the AI** and healloop runs them in the fix worktree, unsandboxed like your verify commands.
 - **Learned rules shape every later fix**, which is why new ones wait for your approval. Read them before approving.

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ComponentType, type ReactNod
 import { Link, useNavigate, useSearch, type SearchSchemaInput } from '@tanstack/react-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { Bell, Cpu, Gauge, GitBranch, Info, Languages, RotateCw, Scale, Workflow } from 'lucide-react'
+import { Bell, Cpu, Gauge, GitBranch, Info, Languages, RotateCw, Scale, Sparkles, Workflow } from 'lucide-react'
 import { put } from '@/api'
 import { Button } from '@/components/ui/button'
 import { Card, Skeleton } from '@/components/ui/card'
@@ -11,7 +11,7 @@ import { t, tr } from '@/i18n'
 import { useSettings } from '@/lib/queries'
 import { cn, errorText } from '@/lib/utils'
 import { SettingsCtx, validate, type SettingsForm } from './fields'
-import { AboutSection, DecisionSection, EngineSection, GitSection, LanguageSection, LimitsSection, NotifySection, PipelineSection } from './sections'
+import { AboutSection, AssistantSection, DecisionSection, EngineSection, GitSection, LanguageSection, LimitsSection, NotifySection, PipelineSection } from './sections'
 
 interface SectionMeta {
   key: string
@@ -46,6 +46,11 @@ export const SECTIONS: SectionMeta[] = [
     keys: ['daily_cost_budget', 'max_concurrent', 'max_diff_lines', 'dedup_window_sec', 'fix_timeout_sec', 'verify_timeout_sec']
   },
   {
+    key: 'assistant', label: t('AI 助手'), title: t('AI 助手'), icon: <Sparkles />, component: AssistantSection,
+    description: t('AI 助手在服务器上能做什么，风险由你决定。'),
+    keys: ['assistant_shell']
+  },
+  {
     key: 'git', label: t('代码平台'), title: t('代码平台'), icon: <GitBranch />, component: GitSection,
     description: t('全局的 GitHub 令牌，以及 PR 合并后通知 healloop 的 Webhook。'),
     keys: ['github_token', 'github_webhook_secret']
@@ -63,7 +68,7 @@ export const SECTIONS: SectionMeta[] = [
   { key: 'about', label: t('版本'), title: t('版本与升级'), icon: <Info />, component: AboutSection, description: t('当前版本，以及在线升级。'), keys: [] }
 ]
 
-export type SettingsSection = 'engine' | 'decision' | 'pipeline' | 'limits' | 'git' | 'notify' | 'language' | 'about'
+export type SettingsSection = 'engine' | 'decision' | 'pipeline' | 'limits' | 'assistant' | 'git' | 'notify' | 'language' | 'about'
 const KEYS = SECTIONS.map(s => s.key) as SettingsSection[]
 export const SETTINGS_DEFAULTS = { section: 'engine' as SettingsSection }
 export const validateSettingsSearch = (s: Partial<{ section: SettingsSection }> & SearchSchemaInput): { section: SettingsSection } =>

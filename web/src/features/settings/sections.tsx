@@ -267,6 +267,17 @@ export function LimitsSection() {
   )
 }
 
+// ---- AI 助手
+
+export function AssistantSection() {
+  return (
+    <Block title={t('执行命令')} description={t('只影响 AI 助手。修复时照常执行验证命令，不受这里控制。')}>
+      <SwitchRow k="assistant_shell" title={t('允许 AI 助手执行命令')}
+        description={t('开着时，助手能以运行 healloop 的系统用户身份执行任何命令，读写这个用户能访问的所有文件，包括 healloop 的数据库、密钥和安装目录。关掉后它不能执行命令，写好的技能仍由 healloop 代为试跑。从下一条消息起生效。')} />
+    </Block>
+  )
+}
+
 // ---- 语言
 
 // 语言名用各自的文字写，不翻译：看不懂当前语言的人也认得出自己的

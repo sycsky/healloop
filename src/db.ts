@@ -125,6 +125,8 @@ export const SETTING_DEFAULTS: Record<string, string> = {
   review_model: '',
   fix_effort: '',
   review_effort: '',
+  // AI 助手能不能执行命令。默认开着（和以前一样），风险由用户自己决定
+  assistant_shell: '1',
   language: 'zh'
 }
 

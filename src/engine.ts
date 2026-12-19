@@ -87,6 +87,7 @@ export async function authorChat(message: string, existingSid: string | null | u
     timeoutSec: 0,
     sessionId,
     authoring: true,
+    shell: getSetting('assistant_shell') !== '0',
     onEvent: hooks.onEvent,
     onSession: sid => hooks.onSession(CLAUDE_SID + sid),
     signal: hooks.signal

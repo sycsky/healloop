@@ -443,7 +443,8 @@ export async function authorChat(message: string, existingSid: string | null | u
   try {
     const res = await fetch(`${base()}/session/${sid}/message?${dq}`, {
       method: 'POST', headers: headers(),
-      body: JSON.stringify({ parts: [{ type: 'text', text }] }),
+      // 关掉「允许 AI 助手执行命令」时不给 bash 工具，每条消息单独生效
+      body: JSON.stringify({ parts: [{ type: 'text', text }], ...(getSetting('assistant_shell') === '0' ? { tools: { bash: false } } : {}) }),
       signal: hooks.signal
     })
     if (!res.ok) {
