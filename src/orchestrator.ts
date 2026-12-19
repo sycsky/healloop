@@ -20,7 +20,17 @@ import { ACTIVE_STATUSES, DIRECT_PUSH_NOTE, SELFTEST_REPO_ID } from './types.js'
 import type { EngineName, Incident, IncidentStatus, Repo, Run } from './types.js'
 
 let active = 0
+let triaging = 0
 let ticking = false
+
+async function runTriage(inc: Incident): Promise<void> {
+  audit(inc.id, 'triage_start')
+  try {
+    await triage(inc)
+  } catch (e) {
+    setStatus(inc.id, 'escalated', `分诊异常: ${e instanceof Error ? e.message : String(e)}`)
+  }
+}
 
 export function startOrchestrator(): void {
   recoverInterrupted()
@@ -51,15 +61,12 @@ async function tick(): Promise<void> {
   ticking = true
   try {
     if (getSetting('kill_switch') === '1' || upgrading()) return
-    for (const inc of claimByStatus('received', 'triaging', 5)) {
-      audit(inc.id, 'triage_start')
-      try {
-        await triage(inc)
-      } catch (e) {
-        setStatus(inc.id, 'escalated', `分诊异常: ${e instanceof Error ? e.message : String(e)}`)
-      }
-    }
     const max = Math.max(1, Number(getSetting('max_concurrent')) || 2)
+    // 编码引擎分诊要读代码，一次可能几分钟，和修复一样放到后台并发跑，不卡住主循环
+    for (const inc of claimByStatus('received', 'triaging', Math.max(0, max - triaging))) {
+      triaging++
+      void runTriage(inc).finally(() => { triaging-- })
+    }
     const capacity = max - active
     if (capacity <= 0) return
     for (const inc of claimByStatus('queued', 'preparing', capacity)) {

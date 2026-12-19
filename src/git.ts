@@ -51,7 +51,18 @@ async function git(args: string[], cwd?: string, secrets: string[] = []): Promis
   }
 }
 
-export async function ensureCache(repo: Repo, token: string): Promise<string> {
+// 分诊和修复可能同时拉同一个仓库，同一缓存仓库的 clone/fetch 排队执行，避免抢 git 锁
+const cacheLocks = new Map<string, Promise<unknown>>()
+
+export function ensureCache(repo: Repo, token: string): Promise<string> {
+  const prev = cacheLocks.get(repo.id) ?? Promise.resolve()
+  const next = prev.catch(() => {}).then(() => fetchCache(repo, token))
+  cacheLocks.set(repo.id, next)
+  void next.catch(() => {}).finally(() => { if (cacheLocks.get(repo.id) === next) cacheLocks.delete(repo.id) })
+  return next
+}
+
+async function fetchCache(repo: Repo, token: string): Promise<string> {
   const cache = cachePath(repo.id)
   const url = authedUrl(repo.url, token)
   if (!existsSync(cache)) {
@@ -78,6 +89,21 @@ export async function createWorktree(repo: Repo, cache: string, incidentId: stri
   await git(['--git-dir', cache, 'branch', '-D', branch]).catch(() => {})
   await git(['--git-dir', cache, 'worktree', 'add', '-b', branch, path, repo.default_branch])
   return { path, branch }
+}
+
+// 分诊用的只读现场：默认分支最新代码，游离 HEAD，不建分支
+export async function createSnapshot(repo: Repo, cache: string, incidentId: string): Promise<string> {
+  const path = join(rootDir, 'workspaces', repo.id, `triage-${incidentId}`)
+  if (existsSync(path)) {
+    await git(['--git-dir', cache, 'worktree', 'remove', '--force', path]).catch(() => {})
+  }
+  await git(['--git-dir', cache, 'worktree', 'prune']).catch(() => {})
+  await git(['--git-dir', cache, 'worktree', 'add', '--detach', path, repo.default_branch])
+  return path
+}
+
+export async function recentCommits(cache: string, branch: string, n: number): Promise<string> {
+  return (await git(['--git-dir', cache, 'log', `-n${n}`, '--date=short', '--format=%h %ad %s', branch]).catch(() => '')).trim()
 }
 
 export async function removeWorktree(cache: string, path: string): Promise<void> {

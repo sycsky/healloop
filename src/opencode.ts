@@ -334,6 +334,8 @@ export async function runFix(opts: {
     body.model = { providerID: modelSetting.slice(0, idx), modelID: modelSetting.slice(idx + 1) }
   }
   if (opts.effort) body.variant = opts.effort
+  // 只读：关掉写文件和执行命令的工具，只留读、搜代码
+  if (opts.readOnly) body.tools = { edit: false, write: false, patch: false, multiedit: false, bash: false }
   try {
     const res = await fetch(`${base()}/session/${sessionId}/message?${dirQuery}`, {
       method: 'POST',

@@ -22,8 +22,7 @@ import { gitVersion } from './git.js'
 import { engineStatus, restartEngine, testEngine } from './engine.js'
 import { cancelClaudeLogin, checkClaudeAuth, claudeAuthInfo, startClaudeLogin, submitClaudeLoginCode } from './claude.js'
 import { isChatRunning, startChat, stopChat } from './chat.js'
-import { llmConfigured } from './llm.js'
-import { jevConfigured } from './jev.js'
+import { decisionConfigured, decisionProvider, triageLogId } from './triage.js'
 import { verifyGithubSignature } from './github.js'
 import { abandonQuestion, answerQuestion, manualFix, resolveIncident, skipIncident } from './orchestrator.js'
 import { ACTION_PAGE, runAction } from './actions.js'
@@ -65,13 +64,12 @@ export function createApp(cfg: AppConfig): Hono {
   app.post('/api/logout', c => { logout(c); return c.json({ ok: true }) })
 
   app.get('/api/health', async c => {
-    const provider = getSetting('decision_provider')
     return c.json({
       version: VERSION,
       git: await gitVersion(),
       engine: await engineStatus(),
-      decisionProvider: provider,
-      llmConfigured: provider === 'jev' ? jevConfigured() : llmConfigured(),
+      decisionProvider: decisionProvider(),
+      llmConfigured: decisionConfigured(),
       killSwitch: getSetting('kill_switch') === '1'
     })
   })
@@ -96,9 +94,9 @@ export function createApp(cfg: AppConfig): Hono {
     if (!inc) return c.json({ error: 'not found' }, 404)
     const runs = runsForIncident(inc.id)
     const live: Record<string, string[]> = {}
-    for (const r of runs) {
-      const buf = runLogBuffer(r.id)
-      if (buf.length) live[r.id] = buf
+    for (const id of [triageLogId(inc.id), ...runs.map(r => r.id)]) {
+      const buf = runLogBuffer(id)
+      if (buf.length) live[id] = buf
     }
     return c.json({
       incident: inc,

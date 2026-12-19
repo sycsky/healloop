@@ -112,6 +112,27 @@ export default function IncidentDetail({ id, tick }: { id: string; tick: number 
         </div>
       </Card>
 
+      {(() => {
+        // 编码引擎分诊的过程：进行中看实时日志，结束后看落库的日志
+        const live = liveLogs[`triage_${inc.id}`]
+        const saved = data.audit.filter(a => a.kind === 'triage_log').pop()
+        let log = live?.length ? live.join('\n') : ''
+        let extra = ''
+        if (!log && saved) {
+          try {
+            const d = JSON.parse(saved.detail) as { log?: string; cost?: number }
+            log = d.log ?? ''
+            extra = typeof d.cost === 'number' ? `$${d.cost.toFixed(4)}` : ''
+          } catch { /* ignore */ }
+        }
+        if (!log) return null
+        return (
+          <Card title="分诊过程（读代码判断）" extra={extra ? <span>{extra}</span> : undefined}>
+            <pre className="pre-box">{log}</pre>
+          </Card>
+        )
+      })()}
+
       {inc.decision && (
         <Card title="决策模型结论">
           <div className="kv">

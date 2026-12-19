@@ -79,12 +79,30 @@ export default function Settings({ tick }: { tick: number }) {
       <UpgradeCard />
       <Card title="决策模型">
         <Field label="类型">
-          <select value={s.decision_provider ?? 'llm'} onChange={e => set('decision_provider', e.target.value)}>
-            <option value="llm">LLM 对话式（OpenAI 兼容接口）</option>
-            <option value="jev">Jev 专用决策模型（TypeSafe System One）</option>
+          <select value={s.decision_provider ?? 'engine'} onChange={e => set('decision_provider', e.target.value)}>
+            <option value="engine">编码引擎（用下方的 Claude Code / OpenCode 拉仓库代码判断）</option>
+            <option value="llm">LLM 对话式（OpenAI 兼容接口，只看日志）</option>
+            <option value="jev">Jev 专用决策模型（TypeSafe System One，只看日志）</option>
           </select>
         </Field>
-        {(s.decision_provider ?? 'llm') === 'jev' ? (
+        {(s.decision_provider ?? 'engine') === 'engine' ? (
+          <>
+            <div className="form-grid">
+              <Field label="决策模型（留空与修复相同；OpenCode 填 provider/model）">{text('triage_model')}</Field>
+              <Field label="思考强度">
+                <select value={s.triage_effort ?? ''} onChange={e => set('triage_effort', e.target.value)}>
+                  <option value="">默认（用模型自带设置）</option>
+                  {EFFORTS.map(v => <option key={v} value={v}>{v}</option>)}
+                </select>
+              </Field>
+              <Field label="超时（秒）">{num('triage_timeout_sec')}</Field>
+            </div>
+            <div className="muted" style={{ fontSize: 12 }}>
+              每个事件先拉取仓库默认分支的最新代码，由编码引擎只读阅读相关代码，判断是代码缺陷（自动修复）、
+              不是缺陷（跳过）还是需要人工。花费计入每日成本预算。
+            </div>
+          </>
+        ) : s.decision_provider === 'jev' ? (
           <>
             <Field label="决策端点（完整 URL）">{text('jev_endpoint', 'https://openrouter.ai/api/alpha/decisions')}</Field>
             <div className="form-grid">

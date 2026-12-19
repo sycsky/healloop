@@ -74,7 +74,10 @@ CREATE INDEX IF NOT EXISTS idx_runs_incident ON runs(incident_id);
 `
 
 export const SETTING_DEFAULTS: Record<string, string> = {
-  decision_provider: 'llm',
+  decision_provider: 'engine',
+  triage_model: '',
+  triage_effort: '',
+  triage_timeout_sec: '600',
   llm_base_url: '',
   llm_api_key: '',
   llm_model: '',
@@ -135,6 +138,8 @@ export function initDb(dir: string): void {
   if (!rcols.some(c => c.name === 'skills')) {
     db.exec("ALTER TABLE repos ADD COLUMN skills TEXT NOT NULL DEFAULT '[]'")
   }
+  // 旧版本保存设置时会把 decision_provider=llm 一起写进去；没配过 LLM 的改用编码引擎决策
+  if (getSetting('decision_provider') === 'llm' && !getSetting('llm_base_url')) setSetting('decision_provider', 'engine')
 }
 
 export function getSetting(key: string): string {
@@ -443,7 +448,10 @@ export function countRunsToday(repoId: string): number {
 export function costToday(): number {
   const day = now().slice(0, 10)
   const r = db.prepare('SELECT COALESCE(SUM(cost), 0) AS c FROM runs WHERE started_at LIKE ?').get(`${day}%`) as { c: number }
-  return r.c
+  // 编码引擎分诊的花费记在 triage_log 审计里
+  const t = db.prepare(`SELECT COALESCE(SUM(json_extract(detail, '$.cost')), 0) AS c FROM audit
+    WHERE kind = 'triage_log' AND created_at LIKE ?`).get(`${day}%`) as { c: number }
+  return r.c + t.c
 }
 
 export function statusCounts(): Record<string, number> {
