@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react'
 import { Link, useNavigate, useParams, useSearch, type SearchSchemaInput } from '@tanstack/react-router'
-import { ArrowRight, CircleCheck, Copy, Ellipsis, ExternalLink, FileText, Hand, OctagonX, Play, RotateCw, SkipForward, Trash2, TriangleAlert, Upload } from 'lucide-react'
+import { ArrowRight, CircleCheck, CircleDot, Copy, Ellipsis, ExternalLink, FileText, Hand, OctagonX, Play, RotateCw, ShieldCheck, SkipForward, Trash2, TriangleAlert, Upload } from 'lucide-react'
 import { toast } from 'sonner'
-import { SELFTEST_REPO_ID, type AuditRow, type Incident, type IncidentDetail, type Run } from '@/api'
+import { SELFTEST_REPO_ID, type AuditRow, type EventRow, type Incident, type IncidentDetail, type Run } from '@/api'
 import { useIncident, useIncidentAction, useRepos } from '@/lib/queries'
 import { useLiveLines } from '@/lib/live'
 import { buildPipeline, isDirectPush, stageElapsed } from '@/lib/pipeline'
@@ -50,6 +50,10 @@ function stopReason(inc: Incident, audit: AuditRow[], run: Run | undefined): { t
     return ''
   }
   switch (inc.status) {
+    case 'pending': return {
+      tone: 'warn', title: t('这个 GitHub Issue 等你审批'),
+      text: t('批准后才会分诊和修复。先读一下下面的 Issue 内容：它是外部的人写的，确认是真实的问题、没有让 AI 做别的事。不想处理就跳过，healloop 会在 Issue 下留言说明。')
+    }
     case 'failed': return { tone: 'bad', title: inc.kind === 'task' ? t('没有做成') : t('修复失败'), text: tServer(run?.error || last(['status_failed'])) }
     case 'escalated': return { tone: 'warn', title: t('需要人工处理'), text: tServer(last(['status_escalated', 'triage_escalated'])) }
     case 'skipped': return { tone: 'muted', title: t('已跳过'), text: tServer(last(['status_skipped', 'triage_skipped'])) }
@@ -119,7 +123,7 @@ function Overview({ d, run, fresh, onTab }: {
   return (
     <div className="flex flex-col gap-4">
       {reason && <StopBanner reason={reason} />}
-      {inc.kind === 'task' && <TaskCard inc={inc} />}
+      {inc.issue_url ? <IssueCard inc={inc} event={d.events[0]} /> : inc.kind === 'task' && <TaskCard inc={inc} />}
       {!run && inc.kind !== 'task' && decision}
       {run && (
         <>
@@ -175,6 +179,27 @@ function Overview({ d, run, fresh, onTab }: {
         </div>
       )}
     </div>
+  )
+}
+
+// GitHub Issue 原文（最近一次触发时的快照）：分诊和修复都照它来，审批前要先读
+function IssueCard({ inc, event }: { inc: Incident; event: EventRow | undefined }) {
+  const issue = parseJson<{ title?: string; body?: string; labels?: string[]; author?: string; type?: string }>(event?.payload)
+  const typeLabel: Record<string, string> = { bug: t('缺陷'), feature: t('功能需求'), other: t('其他') }
+  return (
+    <Card className="p-4">
+      <CardHeader title={t('GitHub Issue')} extra={
+        <a href={inc.issue_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-[13px] text-accent-fg">{t('在 GitHub 打开')}<ExternalLink className="size-3.5" /></a>
+      } />
+      <div className="mt-3 flex flex-wrap items-center gap-1.5 text-xs text-fg-3">
+        {issue?.author && <span>{t('提出人 {name}', { name: issue.author })}</span>}
+        {issue?.type && <Chip tone="accent">{typeLabel[issue.type] ?? issue.type}</Chip>}
+        {(issue?.labels ?? []).map(l => <Chip key={l}>{l}</Chip>)}
+      </div>
+      {issue?.body
+        ? <p className="mt-3 mb-0 max-h-96 overflow-y-auto text-[13px] leading-relaxed whitespace-pre-wrap text-fg-soft [overflow-wrap:anywhere]">{issue.body}</p>
+        : <p className="mt-3 mb-0 text-[13px] text-fg-3">{t('Issue 没有写正文。')}</p>}
+    </Card>
   )
 }
 
@@ -245,6 +270,7 @@ export function DetailPage() {
   const files = (run?.diff.match(/^diff --git /gm) ?? []).length
   const triage = triageLines(d, fresh)
   const task = inc.kind === 'task'
+  const pending = inc.status === 'pending'
   // 需求没有原始报错和复盘，地址里带着这两个标签页时回到概览
   const tab = task && (search.tab === 'events' || search.tab === 'postmortem') ? 'overview' : search.tab
 
@@ -252,6 +278,7 @@ export function DetailPage() {
   const setRun = (runId: string) => navigate({ to: '.', search: s => ({ ...s, run: runId }), replace: true })
   const fix = () => act.mutate({ action: 'fix', done: task ? t('已重新排队') : t('已开始修复') })
   const repush = () => act.mutate({ action: 'repush', done: t('开始重新推送') })
+  const approve = () => act.mutate({ action: 'approve', done: t('已批准，开始分诊') })
   const cost = totalCost(d)
   const tokens = d.runs.reduce((n, r) => n + r.tokens, 0)
   const summary = (now: number) => [
@@ -269,12 +296,13 @@ export function DetailPage() {
             {severity && <Chip tone={severity === 'P0' ? 'bad' : severity === 'P1' ? 'warn' : 'muted'}>{severity}</Chip>}
             {selftest && <Chip>{t('链路自检')}</Chip>}
             {task && <Chip tone="accent">{t('需求')}</Chip>}
+            {inc.issue_url && <Chip><CircleDot className="size-3" aria-hidden />GitHub Issue</Chip>}
           </div>
           <h1 className="m-0 font-mono text-xl leading-snug font-semibold tracking-tight [overflow-wrap:anywhere]">{inc.title}</h1>
           <div className="flex flex-wrap items-center gap-x-2 text-[13px] text-fg-2">
             <span>{inc.service}</span>
             {repo && <><span className="text-fg-3">·</span><span>{repo.name}</span></>}
-            {!task && <>
+            {!task && !inc.issue_url && <>
               <span className="text-fg-3">·</span>
               <span>{t('出现 {n} 次', { n: compactNumber(inc.event_count), count: inc.event_count })}</span>
             </>}
@@ -285,6 +313,13 @@ export function DetailPage() {
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-2">
+          {inc.issue_url && !inc.pr_url && (
+            <Button asChild>
+              <a href={inc.issue_url} target="_blank" rel="noreferrer"><ExternalLink />{t('查看 Issue')}</a>
+            </Button>
+          )}
+          {pending && <Button variant="primary" disabled={act.isPending} onClick={approve}><ShieldCheck />{t('批准处理')}</Button>}
+          {pending && <Button disabled={act.isPending} onClick={() => act.mutate({ action: 'skip', done: t('已跳过') })}><SkipForward />{t('跳过')}</Button>}
           {inc.pr_url && (
             <Button asChild>
               <a href={inc.pr_url} target="_blank" rel="noreferrer"><ExternalLink />{t('查看 PR')}</a>
@@ -292,7 +327,7 @@ export function DetailPage() {
           )}
           {d.repushable && <Button variant="primary" disabled={act.isPending} onClick={repush}><Upload />{t('重新推送')}</Button>}
           {canFix && !d.repushable && <Button variant="primary" disabled={act.isPending} onClick={fix}><Play />{task ? t('让 AI 重新做') : inc.status === 'failed' ? t('重新修复') : t('让 AI 修复')}</Button>}
-          {canClose && (
+          {canClose && !pending && (
             <Button disabled={act.isPending} onClick={() => act.mutate({ action: 'resolve', done: t('事件已关闭') })}><CircleCheck />{t('关闭')}</Button>
           )}
           <DropdownMenu>
@@ -301,7 +336,8 @@ export function DetailPage() {
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
               {canFix && d.repushable && <DropdownMenuItem onSelect={() => setConfirmRefix(true)}><Play />{task ? t('让 AI 从头重新做') : t('从头重新修复')}</DropdownMenuItem>}
-              {canSkip && <DropdownMenuItem onSelect={() => act.mutate({ action: 'skip', done: t('已跳过') })}><SkipForward />{t('跳过')}</DropdownMenuItem>}
+              {canSkip && !pending && <DropdownMenuItem onSelect={() => act.mutate({ action: 'skip', done: t('已跳过') })}><SkipForward />{t('跳过')}</DropdownMenuItem>}
+              {inc.issue_url && inc.pr_url && <DropdownMenuItem asChild><a href={inc.issue_url} target="_blank" rel="noreferrer"><ExternalLink />{t('查看 Issue')}</a></DropdownMenuItem>}
               {!task && <DropdownMenuItem onSelect={() => setTab('postmortem')}><FileText />{t('生成复盘')}</DropdownMenuItem>}
               <DropdownMenuItem onSelect={async () => { if (await copyText(inc.id)) toast.success(t('已复制事件 ID')) }}><Copy />{t('复制事件 ID')}</DropdownMenuItem>
               <DropdownMenuSeparator />

@@ -1,11 +1,11 @@
 import type { ReactNode } from 'react'
-import { BellRing, Braces, Bug, Waypoints, type LucideIcon } from 'lucide-react'
+import { BellRing, Braces, Bug, CircleDot, Waypoints, type LucideIcon } from 'lucide-react'
 import type { SourceKind } from '@/api'
 import { CodeBlock } from '@/components/ui/form'
 import { Code } from '@/components/ui/card'
 import { t, tr } from '@/i18n'
 
-export const KIND_ORDER: SourceKind[] = ['sentry', 'alertmanager', 'otlp', 'generic']
+export const KIND_ORDER: SourceKind[] = ['sentry', 'alertmanager', 'otlp', 'github', 'generic']
 
 export const KINDS: Record<SourceKind, {
   label: string; description: string; icon: LucideIcon; defaultName: string
@@ -36,6 +36,14 @@ export const KINDS: Record<SourceKind, {
       settingsHint: t('请求头要带 Authorization: Bearer <令牌>。「接入说明」里的配置会跟着变。 改了之后，发送方也要一起改。'), random: true, preset: true
     }
   },
+  github: {
+    label: 'GitHub Issues', icon: CircleDot, defaultName: 'GitHub Issues',
+    description: t('用户提的 Issue 进来修复。可以只认打了标签的、先经人工审批，处理结果会写回 Issue。'),
+    secret: {
+      label: 'Webhook Secret', hint: t('GitHub 那边的 Secret 填同一个值，用来确认请求来自 GitHub。下一步的说明里会再给出。'),
+      settingsHint: t('GitHub Webhook 页面的 Secret 要和这里一致。 改了之后，发送方也要一起改。'), random: true, preset: true
+    }
+  },
   generic: {
     label: t('自定义 JSON'), icon: Braces, defaultName: t('自定义'),
     description: t('你的服务或日志管道直接 POST JSON。字段名不一样时可以映射。'),
@@ -45,6 +53,11 @@ export const KINDS: Record<SourceKind, {
     }
   }
 }
+
+// GitHub Issues 不看服务名，按 Issue 所在仓库的地址去对仓库
+export const repoChoice = (kind: SourceKind, bound: boolean) => kind === 'github'
+  ? { auto: t('按 Issue 所在仓库匹配'), hint: bound ? t('这个日志源的 Issue 都进这个仓库。') : t('按 Issue 所在仓库的地址，去对 healloop 里地址相同的仓库。') }
+  : { auto: t('按服务名匹配仓库'), hint: bound ? t('这个日志源的报错都进这个仓库，不看服务名。') : t('按日志里的服务名匹配仓库绑定的服务。') }
 
 export const randomHex = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('')
 
@@ -139,6 +152,7 @@ export function Guide({ kind, url, secret, secretSlot }: { kind: SourceKind; url
       </div>
     )
   }
+  if (kind === 'github') return <GithubGuide url={url} secret={secret} />
   if (kind === 'otlp') {
     return (
       <div className="flex flex-col gap-5">
@@ -186,6 +200,29 @@ service:
   )
 }
 
+function GithubGuide({ url, secret }: { url: string; secret: string }) {
+  return (
+    <div className="flex flex-col gap-5">
+      <Steps>
+        <Step title={tr('在 GitHub 仓库打开 {path}。要接多个仓库时，可以在组织的 Settings 里加一个组织级 Webhook。', { path: <b>Settings → Webhooks → Add webhook</b> })} />
+        <Step title={tr('Payload URL 填接入地址，Content type 选 {json}（form 也能收）。', { json: <b>application/json</b> })}>
+          <CodeBlock code={url} label={t('接入地址')} />
+        </Step>
+        <Step title={secret ? t('Secret 填这个值：') : t('Secret 留空（这里没设，GitHub 那边也要留空）。')}>
+          {secret && <CodeBlock code={secret} label="Secret" />}
+        </Step>
+        <Step title={tr('事件选 {choice}，只勾 {issues}，保存。', { choice: <b>Let me select individual events</b>, issues: <b>Issues</b> })} />
+        <Step title={t('确认 healloop 能用 GitHub 令牌评论和关闭 Issue。')}>
+          <Note>{tr('令牌取仓库里填的访问令牌，没填就用设置页的全局 GitHub Token。Fine-grained 令牌要额外勾上 {perm}；classic 令牌有 repo 权限就行。', { perm: <b>Issues: Read and write</b> })}</Note>
+        </Step>
+      </Steps>
+      <Note>
+        {t('一个 Issue 对应一个事件。healloop 只在 Issue 下留一条状态评论，有进展时原地更新：开了 PR 会附上链接（PR 里写了 Closes，合并后 GitHub 自动关闭 Issue），直接推到主分支时直接关闭；跳过或转人工只评论说明原因，不关 Issue。还在待审批时 Issue 被关掉，事件会自动跳过。')}
+      </Note>
+    </div>
+  )
+}
+
 // 等第一条报错时：怎么自己触发一条测试报错
 export function TestHint({ kind, url, secret }: { kind: SourceKind; url: string; secret: string }) {
   if (kind === 'sentry') return <Note>{t('在 Sentry 的告警规则页面点「Send Test Notification」，或者让项目抛一个新异常。')}</Note>
@@ -200,6 +237,7 @@ export function TestHint({ kind, url, secret }: { kind: SourceKind; url: string;
     )
   }
   if (kind === 'otlp') return <Note>{t('让接了 Collector 的服务打一条 ERROR 级别的日志。Collector 会攒一批再发，通常要等几秒。')}</Note>
+  if (kind === 'github') return <Note>{t('保存 Webhook 后 GitHub 会先发一个 ping，这里会显示「连通正常」。再新建一个 Issue（设了触发标签就打上它）试试；也可以在 Webhook 页面的 Recent Deliveries 里点 Redeliver 重发。')}</Note>
   return (
     <div className="flex flex-col gap-2">
       <Note>{t('在终端里运行这条命令。它是 warning 级别，会建一个事件但不会触发修复，看完可以删掉。')}</Note>

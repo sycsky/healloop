@@ -19,7 +19,7 @@ import { VERSION } from './config.js'
 import { startUpgrade, upgradeInfo } from './upgrade.js'
 import { bus, emitIncident, runLogBuffer } from './bus.js'
 import { fingerprint, now, uid } from './util.js'
-import { lastRequest, noteRequest, parseSource, rejectNote, SOURCE_KINDS, verifySource, type LogItem } from './sources.js'
+import { ISSUE_DEFAULTS, lastRequest, noteRequest, parseSource, rejectNote, SOURCE_KINDS, verifySource, type LogItem } from './sources.js'
 import { gitVersion } from './git.js'
 import { engineStatus, restartEngine, testEngine } from './engine.js'
 import { cancelClaudeLogin, checkClaudeAuth, claudeAuthInfo, startClaudeLogin, submitClaudeLoginCode } from './claude.js'
@@ -27,7 +27,8 @@ import { isChatRunning, startChat, stopChat } from './chat.js'
 import { callTool, decideAction, initAssistant, toolList } from './assistant.js'
 import { COOLDOWN_MS, decisionConfigured, decisionProvider, triageLogId } from './triage.js'
 import { FORGE_KINDS, mergedFromWebhook } from './forge.js'
-import { abandonQuestion, answerQuestion, canRepush, createTask, manualFix, repushIncident, resolveIncident, skipIncident } from './orchestrator.js'
+import { abandonQuestion, answerQuestion, approveIncident, canRepush, createTask, manualFix, repushIncident, resolveIncident, skipIncident } from './orchestrator.js'
+import { ingestIssue } from './issues.js'
 import { ACTION_PAGE, runAction } from './actions.js'
 import { executeTool, repoFromCwd, toolSchemas } from './tools.js'
 import { runSkill } from './skills.js'
@@ -155,6 +156,9 @@ export function createApp(cfg: AppConfig): Hono {
   })
   app.post('/api/incidents/:id/repush', c => {
     return repushIncident(c.req.param('id')) ? c.json({ ok: true }) : c.json({ error: '没有可以重新推送的提交，请重新修复' }, 400)
+  })
+  app.post('/api/incidents/:id/approve', c => {
+    return approveIncident(c.req.param('id')) ? c.json({ ok: true }) : c.json({ error: '当前状态不需要审批' }, 400)
   })
   app.post('/api/incidents/:id/skip', c => {
     return skipIncident(c.req.param('id')) ? c.json({ ok: true }) : c.json({ error: '当前状态不可跳过' }, 400)
@@ -284,11 +288,14 @@ export function createApp(cfg: AppConfig): Hono {
     const b = await c.req.json().catch(() => ({})) as Partial<Source>
     if (!b.name?.trim()) return c.json({ error: 'name 必填' }, 400)
     if (b.kind && !SOURCE_KINDS.includes(b.kind)) return c.json({ error: 'kind 非法' }, 400)
+    const kind = b.kind ?? 'generic'
+    const mapping = b.mapping && typeof b.mapping === 'object' ? b.mapping : {}
     const s: Source = {
-      id: uid('src'), name: b.name.trim(), kind: b.kind ?? 'generic',
+      id: uid('src'), name: b.name.trim(), kind,
       token: randomBytes(16).toString('hex'),
       secret: b.secret ?? '',
-      mapping: b.mapping && typeof b.mapping === 'object' ? b.mapping : {},
+      // GitHub Issues 的选项存在 mapping 里，建的时候补上默认值
+      mapping: kind === 'github' ? { ...ISSUE_DEFAULTS, ...mapping } : mapping,
       repo_id: b.repo_id || null,
       enabled: 1, created_at: now()
     }
@@ -488,7 +495,7 @@ export function createApp(cfg: AppConfig): Hono {
     const inc: Incident = {
       id: uid('inc'), fingerprint: fp, service, repo_id: source.repo_id || null,
       title: message.slice(0, 120), kind: 'error', description: '', status: 'received', severity: '', decision: null,
-      event_count: 1, pr_url: '', branch: '', created_at: now(), updated_at: now()
+      event_count: 1, pr_url: '', branch: '', issue_url: '', created_at: now(), updated_at: now()
     }
     insertIncident(inc)
     insertEvent({
@@ -524,15 +531,27 @@ export function createApp(cfg: AppConfig): Hono {
     if (!verifySource(source, raw, n => c.req.header(n))) {
       return reject(401, source.kind === 'alertmanager' || source.kind === 'otlp' ? 'bad token' : 'bad signature', rejectNote(source.kind))
     }
+    let body = raw
+    // GitHub Webhook 的 Content type 默认是 form，JSON 放在 payload 字段里；签名按原始请求体算
+    if (source.kind === 'github' && (c.req.header('content-type') ?? '').includes('application/x-www-form-urlencoded')) {
+      body = new URLSearchParams(raw).get('payload') ?? ''
+    }
     let payload: any
-    try { payload = JSON.parse(raw) } catch { return reject(400, 'invalid JSON', '请求体不是合法的 JSON') }
+    try { payload = JSON.parse(body) } catch { return reject(400, 'invalid JSON', '请求体不是合法的 JSON') }
     const parsed = parseSource(source, payload, n => c.req.header(n))
-    const results = parsed.items.map(item => ingestOne(source, item))
+    let ignored = parsed.ignored
+    const results: { incidentId: string; deduped: boolean }[] = []
+    for (const item of parsed.items) {
+      if (!item.issue) { results.push(ingestOne(source, item)); continue }
+      const r = ingestIssue(source, item)
+      if ('ignored' in r) ignored = r.ignored
+      else results.push(r)
+    }
     const merged = results.filter(r => r.deduped).length
-    noteRequest(source.id, { ok: true, status: 200, note: parsed.ignored ?? '', created: results.length - merged, merged })
+    noteRequest(source.id, { ok: true, status: 200, note: ignored ?? '', created: results.length - merged, merged })
     // OTLP 导出器按 ExportLogsServiceResponse 解析响应，多余字段可能被当成错误
     if (source.kind === 'otlp') return c.json({})
-    return c.json({ ok: true, results, ...(parsed.ignored ? { ignored: parsed.ignored } : {}) })
+    return c.json({ ok: true, results, ...(ignored ? { ignored } : {}) })
   }
   app.post('/api/webhook/:token', webhook)
   // OTel Collector 只填 endpoint 时会在后面拼 /v1/logs

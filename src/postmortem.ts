@@ -12,12 +12,12 @@ import { lang, type Lang } from './i18n.js'
 
 const STATUS_LABEL: Record<Lang, Record<string, string>> = {
   zh: {
-    received: '已接收', triaging: '分诊中', queued: '排队修复', skipped: '已跳过', escalated: '转人工', notified: '仅通知',
+    pending: '待审批', received: '已接收', triaging: '分诊中', queued: '排队修复', skipped: '已跳过', escalated: '转人工', notified: '仅通知',
     preparing: '准备中', fixing: '修复中', verifying: '验证中', reviewing: '审查中', committing: '提交中', waiting: '等人工选择',
     pr_opened: 'PR 已开出', pushed: '已推送', resolved: '已解决', failed: '修复失败'
   },
   en: {
-    received: 'Received', triaging: 'Triaging', queued: 'Queued', skipped: 'Skipped', escalated: 'Escalated', notified: 'Notify only',
+    pending: 'Awaiting approval', received: 'Received', triaging: 'Triaging', queued: 'Queued', skipped: 'Skipped', escalated: 'Escalated', notified: 'Notify only',
     preparing: 'Preparing', fixing: 'Fixing', verifying: 'Verifying', reviewing: 'Reviewing', committing: 'Committing', waiting: 'Waiting for a human choice',
     pr_opened: 'PR opened', pushed: 'Pushed', resolved: 'Resolved', failed: 'Fix failed'
   }

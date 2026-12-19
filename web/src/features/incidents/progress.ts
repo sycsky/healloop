@@ -13,6 +13,7 @@ export interface RowProgress { step: number; label: string; tone: Tone | 'done' 
 export function rowProgress(inc: IncidentListItem): RowProgress {
   const reached = STEP_OF[inc.stage] ?? 3
   switch (inc.status) {
+    case 'pending': return { step: 1, label: t('等你审批'), tone: 'warn' }
     case 'received': return { step: 1, label: t('等待分诊'), tone: 'muted' }
     case 'triaging': return { step: 2, label: t('分诊中'), tone: 'accent' }
     case 'queued': return inc.run ? { step: reached, label: t('排队继续修复'), tone: 'accent' } : { step: 2, label: inc.kind === 'task' ? t('排队中') : t('排队修复'), tone: 'accent' }

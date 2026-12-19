@@ -165,6 +165,10 @@ export function initDb(dir: string): void {
   if (!icols.some(c => c.name === 'description')) {
     db.exec("ALTER TABLE incidents ADD COLUMN description TEXT NOT NULL DEFAULT ''")
   }
+  if (!icols.some(c => c.name === 'issue_url')) {
+    db.exec("ALTER TABLE incidents ADD COLUMN issue_url TEXT NOT NULL DEFAULT ''")
+  }
+  db.exec('CREATE INDEX IF NOT EXISTS idx_incidents_issue ON incidents(issue_url)')
   const rcols = db.prepare('PRAGMA table_info(repos)').all() as { name: string }[]
   if (!rcols.some(c => c.name === 'tools')) {
     db.exec("ALTER TABLE repos ADD COLUMN tools TEXT NOT NULL DEFAULT '[]'")
@@ -335,7 +339,7 @@ export function listIncidents(status: string | null, limit: number): Incident[] 
 const DIRECT_NOTE_SQL = `COALESCE((SELECT json_extract(a.detail, '$.note') FROM audit a
   WHERE a.incident_id = incidents.id AND a.kind = 'status_pushed' ORDER BY a.created_at DESC LIMIT 1), '')`
 export const INCIDENT_GROUPS: Record<string, string> = {
-  attention: `status IN ('escalated', 'waiting', 'failed')`,
+  attention: `status IN ('pending', 'escalated', 'waiting', 'failed')`,
   active: `status IN ('received', 'triaging', 'queued', 'preparing', 'fixing', 'verifying', 'reviewing', 'committing')`,
   // 推到分支等合并的算待合并，直接推到主分支的算已完成
   review: `(status = 'pr_opened' OR (status = 'pushed' AND ${DIRECT_NOTE_SQL} <> :direct))`,
@@ -443,14 +447,15 @@ export function queryIncidents(f: IncidentFilter, group: string, limit: number, 
 }
 
 export function insertIncident(inc: Incident): void {
-  db.prepare(`INSERT INTO incidents(id,fingerprint,service,repo_id,title,kind,description,status,severity,decision,event_count,pr_url,branch,created_at,updated_at)
-    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+  db.prepare(`INSERT INTO incidents(id,fingerprint,service,repo_id,title,kind,description,status,severity,decision,event_count,pr_url,branch,issue_url,created_at,updated_at)
+    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
     .run(inc.id, inc.fingerprint, inc.service, inc.repo_id, inc.title, inc.kind, inc.description, inc.status, inc.severity,
-      inc.decision ? JSON.stringify(inc.decision) : null, inc.event_count, inc.pr_url, inc.branch,
+      inc.decision ? JSON.stringify(inc.decision) : null, inc.event_count, inc.pr_url, inc.branch, inc.issue_url ?? '',
       inc.created_at, inc.updated_at)
 }
 
-const INCIDENT_COLS = new Set(['status', 'severity', 'repo_id', 'title', 'pr_url', 'branch', 'decision', 'event_count', 'updated_at'])
+// kind、description：分诊认出 Issue 是功能需求时，把事件转成需求
+const INCIDENT_COLS = new Set(['status', 'severity', 'repo_id', 'title', 'kind', 'description', 'pr_url', 'branch', 'decision', 'event_count', 'updated_at'])
 
 export function updateIncident(id: string, patch: Partial<Incident>): void {
   const sets: string[] = []
@@ -490,6 +495,12 @@ export function findDuplicateIncident(fp: string, windowSec: number): Incident |
     }
     return Date.now() - new Date(inc.updated_at).getTime() < windowSec * 1000
   }) ?? null
+}
+
+// 同一个 Issue 只对应一个事件：重新打开、再打触发标签时复用它
+export function findIncidentByIssueUrl(url: string): Incident | null {
+  const r = db.prepare('SELECT * FROM incidents WHERE issue_url = ? ORDER BY created_at DESC LIMIT 1').get(url)
+  return r ? rowToIncident(r) : null
 }
 
 export function findIncidentByPrUrl(url: string): Incident | null {

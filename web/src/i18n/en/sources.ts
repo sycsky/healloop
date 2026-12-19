@@ -179,4 +179,58 @@ export default {
   '旧地址会立刻失效，发送方要改成新地址才能继续推送报错。': 'The old URL stops working right away. Senders must switch to the new URL to keep sending errors.',
   '更换': 'Rotate',
   '删除日志源 {name}？': 'Delete log source {name}?',
+
+  // GitHub Issues
+  '用户提的 Issue 进来修复。可以只认打了标签的、先经人工审批，处理结果会写回 Issue。':
+    'Issues people file come in to be fixed. You can accept only labeled issues and require approval first; progress is written back to the issue.',
+  'GitHub 那边的 Secret 填同一个值，用来确认请求来自 GitHub。下一步的说明里会再给出。':
+    'Enter the same value as the Secret on GitHub, so healloop can tell requests really come from GitHub. The next step shows it again.',
+  'GitHub Webhook 页面的 Secret 要和这里一致。 改了之后，发送方也要一起改。':
+    'The Secret on the GitHub webhook page must match this. If you change it, change it on GitHub too.',
+  '在 GitHub 仓库打开 {path}。要接多个仓库时，可以在组织的 Settings 里加一个组织级 Webhook。':
+    'In the GitHub repository, open {path}. To connect several repositories, add one organization webhook under the organization’s Settings instead.',
+  'Payload URL 填接入地址，Content type 选 {json}（form 也能收）。': 'Set Payload URL to the ingest URL and Content type to {json} (form works too).',
+  'Secret 填这个值：': 'Set Secret to this value:',
+  'Secret 留空（这里没设，GitHub 那边也要留空）。': 'Leave Secret empty (it isn’t set here, so leave it empty on GitHub too).',
+  '事件选 {choice}，只勾 {issues}，保存。': 'Under events, choose {choice}, tick only {issues}, and save.',
+  '确认 healloop 能用 GitHub 令牌评论和关闭 Issue。': 'Make sure healloop’s GitHub token can comment on and close issues.',
+  '令牌取仓库里填的访问令牌，没填就用设置页的全局 GitHub Token。Fine-grained 令牌要额外勾上 {perm}；classic 令牌有 repo 权限就行。':
+    'healloop uses the access token on the repository, or the global GitHub token in Settings if there isn’t one. A fine-grained token also needs {perm}; a classic token just needs the repo scope.',
+  '一个 Issue 对应一个事件。healloop 只在 Issue 下留一条状态评论，有进展时原地更新：开了 PR 会附上链接（PR 里写了 Closes，合并后 GitHub 自动关闭 Issue），直接推到主分支时直接关闭；跳过或转人工只评论说明原因，不关 Issue。还在待审批时 Issue 被关掉，事件会自动跳过。':
+    'Each issue becomes one incident. healloop leaves a single status comment on the issue and edits it as things progress: it links the PR when one opens (the PR says Closes, so GitHub closes the issue on merge), and closes the issue itself after a direct push to the default branch. Skips and escalations only explain why in the comment and leave the issue open. If the issue is closed while still awaiting approval, the incident is skipped.',
+  '保存 Webhook 后 GitHub 会先发一个 ping，这里会显示「连通正常」。再新建一个 Issue（设了触发标签就打上它）试试；也可以在 Webhook 页面的 Recent Deliveries 里点 Redeliver 重发。':
+    'When you save the webhook, GitHub sends a ping and this panel shows the connection works. Then open a test issue (with the trigger label, if you set one), or use Redeliver under Recent Deliveries on the webhook page.',
+  '校验 GitHub 签名': 'Verifies GitHub signature',
+  'Issue 交给哪个仓库': 'Send issues to',
+  '按 Issue 所在仓库匹配': 'Match by issue repository',
+  '这个日志源的 Issue 都进这个仓库。': 'Every issue from this log source goes to this repository.',
+  '按 Issue 所在仓库的地址，去对 healloop 里地址相同的仓库。': 'Match each issue’s repository against healloop repositories with the same URL.',
+  '哪些 Issue 交给 AI': 'Which issues go to the AI',
+  '触发标签': 'Trigger label',
+  '只处理打了这个标签的 Issue。打标签要有仓库的 triage 权限，相当于维护者先点了头。别在 Issue 模板里自动加这个标签，否则谁都能触发。':
+    'Only issues with this label are handled. Adding a label takes triage access to the repository, so it works as a maintainer’s go-ahead. Don’t add this label automatically in an issue template, or anyone can trigger it.',
+  '留空：所有新建的 Issue 都会进来。': 'Empty: every new issue comes in.',
+  '留空则处理所有新 Issue': 'Leave empty to take every new issue',
+  '先经人工审批': 'Require approval',
+  'Issue 进来后先停在「待审批」，你在 healloop 或群消息里批准后才分诊和修复；不批准就跳过。':
+    'New issues wait in “Awaiting approval” until you approve them in healloop or from a chat notification; only then are they triaged and fixed. Skip the ones you don’t want.',
+  'Issue 进来就直接分诊和修复。': 'New issues go straight to triage and fixing.',
+  '没有触发标签、也不审批时，任何人提的 Issue 都会直接交给 AI 改代码。公开仓库不建议这样设置。':
+    'With no trigger label and no approval, any issue anyone files goes straight to the AI to change code. Not recommended for public repositories.',
+  '哪些类型进入修复流程': 'Issue types to handle',
+  '缺陷': 'Bug',
+  '现有功能出错，按报错修复': 'Something broken; fixed like an error',
+  '功能需求': 'Feature request',
+  '新功能或改进，按需求实现，总是开 PR': 'New feature or improvement; built like a requirement, always as a PR',
+  '其他': 'Other',
+  '文档、重构等，按需求实现，总是开 PR': 'Docs, refactoring and so on; built like a requirement, always as a PR',
+  '类型先看 Issue 类型和标签（bug、enhancement、documentation 等），看不出来时由分诊的 AI 判断。其他类型的 Issue 不建事件，或在分诊时跳过并留言说明。':
+    'The type comes from the issue type and labels (bug, enhancement, documentation and so on); when those don’t say, the triage AI decides. Issues of other types don’t create incidents, or are skipped at triage with a comment explaining why.',
+  '一个都没选时，所有 Issue 都会被跳过。': 'With none selected, every issue is skipped.',
+  '正在等 GitHub 发来请求…': 'Waiting for a request from GitHub…',
+  '按左边的步骤配置好之后，GitHub 发来的请求会显示在这里，不用刷新。': 'Follow the setup steps. Requests from GitHub show up here as soon as they arrive, no refresh needed.',
+  '收到了 GitHub 的请求，没有建事件': 'A request came in from GitHub, but no incident was created',
+  '连通没问题，等符合条件的 Issue 来就行': 'The connection works. Now wait for a matching issue',
+  '连通了，24 小时内收到 {n} 个 Issue': (v) => plural(v.n, 'Connected. 1 issue in the last 24 hours', 'Connected. {n} issues in the last 24 hours'),
+  '连通了，收到 Issue': 'Connected. Issues are coming in',
 } satisfies Record<string, Entry>

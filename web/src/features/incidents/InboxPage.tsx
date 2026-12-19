@@ -76,6 +76,7 @@ function Row({ inc, repoName, now }: { inc: IncidentListItem; repoName: string; 
           <Link to="/incidents/$id" params={{ id: inc.id }} className="truncate font-mono text-[13px] font-medium text-fg no-underline hover:underline">
             {inc.repo_id === SELFTEST_REPO_ID && <Chip className="mr-2 h-5 align-[1px] font-sans">{t('自检')}</Chip>}
             {inc.kind === 'task' && <Chip tone="accent" className="mr-2 h-5 align-[1px] font-sans">{t('需求')}</Chip>}
+            {inc.issue_url && <Chip className="mr-2 h-5 align-[1px] font-sans">Issue</Chip>}
             {inc.title}
           </Link>
           <span className="truncate text-xs text-fg-3">{inc.service}{repoName ? ` · ${repoName}` : ''}</span>
@@ -87,7 +88,7 @@ function Row({ inc, repoName, now }: { inc: IncidentListItem; repoName: string; 
           {verdicts.length ? verdicts.map(v => <Tag key={v.label} tone={v.tone}>{v.label}</Tag>) : <span className="text-fg-3">—</span>}
         </div>
       </td>
-      <td className="hidden @4xl:table-cell text-right font-mono text-[13px]">{inc.kind === 'task' ? <span className="text-fg-3">—</span> : compactNumber(inc.event_count)}</td>
+      <td className="hidden @4xl:table-cell text-right font-mono text-[13px]">{inc.kind === 'task' || inc.issue_url ? <span className="text-fg-3">—</span> : compactNumber(inc.event_count)}</td>
       <td className="hidden @4xl:table-cell">
         {inc.pr_url
           ? <a href={inc.pr_url} target="_blank" rel="noreferrer" className="font-mono text-[13px] text-accent-fg no-underline hover:underline">{prNum ? `#${prNum}` : 'PR'}</a>

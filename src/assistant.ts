@@ -148,12 +148,19 @@ function tools(): Tool[] {
       const inc = findIncident(a.id)
       if (typeof inc === 'string') return inc
       // 和 orchestrator 的判断一致：修复要求不在流水线里；跳过、关闭只要求不在修复中
+      if (name === 'fix_incident' && inc.status === 'pending') {
+        return L({ zh: '这个 GitHub Issue 还在等审批：用 approve_incident 批准，或用 skip_incident 跳过', en: 'This GitHub issue is awaiting approval: approve it with approve_incident, or skip it with skip_incident' })
+      }
+      if (name === 'approve_incident' && inc.status !== 'pending') {
+        return L({ zh: `这个事件不在等审批（状态 ${inc.status}）`, en: `This incident isn't awaiting approval (status ${inc.status})` })
+      }
       const blocked = name === 'fix_incident' ? BUSY.includes(inc.status)
-        : name === 'delete_incident' ? false
+        : name === 'delete_incident' || name === 'approve_incident' ? false
         : [...ACTIVE_STATUSES, 'triaging'].includes(inc.status)
       if (blocked) return busyText(inc)
       const titles: Record<string, { zh: string; en: string }> = {
         fix_incident: { zh: `修复事件${quote(inc.title)}`, en: `Fix incident ${quote(inc.title)}` },
+        approve_incident: { zh: `批准 GitHub Issue ${quote(inc.title)}进入分诊和修复`, en: `Approve GitHub issue ${quote(inc.title)} for triage and fixing` },
         skip_incident: { zh: `跳过事件${quote(inc.title)}，不修复`, en: `Skip incident ${quote(inc.title)} without fixing it` },
         resolve_incident: { zh: `把事件${quote(inc.title)}标为已解决`, en: `Mark incident ${quote(inc.title)} as resolved` },
         delete_incident: { zh: `删除事件${quote(inc.title)}和它的全部记录`, en: `Delete incident ${quote(inc.title)} and all its records` }
@@ -190,7 +197,7 @@ function tools(): Tool[] {
         for (const k of ['group', 'q', 'repo', 'service']) if (typeof a[k] === 'string' && a[k]) p.set(k, a[k])
         return api('GET', `/api/incidents?${p}`)
       },
-      view: d => ({ total: d.total, counts: d.counts, items: (d.items ?? []).map((i: any) => ({ id: i.id, kind: i.kind, title: i.title, service: i.service, repo_id: i.repo_id, status: i.status, stage: i.stage, event_count: i.event_count, pr_url: i.pr_url, last_run: i.run, updated_at: i.updated_at })) })
+      view: d => ({ total: d.total, counts: d.counts, items: (d.items ?? []).map((i: any) => ({ id: i.id, kind: i.kind, title: i.title, service: i.service, repo_id: i.repo_id, status: i.status, stage: i.stage, event_count: i.event_count, pr_url: i.pr_url, ...(i.issue_url ? { issue_url: i.issue_url } : {}), last_run: i.run, updated_at: i.updated_at })) })
     },
     {
       name: 'get_incident', kind: 'read',
@@ -335,6 +342,7 @@ function tools(): Tool[] {
       },
       run: a => api('POST', `/api/incidents/${enc(a.id)}/repush`)
     },
+    incidentWrite('approve_incident', '/approve', '批准等审批的 GitHub Issue 事件（状态 pending），批准后进入分诊和修复；不批准就用 skip_incident', 'Approve a GitHub issue incident that is awaiting approval (status pending) so it goes on to triage and fixing; to reject it, use skip_incident'),
     incidentWrite('skip_incident', '/skip', '跳过事件，不修复', 'Skip an incident without fixing it'),
     incidentWrite('resolve_incident', '/resolve', '把事件标为已解决', 'Mark an incident as resolved'),
     incidentWrite('delete_incident', '', '删除事件和它的全部记录', 'Delete an incident and all its records', true),
@@ -565,7 +573,7 @@ async function execute(t: Tool, args: Record<string, unknown>): Promise<Outcome>
 
 // 事件相关的操作记到事件的活动里，看得出是经助手做的
 function auditAction(t: Tool, args: Record<string, unknown>, title: string, confirmed: boolean, created?: string): void {
-  if (['fix_incident', 'repush_incident', 'skip_incident', 'resolve_incident', 'answer_question'].includes(t.name) && typeof args.id === 'string') {
+  if (['fix_incident', 'approve_incident', 'repush_incident', 'skip_incident', 'resolve_incident', 'answer_question'].includes(t.name) && typeof args.id === 'string') {
     audit(args.id, 'assistant', { note: title, confirmed })
   }
   if (t.name === 'create_task' && created) audit(created, 'assistant', { note: title, confirmed })

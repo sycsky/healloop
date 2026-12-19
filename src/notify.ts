@@ -32,6 +32,7 @@ function linkBase(): { url: string; local: boolean } {
 }
 
 const TITLES: Partial<Record<IncidentStatus, { title: { zh: string; en: string }; color: Card['color'] }>> = {
+  pending: { title: { zh: 'GitHub Issue 待审批', en: 'GitHub issue awaiting approval' }, color: 'orange' },
   waiting: { title: { zh: 'AI 需要你选择', en: 'The AI needs you to choose' }, color: 'purple' },
   escalated: { title: { zh: '待人工处理', en: 'Needs a human' }, color: 'orange' },
   failed: { title: { zh: '修复失败', en: 'Fix failed' }, color: 'red' },
@@ -112,6 +113,8 @@ function buildCard(inc: Incident, meta: { title: string; color: Card['color'] })
   if (q) {
     const token = createAction(inc.id, 'answer', q.round)
     q.options.forEach((o, i) => buttons.push({ text: L({ zh: `选 ${i + 1}：${safe(o, 60)}`, en: `Choose ${i + 1}: ${safe(o, 60)}` }), url: act(token, `?c=${i}`) }))
+  } else if (inc.status === 'pending') {
+    buttons.push({ text: L({ zh: '批准处理', en: 'Approve' }), url: act(createAction(inc.id, 'approve')) })
   } else if ((inc.status === 'escalated' || inc.status === 'failed') && (repo || matchRepo(inc.service, listRepos()))) {
     const text = inc.status === 'failed'
       ? canRepush(inc) ? L({ zh: '重新推送', en: 'Push again' }) : L({ zh: '重新修复', en: 'Fix again' })
@@ -120,6 +123,7 @@ function buildCard(inc: Incident, meta: { title: string; color: Card['color'] })
   }
   const forge = repo ? forgeOf(repo) : null
   const web = forge?.kind ? forge : null
+  if (inc.issue_url) buttons.push({ text: L({ zh: '查看 Issue', en: 'View issue' }), url: inc.issue_url })
   if (inc.pr_url) buttons.push({ text: viewPr(forge?.kind === 'gitlab'), url: inc.pr_url })
   if (direct && web && commit) buttons.push({ text: L({ zh: '查看提交', en: 'View commit' }), url: commitUrl(web, commit) })
   if (inc.status === 'pushed' && !direct && web && repo) {
@@ -147,7 +151,7 @@ function buildCard(inc: Incident, meta: { title: string; color: Card['color'] })
     color: rejected ? 'red' : meta.color,
     lines: [
       `${T.service}: ${inc.service}${repoNote}`,
-      ...(task ? [`${L({ zh: '需求', en: 'Requirement' })}: ${safe(inc.title, 600)}`] : [
+      ...(inc.issue_url ? [`Issue: ${safe(inc.title, 600)}`] : task ? [`${L({ zh: '需求', en: 'Requirement' })}: ${safe(inc.title, 600)}`] : [
         `${T.error}: ${safe(event?.message ?? inc.title, 600)}`,
         ...(cause ? [`${T.cause}: ${safe(cause, 400)}`] : []),
         `${T.count}: ${T.times(inc.event_count)}`
@@ -193,7 +197,8 @@ async function onIncident(inc: Incident): Promise<void> {
   if (!entry || inc.repo_id === SELFTEST_REPO_ID || !channels.length) return
   const meta = { title: L(entry.title), color: entry.color }
   // 同一状态只发一次（新日志合并进来也会广播事件）；重试修复后再次失败算新的一次
-  const key = `${inc.status}:${runsForIncident(inc.id).length}:${inc.status === 'waiting' ? getQuestion(inc.id)?.round : 0}`
+  // 等审批的 Issue 重新打开、再打标签时会再次等审批，按触发次数区分
+  const key = `${inc.status}:${runsForIncident(inc.id).length}:${inc.status === 'waiting' ? getQuestion(inc.id)?.round : inc.status === 'pending' ? inc.event_count : 0}`
   if (auditForIncident(inc.id).some(a => a.kind === 'notify' && JSON.parse(a.detail).key === key)) return
   // 前端时间线只显示冒号前面这段
   const note = L({

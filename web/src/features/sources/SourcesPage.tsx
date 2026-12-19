@@ -10,7 +10,8 @@ import { relativeTime } from '@/lib/time'
 import { cn, errorText } from '@/lib/utils'
 import { t, tr } from '@/i18n'
 import { CONN_LABEL, connState, Stepper } from './Connection'
-import { KIND_ORDER, KindIcon, KINDS, randomHex } from './kinds'
+import { KIND_ORDER, KindIcon, KINDS, randomHex, repoChoice } from './kinds'
+import { ISSUE_DEFAULTS, issueMapping, IssueOptionsFields, type IssueOptions } from './IssueOptions'
 
 function SourceRow({ s, repoName }: { s: SourceView; repoName: string }) {
   const state = connState(s)
@@ -103,6 +104,7 @@ export const validateNewSourceSearch = (s: Partial<{ kind: SourceKind }> & Searc
   KIND_ORDER.includes(s.kind as SourceKind) ? { kind: s.kind as SourceKind } : {}
 
 function NewSourceForm({ kind }: { kind: SourceKind }) {
+  const [issue, setIssue] = useState<IssueOptions>(ISSUE_DEFAULTS)
   const navigate = useNavigate()
   const repos = useRepos().data ?? []
   const meta = KINDS[kind]
@@ -121,7 +123,7 @@ function NewSourceForm({ kind }: { kind: SourceKind }) {
     if (mapping.trim()) {
       try { parsed = JSON.parse(mapping) } catch { return setError(t('字段映射不是合法的 JSON')) }
     }
-    create.mutate({ name: name.trim(), kind, repo_id: repoId || null, secret: secret.trim(), mapping: parsed })
+    create.mutate({ name: name.trim(), kind, repo_id: repoId || null, secret: secret.trim(), mapping: kind === 'github' ? issueMapping(issue) : parsed })
   }
   const Icon = meta.icon
   return (
@@ -137,9 +139,10 @@ function NewSourceForm({ kind }: { kind: SourceKind }) {
         <Field label={t('名称')} hint={t('自己认得出就行，比如「生产 Sentry」。')}>
           {id => <Input id={id} value={name} onChange={e => setName(e.target.value)} autoFocus />}
         </Field>
-        <Field label={t('报错交给哪个仓库')} hint={repoId ? t('这个日志源的报错都进这个仓库，不看服务名。') : t('按日志里的服务名去匹配仓库绑定的服务。多个项目共用一个日志源时选这个。')}>
+        <Field label={kind === 'github' ? t('Issue 交给哪个仓库') : t('报错交给哪个仓库')} hint={kind === 'github' ? repoChoice(kind, !!repoId).hint
+          : repoId ? t('这个日志源的报错都进这个仓库，不看服务名。') : t('按日志里的服务名去匹配仓库绑定的服务。多个项目共用一个日志源时选这个。')}>
           {id => <FormSelect id={id} value={repoId} onChange={setRepoId}
-            options={[{ value: '', label: t('按服务名匹配仓库') }, ...repos.map(r => ({ value: r.id, label: r.name }))]} />}
+            options={[{ value: '', label: repoChoice(kind, false).auto }, ...repos.map(r => ({ value: r.id, label: r.name }))]} />}
         </Field>
         <Field label={meta.secret.label} hint={meta.secret.hint}>
           {id => (
@@ -158,6 +161,12 @@ function NewSourceForm({ kind }: { kind: SourceKind }) {
               {id => <Textarea id={id} mono rows={3} value={mapping} onChange={e => setMapping(e.target.value)} placeholder='{"service": "labels.app"}' />}
             </Field>
           </details>
+        )}
+        {kind === 'github' && (
+          <div className="flex flex-col gap-3 rounded-lg border border-line p-4">
+            <div className="text-[13px] font-medium">{t('哪些 Issue 交给 AI')}</div>
+            <IssueOptionsFields value={issue} onChange={setIssue} />
+          </div>
         )}
         {error && <p className="m-0 text-[13px] text-bad" role="alert">{error}</p>}
         <div className="flex flex-wrap items-center gap-2 border-t border-line pt-4">

@@ -14,7 +14,7 @@ export interface ActivityItem {
   href?: string
 }
 
-interface Detail { note?: string; reason?: string; source?: string; url?: string; confirmed?: boolean; decision?: { confidence?: number } }
+interface Detail { note?: string; reason?: string; source?: string; issue?: boolean; url?: string; confirmed?: boolean; decision?: { confidence?: number } }
 
 export function buildActivity(audit: AuditRow[]): ActivityItem[] {
   const out: ActivityItem[] = []
@@ -27,7 +27,17 @@ export function buildActivity(audit: AuditRow[]): ActivityItem[] {
       out.push({ id: a.id, at: a.created_at, text, tone, detail: detail || undefined, href })
 
     switch (a.kind) {
-      case 'received': item(d.source ? t('收到报错（{source}）', { source: d.source }) : t('收到报错'), 'accent'); break
+      case 'received':
+        item(d.issue ? t('收到 GitHub Issue（{source}）', { source: d.source ?? '' }) : d.source ? t('收到报错（{source}）', { source: d.source }) : t('收到报错'), 'accent')
+        break
+      case 'status_pending': item(t('等你审批'), 'warn'); break
+      case 'status_received': if (note) item(t('已批准，进入分诊'), 'accent'); break
+      case 'link_approve': item(t('在群消息里批准'), 'accent'); break
+      case 'issue_retriggered': item(note === 'reopened' ? t('Issue 重新打开，再处理一次') : note === 'labeled' ? t('Issue 打了触发标签，再处理一次') : t('Issue 再次触发处理'), 'accent'); break
+      case 'issue_typed': item(t('按 Issue 类型调整处理方式'), 'muted', note); break
+      case 'issue_comment': item(t('在 Issue 下留了状态评论'), 'muted'); break
+      case 'issue_closed': item(t('已关闭 GitHub Issue'), 'ok'); break
+      case 'issue_sync_failed': item(t('更新 GitHub Issue 失败'), 'bad', note); break
       case 'event_merged': {
         // 连续的合并只留一条，累加次数
         const last = out[out.length - 1]

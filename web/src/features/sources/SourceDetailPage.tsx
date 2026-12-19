@@ -13,7 +13,8 @@ import { dateTime, relativeTime } from '@/lib/time'
 import { cn, errorText } from '@/lib/utils'
 import { t } from '@/i18n'
 import { CONN_LABEL, ConnectionStatus, connState, Stepper } from './Connection'
-import { Guide, KindIcon, KINDS, randomHex, TestHint } from './kinds'
+import { Guide, KindIcon, KINDS, randomHex, repoChoice, TestHint } from './kinds'
+import { issueMapping, issueOptions, IssueOptionsFields, type IssueOptions } from './IssueOptions'
 
 const TABS = ['events', 'guide', 'settings'] as const
 type SourceTab = (typeof TABS)[number]
@@ -27,7 +28,7 @@ export const webhookUrl = (s: Pick<Source, 'token' | 'kind'>) => `${location.ori
 
 const verifyLabel = (s: Source) => !s.secret ? t('不校验')
   : s.kind === 'alertmanager' || s.kind === 'otlp' ? t('校验 Bearer 令牌')
-    : s.kind === 'sentry' ? t('校验 Sentry 签名') : t('校验 HMAC 签名')
+    : s.kind === 'sentry' ? t('校验 Sentry 签名') : s.kind === 'github' ? t('校验 GitHub 签名') : t('校验 HMAC 签名')
 
 // Sentry 的 Client Secret 要先建好集成才有，所以在接入步骤里就地填
 function SentrySecret({ source }: { source: Source }) {
@@ -85,10 +86,11 @@ function EventsTab({ source }: { source: SourceDetail }) {
   )
 }
 
-interface SettingsForm { name: string; repo_id: string; secret: string; mapping: string; enabled: boolean }
+interface SettingsForm { name: string; repo_id: string; secret: string; mapping: string; issue: IssueOptions; enabled: boolean }
 const toForm = (s: Source): SettingsForm => ({
   name: s.name, repo_id: s.repo_id ?? '', secret: s.secret,
-  mapping: Object.keys(s.mapping ?? {}).length ? JSON.stringify(s.mapping, null, 2) : '', enabled: !!s.enabled
+  mapping: s.kind !== 'github' && Object.keys(s.mapping ?? {}).length ? JSON.stringify(s.mapping, null, 2) : '',
+  issue: issueOptions(s.mapping), enabled: !!s.enabled
 })
 
 // 设置表单的状态放在页面这一层，切到别的标签再回来不丢；没改动时跟着服务端数据走（比如在接入步骤里填了 Client Secret）
@@ -110,7 +112,9 @@ function useSettingsForm(source: SourceDetail | undefined) {
     if (!form) return
     if (!form.name.trim()) return setError(t('名称不能为空'))
     let mapping: Record<string, string> = {}
-    if (form.mapping.trim()) {
+    if (source!.kind === 'github') {
+      mapping = issueMapping(form.issue)
+    } else if (form.mapping.trim()) {
       try { mapping = JSON.parse(form.mapping) } catch { return setError(t('字段映射不是合法的 JSON')) }
       if (!mapping || typeof mapping !== 'object' || Array.isArray(mapping)) return setError(t('字段映射要是一个对象，例如 {"service": "app"}'))
     }
@@ -129,13 +133,14 @@ function SettingsTab({ source, form, set, onRotate, onDelete }: {
 }) {
   const repos = useRepos().data ?? []
   const meta = KINDS[source.kind]
+  const choice = repoChoice(source.kind, !!form.repo_id)
   return (
     <div className="flex flex-col gap-4">
       <Card className="flex flex-col gap-4 p-5">
         <Field label={t('名称')}>{id => <Input id={id} value={form.name} onChange={e => set({ name: e.target.value })} />}</Field>
-        <Field label={t('报错交给哪个仓库')} hint={form.repo_id ? t('这个日志源的报错都进这个仓库，不看服务名。') : t('按日志里的服务名匹配仓库绑定的服务。')}>
+        <Field label={source.kind === 'github' ? t('Issue 交给哪个仓库') : t('报错交给哪个仓库')} hint={choice.hint}>
           {id => <FormSelect id={id} value={form.repo_id} onChange={repo_id => set({ repo_id })}
-            options={[{ value: '', label: t('按服务名匹配仓库') }, ...repos.map(r => ({ value: r.id, label: r.name }))]} />}
+            options={[{ value: '', label: choice.auto }, ...repos.map(r => ({ value: r.id, label: r.name }))]} />}
         </Field>
         <Field label={meta.secret.label} hint={meta.secret.settingsHint}>
           {id => (
@@ -155,6 +160,12 @@ function SettingsTab({ source, form, set, onRotate, onDelete }: {
           {form.enabled ? t('启用：接收报错') : t('已停用：打到接入地址的请求都会被拒绝')}
         </label>
       </Card>
+      {source.kind === 'github' && (
+        <Card className="flex flex-col gap-4 p-5">
+          <CardHeader title={t('哪些 Issue 交给 AI')} />
+          <IssueOptionsFields value={form.issue} onChange={issue => set({ issue })} />
+        </Card>
+      )}
       <Card className="flex flex-col gap-4 border-bad/25 p-5">
         <div className="flex flex-wrap items-center gap-3">
           <div className="min-w-60 flex-1">

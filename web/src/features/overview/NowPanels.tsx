@@ -12,7 +12,7 @@ import { Chip, StatusChip } from '@/components/ui/chip'
 import { ClaudeAccountStatus } from '@/features/settings/ClaudeLogin'
 import { rowProgress, TOTAL_STEPS } from '@/features/incidents/progress'
 
-const CTA: Record<string, string> = { waiting: t('去回答'), escalated: t('去处理'), failed: t('看原因') }
+const CTA: Record<string, string> = { pending: t('去审批'), waiting: t('去回答'), escalated: t('去处理'), failed: t('看原因') }
 
 export function AttentionPanel({ data }: { data: Overview }) {
   return (

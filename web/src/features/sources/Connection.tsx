@@ -53,6 +53,7 @@ function Panel({ tone, icon, title, children }: { tone: 'ok' | 'bad' | 'warn' | 
 export function ConnectionStatus({ source, hint, done }: { source: SourceDetail; hint?: ReactNode; done?: ReactNode }) {
   const now = useNow(1000)
   const state = connState(source)
+  const github = source.kind === 'github'
   const req = source.last_request
   const latest = source.events[0]
   if (state === 'off') {
@@ -68,16 +69,19 @@ export function ConnectionStatus({ source, hint, done }: { source: SourceDetail;
   }
   if (state === 'ignored' && req) {
     return (
-      <Panel tone="warn" icon={<AlertTriangle />} title={t('收到了请求，但里面没有要处理的报错')}>
+      <Panel tone="warn" icon={<AlertTriangle />} title={github ? t('收到了 GitHub 的请求，没有建事件') : t('收到了请求，但里面没有要处理的报错')}>
         <span className="text-fg">{tServer(req.note) || t('没有解析出报错')}</span>
-        <span className="text-xs text-fg-3">{relativeTime(req.at, now)} · {t('连通没问题，等真正的报错来就行')}</span>
+        <span className="text-xs text-fg-3">{relativeTime(req.at, now)} · {github ? t('连通没问题，等符合条件的 Issue 来就行') : t('连通没问题，等真正的报错来就行')}</span>
         {hint}
       </Panel>
     )
   }
   if (state === 'ok' && latest) {
+    const title = github
+      ? source.stats.events_24h > 1 ? t('连通了，24 小时内收到 {n} 个 Issue', { n: source.stats.events_24h }) : t('连通了，收到 Issue')
+      : source.stats.events_24h > 1 ? t('连通了，24 小时内收到 {n} 条报错', { n: source.stats.events_24h }) : t('连通了，收到报错')
     return (
-      <Panel tone="ok" icon={<Check />} title={source.stats.events_24h > 1 ? t('连通了，24 小时内收到 {n} 条报错', { n: source.stats.events_24h }) : t('连通了，收到报错')}>
+      <Panel tone="ok" icon={<Check />} title={title}>
         <Link to="/incidents/$id" params={{ id: latest.incident_id }}
           className="block rounded-lg border border-line bg-bg/60 px-3 py-2 text-fg no-underline hover:border-line-strong">
           <div className="truncate font-mono text-xs">{latest.message}</div>
@@ -88,8 +92,8 @@ export function ConnectionStatus({ source, hint, done }: { source: SourceDetail;
     )
   }
   return (
-    <Panel tone="muted" icon={<Radio className="motion-safe:animate-pulse" />} title={t('正在等第一条报错…')}>
-      <span>{t('按左边的步骤配置好之后，报错一进来这里就会显示，不用刷新。')}</span>
+    <Panel tone="muted" icon={<Radio className="motion-safe:animate-pulse" />} title={github ? t('正在等 GitHub 发来请求…') : t('正在等第一条报错…')}>
+      <span>{github ? t('按左边的步骤配置好之后，GitHub 发来的请求会显示在这里，不用刷新。') : t('按左边的步骤配置好之后，报错一进来这里就会显示，不用刷新。')}</span>
       {hint}
     </Panel>
   )

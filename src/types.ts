@@ -10,8 +10,9 @@ export type EngineName = 'opencode' | 'claude'
 
 export type ForgeKind = 'github' | 'gitlab' | 'gitea'
 
+// pending：来自 GitHub Issue、要人先批准才进入流程
 export type IncidentStatus =
-  | 'received' | 'triaging' | 'queued' | 'skipped' | 'escalated' | 'notified'
+  | 'pending' | 'received' | 'triaging' | 'queued' | 'skipped' | 'escalated' | 'notified'
   | 'preparing' | 'fixing' | 'verifying' | 'reviewing' | 'committing' | 'waiting'
   | 'pr_opened' | 'pushed' | 'resolved' | 'failed'
 
@@ -45,8 +46,12 @@ export interface Repo {
   created_at: string
 }
 
-// generic：自定义 JSON；其余为监控平台的原生 webhook 格式
-export type SourceKind = 'generic' | 'sentry' | 'alertmanager' | 'otlp'
+// generic：自定义 JSON；github：GitHub Issues 的 webhook；其余为监控平台的原生 webhook 格式
+export type SourceKind = 'generic' | 'sentry' | 'alertmanager' | 'otlp' | 'github'
+
+// GitHub Issue 的类型：缺陷、功能需求、其他（文档、提问、重构等）
+export type IssueType = 'bug' | 'feature' | 'other'
+export const ISSUE_TYPES: IssueType[] = ['bug', 'feature', 'other']
 
 export interface RepoRule {
   id: string
@@ -65,6 +70,7 @@ export interface Source {
   kind: SourceKind
   token: string
   secret: string
+  // 字段映射；github 类型存的是 Issue 选项（见 sources.ts 的 issueOptions）
   mapping: Record<string, string>
   repo_id: string | null
   enabled: number
@@ -78,6 +84,8 @@ export interface Decision {
   suspected_files: string[]
   hypothesis: string
   reason: string
+  // 来自 GitHub Issue 的事件：AI 判断的 Issue 类型
+  issue_type?: IssueType
 }
 
 // error：线上报错进来的；task：人或 AI 助手提的需求，跳过分诊直接排队，做完总是开 PR
@@ -98,6 +106,8 @@ export interface Incident {
   event_count: number
   pr_url: string
   branch: string
+  // 来自 GitHub Issue 的事件：Issue 的网页地址；其他事件为空
+  issue_url: string
   created_at: string
   updated_at: string
 }

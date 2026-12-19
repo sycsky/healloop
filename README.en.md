@@ -14,6 +14,7 @@ error log → dedup → triage model → coding engine → guardrails → build/
 ## Features
 
 - **Log ingestion**: native webhooks for Sentry, Prometheus Alertmanager / Grafana alerts and the OpenTelemetry Collector, plus custom JSON (batching, field mapping, HMAC verification). Repeated errors are merged.
+- **GitHub Issues**: issues people file can be fixed too. Accept only issues with a trigger label, require approval first, and choose which types (bug / feature request / other) go through. Progress is written to one status comment on the issue; the issue is closed once fixed, and skips only comment.
 - **Triage**: an OpenAI-compatible model or the Jev decision model chooses fix / skip / escalate. Without one, every incident is escalated and you can start a fix by hand.
 - **Two coding engines**: [OpenCode](https://opencode.ai) or [Claude Code](https://claude.com/claude-code), using your local login or a separate API key.
 - **Guardrails**: diff size limit, protected paths, secret scanning, concurrency and daily run/cost limits, global kill switch.
@@ -88,7 +89,7 @@ USER node
 
 1. **Settings (设置)**: pick the coding engine, save, then test the connection. Add the triage model and GitHub token if needed.
 2. **Repositories (仓库)**: add a git URL, bind service names, set the test command. GitLab and Gitea tokens go here.
-3. **Log sources (日志源)**: create one, pick its type (Sentry, Alertmanager / Grafana, OpenTelemetry or custom JSON), save, and follow 「接入说明」 (setup guide), which has the URL and token filled in.
+3. **Log sources (日志源)**: create one, pick its type (Sentry, Alertmanager / Grafana, OpenTelemetry, GitHub Issues or custom JSON), save, and follow 「接入说明」 (setup guide), which has the URL and token filled in.
 4. For custom JSON, send errors to it:
 
 ```bash
@@ -106,9 +107,20 @@ If the source has a secret, send `X-Signature: sha256=<HMAC-SHA256(secret, body)
 | Sentry | Internal Integration webhook URL + alert rule action; the legacy WebHooks plugin on older self-hosted Sentry | Client Secret checks `Sentry-Hook-Signature` | Project slug |
 | Alertmanager / Grafana | `webhook_configs`, or a Grafana Webhook contact point | `Authorization: Bearer <token>` | Labels service, app, job, … |
 | OpenTelemetry | Collector `otlphttp` exporter with `encoding: json` | `Authorization: Bearer <token>` | Resource attribute `service.name` |
+| GitHub Issues | Repository or organization webhook with only the Issues event | Secret checks `X-Hub-Signature-256` | The issue's repository (matched by URL) |
 | Custom JSON | Your code or log shipper | `X-Signature: sha256=<HMAC>` | Field `service` (mappable) |
 
 Only errors open incidents: Sentry installation callbacks, resolved alerts and OTLP logs below ERROR are ignored. Sentry events keep only the title, environment, release, tags and in-app stack frames, so request headers and breadcrumbs don't end up in prompts.
+
+### GitHub Issues
+
+Each issue becomes one incident. The log source's settings decide which issues go to the AI:
+
+- **Trigger label**: only issues with this label are handled (adding labels takes triage access to the repository). Leave it empty to take every new issue. Don't add the label automatically in an issue template.
+- **Approval** (on by default): issues wait in "Awaiting approval" until you approve them in healloop or from a chat notification; only then are they triaged and fixed.
+- **Types** (bug only by default): the type comes from the issue type and labels (bug, enhancement, documentation and so on); when those don't say, the triage AI decides. Bugs are fixed like errors; feature requests and other issues are built like requirements and always go through a PR. Other types don't open incidents, or are skipped at triage.
+
+Progress is written back to the issue as a single status comment that healloop edits in place. A PR's description includes `Closes owner/repo#N`, so GitHub closes the issue on merge; after a direct push to the default branch healloop closes it. Skips and escalations only explain why in the comment and leave the issue open; only the triage AI's reasoning goes into the comment, never system errors. Reopening the issue or adding the trigger label again handles it again. Comments and closing use the same token as PRs (the repository's access token, or the global GitHub token); a fine-grained token also needs read and write access to Issues.
 
 ### Closing incidents when a PR is merged
 
@@ -278,6 +290,7 @@ Read this before deploying.
 - **Failed logins are rate limited.** 5 failures from one source within 15 minutes lock it out, and 50 failures in total pause all logins; existing sessions keep working and a restart resets the counters. Still use a strong password and HTTPS when exposed.
 - **There is no sandbox.** The coding engine and your verification commands run as the user that runs healloop, with access to everything that user can read, including local credentials and the healloop data directory.
 - **Log content goes into the prompt.** Anyone who can call your webhook can influence the agent (prompt injection). Set an HMAC secret and keep webhook URLs private.
+- **Anyone can file a GitHub issue.** On public repositories keep approval on or set a trigger label, and read each issue before approving it.
 - **The assistant can run commands by default**, unsandboxed as well. If you don't need that, turn it off under Settings → Assistant.
 - **Blocking git write commands is prefix matching**, not a security boundary.
 - **The reproduction and adversarial test commands come from the AI** and healloop runs them in the fix worktree, unsandboxed like your verify commands.

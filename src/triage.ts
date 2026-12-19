@@ -1,5 +1,5 @@
 import {
-  audit, costToday, countRunsToday, getIncident, getSetting, listRepos,
+  audit, costToday, countRunsToday, getIncident, getSetting, getSource, listRepos,
   updateIncident, eventsForIncident
 } from './db.js'
 import { emitIncident } from './bus.js'
@@ -11,8 +11,9 @@ import { currentEngine, engineLabel, runFix } from './engine.js'
 import * as git from './git.js'
 import { now, tail } from './util.js'
 import { L } from './i18n.js'
+import { ISSUE_CAUTION, ISSUE_DEFAULTS, ISSUE_TYPE_LABEL, issueDescription, issueOptions, storedIssue, type StoredIssue } from './sources.js'
 import { SELFTEST_REPO_ID } from './types.js'
-import type { Decision, EventRow, Incident, Repo } from './types.js'
+import type { Decision, EventRow, Incident, IssueType, Repo } from './types.js'
 
 const ERROR_LEVELS = new Set(['error', 'fatal', 'critical', 'emergency', 'alert', 'err'])
 export const COOLDOWN_MS = 30 * 60 * 1000
@@ -75,7 +76,64 @@ function decidePrompt(inc: Incident, repo: Repo, events: EventRow[], commits: st
   }).filter(Boolean).join('\n')
 }
 
-async function engineDecide(inc: Incident, repo: Repo, events: EventRow[]): Promise<Decision> {
+// GitHub Issue：先分类型，再判断是否适合交给 AI。和报错一样要读代码
+function decideIssuePrompt(issue: StoredIssue, repo: Repo, commits: string): string {
+  return L({
+    zh: [
+      `你是自动运维系统的分诊员。下面是用户在 GitHub 上给仓库 ${repo.name} 提的一个 Issue，当前目录是这个仓库默认分支的最新代码。`,
+      '请阅读相关代码，判断这个 Issue 的类型、是否适合交给 AI 自动处理。只做判断，不修复。',
+      ISSUE_CAUTION(),
+      '',
+      `## GitHub Issue #${issue.number}（${issue.url}）`,
+      `标题: ${issue.title}`,
+      issue.labels.length ? `标签: ${issue.labels.join(', ')}` : '',
+      `正文:\n${issue.body || '（没有正文）'}`,
+      commits ? `\n## 默认分支 ${repo.default_branch} 最近的提交\n${commits}` : '',
+      '',
+      '## 先判断类型 issue_type',
+      '- bug：现有功能出错、和预期行为不符',
+      '- feature：新功能，或对现有功能的改进',
+      '- other：文档、提问、讨论、重构等其他',
+      '',
+      '## 再判断怎么处理 action',
+      '- fix：描述清楚、范围明确，能在代码里定位到要改的地方，改代码就能解决或实现',
+      '- skip：不需要改代码。例如使用方式的提问、重复的 Issue、描述的其实是预期行为，或者最新代码已经解决',
+      '- escalate：需要人来判断。例如信息不足、复现不出来、需求不明确、涉及产品决策、改动影响面大，或者你没有把握',
+      '',
+      '只读代码，禁止修改、创建、删除任何文件，禁止执行任何命令。',
+      '回复末尾必须按以下格式给出结论（confidence 为 0 到 1，低于 0.6 会被当作 escalate）：',
+      '<decision>{"issue_type": "bug 或 feature 或 other", "action": "fix 或 skip 或 escalate", "confidence": 0.0, "severity": "P0|P1|P2|P3", "suspected_files": ["要改的代码的相对路径"], "hypothesis": "缺陷的根因，或者需求的实现思路", "reason": "为什么这样归类，写给没看代码的人"}</decision>'
+    ],
+    en: [
+      `You are the triage agent of an automated operations system. Below is an issue a user filed on GitHub against repository ${repo.name}. The current directory holds the latest code on its default branch.`,
+      'Read the relevant code and decide what kind of issue this is and whether it’s suitable for an AI to handle automatically. Only decide; don’t fix anything.',
+      ISSUE_CAUTION(),
+      '',
+      `## GitHub issue #${issue.number} (${issue.url})`,
+      `Title: ${issue.title}`,
+      issue.labels.length ? `Labels: ${issue.labels.join(', ')}` : '',
+      `Description:\n${issue.body || '(no description)'}`,
+      commits ? `\n## Recent commits on the default branch ${repo.default_branch}\n${commits}` : '',
+      '',
+      '## First decide the type (issue_type)',
+      '- bug: existing behavior is broken or differs from what’s expected',
+      '- feature: a new feature, or an improvement to an existing one',
+      '- other: docs, a question, a discussion, refactoring and so on',
+      '',
+      '## Then decide how to handle it (action)',
+      '- fix: clearly described and well scoped; you can find the code to change, and a code change would solve or implement it',
+      '- skip: no code change is needed. For example a usage question, a duplicate issue, a report of what is actually expected behavior, or something the latest code already solves',
+      '- escalate: a human needs to decide. For example not enough information, you can’t tell how to reproduce it, an unclear request, a product decision, a change with a large impact, or you aren’t sure',
+      '',
+      'Only read code. Don’t modify, create or delete any file, and don’t run any command.',
+      'Write hypothesis and reason in English.',
+      'End your reply with your conclusion in this format (confidence is 0 to 1; below 0.6 counts as escalate):',
+      '<decision>{"issue_type": "bug or feature or other", "action": "fix or skip or escalate", "confidence": 0.0, "severity": "P0|P1|P2|P3", "suspected_files": ["relative path of the code to change"], "hypothesis": "The bug’s root cause, or how to implement the request", "reason": "Why you classified it this way, written for someone who hasn’t read the code"}</decision>'
+    ]
+  }).filter(Boolean).join('\n')
+}
+
+async function engineDecide(inc: Incident, repo: Repo, events: EventRow[], issue: StoredIssue | null): Promise<Decision> {
   const engine = currentEngine()
   const logId = triageLogId(inc.id)
   const log = (line: string) => runLog(logId, inc.id, line)
@@ -90,7 +148,7 @@ async function engineDecide(inc: Incident, repo: Repo, events: EventRow[]): Prom
     log(L({ zh: `[triage] 调用 ${engineLabel(engine)} 阅读代码并判断…`, en: `[triage] ${engineLabel(engine)} is reading the code to decide…` }))
     const r = await runFix(engine, {
       worktree: wt, runId: logId, incidentId: inc.id, readOnly: true,
-      prompt: decidePrompt(inc, repo, events, commits),
+      prompt: issue ? decideIssuePrompt(issue, repo, commits) : decidePrompt(inc, repo, events, commits),
       model: getSetting('triage_model').trim() || undefined,
       effort: getSetting('triage_effort').trim() || undefined,
       timeoutSec: Number(getSetting('triage_timeout_sec')) || 600,
@@ -143,8 +201,10 @@ export async function triage(inc: Incident): Promise<void> {
   }
 
   const events = eventsForIncident(inc.id, 5)
+  // Issue 只用最新一次触发时的快照
+  const issue = inc.issue_url && events[0] ? storedIssue(events[0].payload) : null
   const levels = events.map(e => e.level.toLowerCase())
-  if (!levels.some(l => ERROR_LEVELS.has(l))) return finish(inc, 'skipped', L({ zh: '日志级别非 error，忽略', en: 'The log level isn’t error, so it’s ignored' }))
+  if (!issue && !levels.some(l => ERROR_LEVELS.has(l))) return finish(inc, 'skipped', L({ zh: '日志级别非 error，忽略', en: 'The log level isn’t error, so it’s ignored' }))
 
   if (countRunsToday(repo.id) >= repo.max_daily_fixes) {
     return finish(inc, 'escalated', L({
@@ -169,7 +229,12 @@ export async function triage(inc: Incident): Promise<void> {
   }
 
   const logs = events.map(e => `[${e.level}] ${tail(e.message, 1500)}\n${tail(e.payload, 800)}`)
-  const context = L({
+  const context = issue ? L({
+    zh: [`仓库: ${repo.name} (${repo.url})`, `GitHub Issue #${issue.number}: ${issue.url}`, `标题: ${issue.title}`,
+      issue.labels.length ? `标签: ${issue.labels.join(', ')}` : '', `正文:\n${issue.body || '（没有正文）'}`],
+    en: [`Repository: ${repo.name} (${repo.url})`, `GitHub issue #${issue.number}: ${issue.url}`, `Title: ${issue.title}`,
+      issue.labels.length ? `Labels: ${issue.labels.join(', ')}` : '', `Description:\n${issue.body || '(no description)'}`]
+  }).filter(Boolean).join('\n\n') : L({
     zh: [
       `服务: ${inc.service}`,
       `仓库: ${repo.name} (${repo.url})`,
@@ -186,8 +251,8 @@ export async function triage(inc: Incident): Promise<void> {
 
   let decision: Decision
   try {
-    decision = provider === 'engine' ? await engineDecide(inc, repo, events)
-      : provider === 'jev' ? await jevDecide(context) : await llmDecide(context)
+    decision = provider === 'engine' ? await engineDecide(inc, repo, events, issue)
+      : provider === 'jev' ? await jevDecide(context, !!issue) : await llmDecide(context, !!issue)
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e)
     return finish(inc, 'escalated', L({ zh: `决策模型调用失败: ${msg}`, en: `The triage model call failed: ${msg}` }))
@@ -202,7 +267,37 @@ export async function triage(inc: Incident): Promise<void> {
       })
     }
   }
+  if (issue) {
+    const gated = gateIssue(inc, issue, decision)
+    if (gated) return finish(inc, gated.status, gated.reason, decision)
+  }
   if (decision.action === 'fix') return finish(inc, 'queued', decision.reason, decision)
   if (decision.action === 'skip') return finish(inc, 'skipped', decision.reason, decision)
   return finish(inc, 'escalated', decision.reason, decision)
+}
+// Issue 的类型：标签认出来的优先，其次是 AI 判断的。不在日志源允许范围的跳过；
+// 要修的功能需求和其他类型转成需求（照 Issue 实现、总是开 PR），缺陷按报错修
+function gateIssue(inc: Incident, issue: StoredIssue, decision: Decision): { status: 'skipped' | 'escalated'; reason: string } | null {
+  const source = getSource(eventsForIncident(inc.id, 1)[0]?.source_id ?? '')
+  const allowed = issueOptions(source ?? { mapping: ISSUE_DEFAULTS }).types
+  const type: IssueType | '' = issue.type || decision.issue_type || ''
+  if (type && !allowed.includes(type)) {
+    const list = allowed.map(ISSUE_TYPE_LABEL).join(L({ zh: '、', en: ', ' })) || L({ zh: '（没有）', en: '(none)' })
+    return {
+      status: 'skipped',
+      reason: L({ zh: `这个 Issue 是${ISSUE_TYPE_LABEL(type)}，这里只自动处理：${list}`, en: `This issue is a ${ISSUE_TYPE_LABEL(type)}; only these are handled automatically here: ${list}` })
+    }
+  }
+  if (decision.action !== 'fix') return null
+  if (!type) {
+    return { status: 'escalated', reason: L({ zh: '没能判断这个 Issue 是缺陷还是功能需求，请人工确认', en: 'Couldn’t tell whether this issue is a bug or a feature request. A human needs to confirm.' }) }
+  }
+  const task = type !== 'bug'
+  if (task !== (inc.kind === 'task')) {
+    updateIncident(inc.id, task ? { kind: 'task', description: issueDescription(issue) } : { kind: 'error', description: '' })
+    audit(inc.id, 'issue_typed', {
+      note: L({ zh: `按${ISSUE_TYPE_LABEL(type)}处理`, en: `Handled as a ${ISSUE_TYPE_LABEL(type)}` })
+    })
+  }
+  return null
 }

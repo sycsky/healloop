@@ -190,3 +190,46 @@ export function prHeadRef(prUrl: string): string {
   if (!m) return ''
   return /\/merge_requests\//.test(prUrl) ? `refs/merge-requests/${m[1]}/head` : `refs/pull/${m[1]}/head`
 }
+
+// ---------- GitHub Issue ----------
+// healloop 在每个 Issue 里只留一条状态评论，状态变了原地修改；修好了关闭 Issue
+
+export function parseIssueUrl(url: string): { forge: Forge; number: number } | null {
+  const m = url.match(/^(https?):\/\/([^/]+)\/([^/]+\/[^/]+)\/issues\/(\d+)\/?$/i)
+  if (!m) return null
+  return { forge: { kind: 'github', scheme: m[1].toLowerCase() as 'https' | 'http', host: m[2], path: m[3] }, number: Number(m[4]) }
+}
+
+// PR 描述和提交信息里的关闭关键字：合并到默认分支后 GitHub 自动关闭 Issue。
+// 只在代码仓库也在同一个 GitHub 上时有用
+export function closingRef(issueUrl: string, repo: Pick<Repo, 'url' | 'forge'>): string {
+  const issue = parseIssueUrl(issueUrl)
+  const f = forgeOf(repo)
+  if (!issue || f?.kind !== 'github' || f.host.toLowerCase() !== issue.forge.host.toLowerCase()) return ''
+  return `Closes ${issue.forge.path}#${issue.number}`
+}
+
+const issueFail = (what: { zh: string; en: string }, r: { status: number; text: string }) => {
+  // 令牌没有 Issues 权限时 GitHub 回 403 / 404
+  const hint = r.status === 403 || r.status === 404
+    ? L({ zh: '（访问令牌要有这个仓库 Issues 的读写权限）', en: ' (the access token needs read and write access to this repository’s issues)' })
+    : ''
+  return new Error(`${L(what)} HTTP ${r.status}${hint}: ${tail(r.text, 200)}`)
+}
+
+// 有评论 id 就改那条，被删了（404）再新建；返回评论 id
+export async function upsertIssueComment(f: Forge, token: string, number: number, body: string, commentId?: number): Promise<number> {
+  if (commentId) {
+    const r = await call(f, token, 'PATCH', `/repos/${f.path}/issues/comments/${commentId}`, { body })
+    if (r.status < 300) return commentId
+    if (r.status !== 404) throw issueFail({ zh: '修改 Issue 评论失败', en: 'Couldn’t edit the issue comment:' }, r)
+  }
+  const r = await call(f, token, 'POST', `/repos/${f.path}/issues/${number}/comments`, { body })
+  if (r.status < 300 && typeof r.json?.id === 'number') return r.json.id
+  throw issueFail({ zh: '评论 Issue 失败', en: 'Couldn’t comment on the issue:' }, r)
+}
+
+export async function closeIssue(f: Forge, token: string, number: number): Promise<void> {
+  const r = await call(f, token, 'PATCH', `/repos/${f.path}/issues/${number}`, { state: 'closed', state_reason: 'completed' })
+  if (r.status >= 300) throw issueFail({ zh: '关闭 Issue 失败', en: 'Couldn’t close the issue:' }, r)
+}

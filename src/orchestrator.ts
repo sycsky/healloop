@@ -11,13 +11,14 @@ import * as git from './git.js'
 import { currentEngine, engineLabel, runFix, skillsDir } from './engine.js'
 import { runVerify } from './verify.js'
 import { upgrading } from './upgrade.js'
-import { FORGE_LABEL, forgeOf, openPullRequest, prNoun, repoToken } from './forge.js'
+import { closingRef, FORGE_LABEL, forgeOf, openPullRequest, prNoun, repoToken } from './forge.js'
+import { ISSUE_CAUTION, storedIssue } from './sources.js'
 import { triage, matchRepo } from './triage.js'
 import { materializeSkills } from './skills.js'
 import { execShell, now as ts, scanSecrets, tail, uid } from './util.js'
 import { ASK_INSTRUCTIONS, MAX_QUESTIONS, parseAsk, type Ask } from './ask.js'
 import { parseVerdict, reviewPrompt, type Verdict } from './review.js'
-import { describeSignature, label as reproLabel, MISSING_DECLARATION, parseDeclaration, REPRO_INSTRUCTIONS, reworkPrompt, signatureOf, stripTags, unmatched, type Declaration, type Repro } from './repro.js'
+import { describeSignature, label as reproLabel, MISSING_DECLARATION, parseDeclaration, REPRO_INSTRUCTIONS, reworkPrompt, signatureOf, issueSignature, stripTags, unmatched, type Declaration, type Repro } from './repro.js'
 import { attackLabel, attackSection, blockAttack, runAttack, stripAttackTags, type Attack } from './attack.js'
 import { rulesBlock } from './learn.js'
 import { L } from './i18n.js'
@@ -122,16 +123,27 @@ const attackActive = (repo: Repo) => getSetting('attack_enabled') === '1' && !!r
 function buildPrompt(inc: Incident, repo: Repo, engine: EngineName, canAsk: boolean): string {
   const events = eventsForIncident(inc.id, 3)
   const e = events[0]
+  const issue = inc.issue_url && e ? storedIssue(e.payload) : null
   const d = inc.decision
   const rules = rulesBlock(repo)
   const skills = repo.skills?.length ? repo.skills.map(s => `- ${s.name}: ${s.description}`).join('\n') : ''
   return L({
     zh: [
-      '你是自动运维修复 Agent，请修复以下线上错误对应的代码缺陷。',
-      '',
-      `## 线上错误（服务: ${inc.service}，累计 ${inc.event_count} 次）`,
-      `错误信息: ${e?.message ?? inc.title}`,
-      e?.payload ? `原始日志:\n${tail(e.payload, 3000)}` : '',
+      ...(issue ? [
+        '你是自动运维修复 Agent，请修复下面这个 GitHub Issue 报告的代码缺陷。',
+        ISSUE_CAUTION(),
+        '',
+        `## GitHub Issue #${issue.number}（${issue.url}）`,
+        `标题: ${issue.title}`,
+        issue.labels.length ? `标签: ${issue.labels.join(', ')}` : '',
+        `正文:\n${issue.body || '（没有正文）'}`
+      ] : [
+        '你是自动运维修复 Agent，请修复以下线上错误对应的代码缺陷。',
+        '',
+        `## 线上错误（服务: ${inc.service}，累计 ${inc.event_count} 次）`,
+        `错误信息: ${e?.message ?? inc.title}`,
+        e?.payload ? `原始日志:\n${tail(e.payload, 3000)}` : ''
+      ]),
       d?.hypothesis ? `\n## 决策模型根因假设\n${d.hypothesis}` : '',
       d?.suspected_files?.length ? `疑似文件: ${d.suspected_files.join(', ')}` : '',
       skills ? `\n## 可用调查技能（先查线索再修复）\n${skills}\n这些技能位于 ${skillsDir(engine)}/，先阅读对应 SKILL.md 了解用法，按文档运行脚本核实根因（查数据、拉日志链路），不要仅凭单条报错猜测。脚本配置在 .devops-env.json。` : '',
@@ -148,11 +160,21 @@ function buildPrompt(inc: Incident, repo: Repo, engine: EngineName, canAsk: bool
       canAsk ? `\n${ASK_INSTRUCTIONS()}` : ''
     ],
     en: [
-      'You are an automated operations fixing agent. Fix the code defect behind the production error below.',
-      '',
-      `## Production error (service: ${inc.service}, ${inc.event_count} occurrence${inc.event_count === 1 ? '' : 's'} so far)`,
-      `Error message: ${e?.message ?? inc.title}`,
-      e?.payload ? `Raw log:\n${tail(e.payload, 3000)}` : '',
+      ...(issue ? [
+        'You are an automated operations fixing agent. Fix the code defect reported in the GitHub issue below.',
+        ISSUE_CAUTION(),
+        '',
+        `## GitHub issue #${issue.number} (${issue.url})`,
+        `Title: ${issue.title}`,
+        issue.labels.length ? `Labels: ${issue.labels.join(', ')}` : '',
+        `Description:\n${issue.body || '(no description)'}`
+      ] : [
+        'You are an automated operations fixing agent. Fix the code defect behind the production error below.',
+        '',
+        `## Production error (service: ${inc.service}, ${inc.event_count} occurrence${inc.event_count === 1 ? '' : 's'} so far)`,
+        `Error message: ${e?.message ?? inc.title}`,
+        e?.payload ? `Raw log:\n${tail(e.payload, 3000)}` : ''
+      ]),
       d?.hypothesis ? `\n## Root-cause hypothesis from the triage model\n${d.hypothesis}` : '',
       d?.suspected_files?.length ? `Suspected files: ${d.suspected_files.join(', ')}` : '',
       skills ? `\n## Investigation skills (gather evidence before fixing)\n${skills}\nThese skills live in ${skillsDir(engine)}/. Read each SKILL.md first, then run the scripts as documented to confirm the root cause (query data, follow the log trail). Don’t guess from a single error. Script settings are in .devops-env.json.` : '',
@@ -178,6 +200,7 @@ function buildTaskPrompt(inc: Incident, repo: Repo, engine: EngineName, canAsk: 
   return L({
     zh: [
       '你是开发 Agent，请在这个仓库里实现下面的需求。',
+      inc.issue_url ? `需求来自 GitHub Issue。${ISSUE_CAUTION()}` : '',
       '',
       `## 需求：${inc.title}`,
       inc.description,
@@ -195,6 +218,7 @@ function buildTaskPrompt(inc: Incident, repo: Repo, engine: EngineName, canAsk: 
     ],
     en: [
       'You are a development agent. Implement the requirement below in this repository.',
+      inc.issue_url ? `The requirement comes from a GitHub issue. ${ISSUE_CAUTION()}` : '',
       '',
       `## Requirement: ${inc.title}`,
       inc.description,
@@ -317,10 +341,14 @@ export async function checkRepro(inc: Incident, wt: string, decl: Declaration | 
     return { ...base, status: 'not_reproduced', reason: L({ zh: `声明的测试文件不在这次的改动里：${decl.files.join(', ')}`, en: `The declared test files aren’t part of this change: ${decl.files.join(', ')}` }) }
   }
   const e = eventsForIncident(inc.id, 1)[0]
-  const sig = signatureOf(e?.message ?? inc.title, e?.payload ?? '')
+  const issue = inc.issue_url && e ? storedIssue(e.payload) : null
+  const sig = issue ? issueSignature(issue.body) : signatureOf(e?.message ?? inc.title, e?.payload ?? '')
   if (!sig.type && !sig.core) {
     return {
-      ...base, status: 'not_reproduced', reason: L({
+      ...base, status: 'not_reproduced', reason: issue ? L({
+        zh: 'Issue 里没有贴出异常类型或错误信息，无法确认测试复现的是同一个问题',
+        en: 'The issue doesn’t include an exception type or error message, so there’s no way to confirm the test reproduces the same problem'
+      }) : L({
         zh: '线上报错里没有可核对的异常类型或错误信息，无法确认测试复现的是同一个问题',
         en: 'The production error has no exception type or message to compare, so there’s no way to confirm the test reproduces the same problem'
       })
@@ -338,20 +366,27 @@ export async function checkRepro(inc: Incident, wt: string, decl: Declaration | 
   if (miss.length) {
     return {
       ...base, status: 'not_reproduced', output: tail(output, 6000), reason: L({
-        zh: `修复前测试失败了，但失败方式和线上不一致：输出里没有${miss.join('、')}`,
-        en: `The test fails before the fix, but not the way production does: the output is missing ${miss.join(', ')}`
+        zh: `修复前测试失败了，但失败方式和${issue ? ' Issue 里贴的' : '线上'}不一致：输出里没有${miss.join('、')}`,
+        en: `The test fails before the fix, but not the way ${issue ? 'the issue describes' : 'production does'}: the output is missing ${miss.join(', ')}`
       })
     }
   }
   return {
     ...base, status: 'reproduced', output: tail(output, 6000), reason: L({
-      zh: `修复前失败，${describeSignature(sig)}与线上一致；修复后通过`,
-      en: `Fails before the fix the same way production does (${describeSignature(sig)}); passes after the fix`
+      zh: `修复前失败，${describeSignature(sig)}与${issue ? ' Issue 里贴的' : '线上'}一致；修复后通过`,
+      en: `Fails before the fix the same way ${issue ? 'the issue describes' : 'production does'} (${describeSignature(sig)}); passes after the fix`
     })
   }
 }
 
-function prBody(o: { inc: Incident; label: string; sessionId: string; repro: Repro | null; attack: Attack | null; verdict: Verdict | null; tested: boolean }): string {
+function prBody(o: { inc: Incident; repo: Repo; label: string; sessionId: string; repro: Repro | null; attack: Attack | null; verdict: Verdict | null; tested: boolean }): string {
+  const closes = o.inc.issue_url ? closingRef(o.inc.issue_url, o.repo) : ''
+  // 合并后 GitHub 按关键字关闭 Issue；代码不在同一个 GitHub 上时只附上链接
+  const issueLine = o.inc.issue_url ? `\n${closes || L({ zh: `相关 Issue：${o.inc.issue_url}`, en: `Related issue: ${o.inc.issue_url}` })}` : ''
+  return prText(o) + issueLine
+}
+
+function prText(o: { inc: Incident; label: string; sessionId: string; repro: Repro | null; attack: Attack | null; verdict: Verdict | null; tested: boolean }): string {
   const { inc, label, repro, attack, verdict } = o
   const issues = verdict ? verdict.issues.map(i => `\n- ${i}`).join('') : ''
   if (inc.kind === 'task') {
@@ -666,9 +701,10 @@ async function processFix(inc: Incident): Promise<void> {
     }
 
     setStatus(inc.id, 'committing')
-    const message = isTask
+    const closes = inc.issue_url ? closingRef(inc.issue_url, repo) : ''
+    const message = (isTask
       ? `feat(${inc.service}): ${inc.title.slice(0, 80)}\n\nhealloop-task: ${inc.id}`
-      : `fix(${inc.service}): ${inc.title.slice(0, 80)}\n\nautofix-incident: ${inc.id}\nevents: ${inc.event_count}`
+      : `fix(${inc.service}): ${inc.title.slice(0, 80)}\n\nautofix-incident: ${inc.id}\nevents: ${inc.event_count}`) + (closes ? `\n${closes}` : '')
     await git.commit(wt, message)
     log(L({ zh: '[commit] 已提交', en: '[commit] Committed' }))
     audit(inc.id, 'change_summary', { note: summaryOf(result.text), commit: await git.headSha(wt) })
@@ -773,7 +809,7 @@ async function deliver(d: Delivery): Promise<void> {
       title: `[${isTask ? 'task' : 'autofix'}]${approved ? '' : L({ zh: '[审查未通过]', en: '[review failed]' })} ${isTask ? '' : `${inc.service}: `}${inc.title.slice(0, isTask ? 80 : 60)}`,
       head: branch,
       base: repo.default_branch,
-      body: prBody({ inc, label: d.label, sessionId: d.sessionId, repro: d.repro, attack: d.attack, verdict: d.verdict, tested: !!repo.test_cmd.trim() })
+      body: prBody({ inc, repo, label: d.label, sessionId: d.sessionId, repro: d.repro, attack: d.attack, verdict: d.verdict, tested: !!repo.test_cmd.trim() })
     })
     updateIncident(inc.id, { pr_url: url, updated_at: ts() })
     setStatus(inc.id, 'pr_opened', url)
@@ -1043,7 +1079,7 @@ export function createTask(repoId: string, title: string, description: string): 
   const inc: Incident = {
     id, fingerprint: `task:${id}`, service: repo.services[0] || repo.name, repo_id: repo.id,
     title: t, kind: 'task', description: d, status: 'queued', severity: '', decision: null,
-    event_count: 0, pr_url: '', branch: '', created_at: at, updated_at: at
+    event_count: 0, pr_url: '', branch: '', issue_url: '', created_at: at, updated_at: at
   }
   insertIncident(inc)
   audit(id, 'task_created')
@@ -1053,7 +1089,8 @@ export function createTask(repoId: string, title: string, description: string): 
 
 export function manualFix(id: string): boolean {
   const inc = getIncident(id)
-  if (!inc || ['received', 'triaging', 'queued', 'preparing', 'fixing', 'verifying', 'reviewing', 'committing', 'waiting'].includes(inc.status)) return false
+  // 等审批的 Issue 先批准（进分诊）或跳过，不直接修
+  if (!inc || ['pending', 'received', 'triaging', 'queued', 'preparing', 'fixing', 'verifying', 'reviewing', 'committing', 'waiting'].includes(inc.status)) return false
   if (!inc.repo_id) {
     const repo = matchRepo(inc.service, listRepos())
     if (!repo) return false
@@ -1063,6 +1100,14 @@ export function manualFix(id: string): boolean {
   audit(id, 'manual_fix')
   const fresh = getIncident(id)
   if (fresh) emitIncident(fresh)
+  return true
+}
+
+// 来自 GitHub Issue、等着审批的事件：批准后进入分诊，和报错走同一套流程
+export function approveIncident(id: string): boolean {
+  const inc = getIncident(id)
+  if (!inc || inc.status !== 'pending') return false
+  setStatus(id, 'received', L({ zh: '人工批准', en: 'Approved by a human' }))
   return true
 }
 

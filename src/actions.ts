@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import { audit, createActionToken, findActionToken, getIncident, getQuestion, useActionToken } from './db.js'
-import { answerQuestion, canRepush, manualFix, repushIncident } from './orchestrator.js'
+import { answerQuestion, approveIncident, canRepush, manualFix, repushIncident } from './orchestrator.js'
 import { now } from './util.js'
 import { L } from './i18n.js'
 
@@ -8,8 +8,8 @@ import { L } from './i18n.js'
 
 const TTL_MS = 24 * 3600 * 1000
 
-// fix: 手动修复；answer: 回答 AI 的提问（只能从它给的选项里选，不接受自由文本）
-export function createAction(incidentId: string, kind: 'fix' | 'answer', round = 0): string {
+// fix: 手动修复；answer: 回答 AI 的提问（只能从它给的选项里选，不接受自由文本）；approve: 批准 GitHub Issue 进入流程
+export function createAction(incidentId: string, kind: 'fix' | 'answer' | 'approve', round = 0): string {
   const token = randomBytes(24).toString('hex')
   createActionToken({ token, incident_id: incidentId, kind, round, expires_at: new Date(Date.now() + TTL_MS).toISOString() })
   return token
@@ -37,6 +37,15 @@ export function runAction(token: string, choice: number): { ok: boolean; message
     return answerQuestion(inc.id, option)
       ? { ok: true, message: L({ zh: `已选择「${option}」，AI 继续修复`, en: `You chose “${option}”. The AI is continuing the fix.` }) }
       : fail({ zh: '提交失败，请到 healloop 中处理', en: 'Couldn’t submit your choice. Handle it in healloop.' })
+  }
+
+  if (action.kind === 'approve') {
+    if (inc.status !== 'pending') return fail({ zh: '事件状态已经变化，无需再审批', en: 'The incident’s status has changed, so there’s nothing to approve' })
+    if (!useActionToken(token)) return fail(USED)
+    audit(inc.id, 'link_approve')
+    return approveIncident(inc.id)
+      ? { ok: true, message: L({ zh: '已批准，开始分诊', en: 'Approved. Triage is starting.' }) }
+      : fail({ zh: '无法批准，请到 healloop 中处理', en: 'Couldn’t approve it. Handle it in healloop.' })
   }
 
   if (!['escalated', 'failed'].includes(inc.status)) return fail({ zh: '事件状态已经变化，无需再确认', en: 'The incident’s status has changed, so there’s nothing to approve' })

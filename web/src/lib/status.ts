@@ -6,6 +6,7 @@ export type Tone = 'accent' | 'ok' | 'warn' | 'bad' | 'muted'
 export interface StatusMeta { label: string; tone: Tone; live?: boolean }
 
 export const STATUS: Record<string, StatusMeta> = {
+  pending: { label: t('待审批'), tone: 'warn' },
   received: { label: t('已接收'), tone: 'muted' },
   triaging: { label: t('分诊中'), tone: 'accent', live: true },
   queued: { label: t('排队修复'), tone: 'accent' },

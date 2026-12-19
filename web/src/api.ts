@@ -23,7 +23,7 @@ export interface RepoRule {
   incident_id: string; pr_url: string; created_at: string
 }
 
-export type SourceKind = 'generic' | 'sentry' | 'alertmanager' | 'otlp'
+export type SourceKind = 'generic' | 'sentry' | 'alertmanager' | 'otlp' | 'github'
 
 export interface Source {
   id: string; name: string; kind: SourceKind; token: string; secret: string
@@ -53,6 +53,8 @@ export interface Incident {
   title: string; kind: 'error' | 'task'; description: string
   status: string; severity: string; decision: Decision | null
   event_count: number; pr_url: string; branch: string
+  // 来自 GitHub Issue 的事件：Issue 的网页地址
+  issue_url: string
   created_at: string; updated_at: string
 }
 

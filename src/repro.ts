@@ -145,6 +145,14 @@ export function signatureOf(message: string, payload: string): Signature {
   return sig
 }
 
+// GitHub Issue 是人写的，标题不是错误信息：从正文里找用户贴的异常（第一行像 XxxError: … 的），
+// 堆栈帧也从正文里取。正文里没有贴异常时没有可比对的特征
+export function issueSignature(body: string): Signature {
+  const line = body.split('\n').map(l => l.replace(/^[\s>]+/, '').trim())
+    .find(l => /^(?:Uncaught\s+)?(?:[\w$]+\.)*[A-Z][\w$]*(?:Error|Exception)\b/.test(l)) ?? ''
+  return signatureOf(line, body)
+}
+
 // 特征的文字说明。中文用「、」连接，英文用逗号
 const SIG_TEXT = {
   zh: { type: (t: string) => `异常类型 ${t}`, core: (c: string) => `错误信息「${c}」`, frame: (f: string) => `出错文件 ${f}`, sep: '、' },

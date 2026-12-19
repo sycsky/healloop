@@ -60,7 +60,7 @@ export function buildPipeline(inc: Incident, audit: AuditRow[], runs: Run[]): Pi
 
   const received = audit.find(a => a.kind === 'received')
   const source = parseJson<{ source?: string }>(received?.detail)?.source
-  stages.push(make('receive', 'done', 0, inc.kind === 'task' ? t('新建需求') : source ? t('来自 {source}', { source }) : clock(inc.created_at)))
+  stages.push(make('receive', 'done', 0, source ? t('来自 {source}', { source }) : inc.kind === 'task' ? t('新建需求') : clock(inc.created_at)))
 
   const outcomeAt = audit.findIndex(a => a.kind in TRIAGE_OUTCOME)
   const outcome = outcomeAt >= 0 ? audit[outcomeAt] : undefined
@@ -72,6 +72,8 @@ export function buildPipeline(inc: Incident, audit: AuditRow[], runs: Run[]): Pi
     triage = make('triage', 'active', 0, '', at(triageStart?.created_at ?? inc.updated_at))
   } else if (inc.status === 'received') {
     triage = make('triage', 'queued', 0, t('排队中'))
+  } else if (inc.status === 'pending') {
+    triage = make('triage', 'paused', 0, t('等你审批'))
   } else {
     triage = make('triage', 'skipped', 0, inc.kind === 'task' ? t('需求不分诊') : t('手动触发'))
   }
@@ -81,7 +83,7 @@ export function buildPipeline(inc: Incident, audit: AuditRow[], runs: Run[]): Pi
   if (!run) {
     if (inc.status === 'escalated' && triage.state === 'done') triage.state = 'stopped'
     for (const k of RUN_STAGES) {
-      stages.push(k === 'fix' && inc.status === 'queued' ? make(k, 'queued', 0, t('排队中')) : make(k, inc.status === 'queued' ? 'pending' : 'skipped'))
+      stages.push(k === 'fix' && inc.status === 'queued' ? make(k, 'queued', 0, t('排队中')) : make(k, inc.status === 'queued' || inc.status === 'pending' ? 'pending' : 'skipped'))
     }
     return { stages, running: stages.some(s => s.state === 'active') }
   }

@@ -14,6 +14,7 @@
 ## 功能
 
 - **日志接入**：直接对接 Sentry、Prometheus Alertmanager / Grafana 告警、OpenTelemetry Collector，也可以推自定义 JSON（支持批量、字段映射和 HMAC 验签）；相同错误自动合并。
+- **GitHub Issues**：用户提的 Issue 也能进来修。可以只认打了触发标签的、先经人工审批、限定哪些类型（缺陷 / 功能需求 / 其他）进入流程；处理进展写回 Issue 的一条状态评论，修好了自动关闭 Issue，跳过只评论不关闭。
 - **分诊**：用 OpenAI 兼容接口的模型或 Jev 决策模型判断「修复 / 跳过 / 转人工」。未配置时全部转人工，可手动触发修复。
 - **两种编码引擎**：[OpenCode](https://opencode.ai) 或 [Claude Code](https://claude.com/claude-code)，可复用本机登录，也可单独配置 key。
 - **护栏**：改动行数上限、禁改路径、密钥扫描、并发与每日次数/成本上限、全局停机开关。
@@ -88,7 +89,7 @@ USER node
 
 1. **设置**：选择编码引擎并「保存设置」，再点「测试连接」。按需填写决策模型和 GitHub Token。
 2. **仓库**：添加 Git 地址，绑定服务名，填写测试命令。GitLab、Gitea 仓库在这里填访问令牌。
-3. **日志源**：新建日志源，选择类型（Sentry、Alertmanager / Grafana、OpenTelemetry 或自定义 JSON），保存后按「接入说明」配置监控平台，地址和令牌已经填好。
+3. **日志源**：新建日志源，选择类型（Sentry、Alertmanager / Grafana、OpenTelemetry、GitHub Issues 或自定义 JSON），保存后按「接入说明」配置监控平台，地址和令牌已经填好。
 4. 用自定义 JSON 时，让线上服务推送错误日志：
 
 ```bash
@@ -106,9 +107,20 @@ curl -X POST http://127.0.0.1:8787/api/webhook/<token> \
 | Sentry | Internal Integration 的 Webhook URL + 告警规则动作；旧版自建可用 WebHooks 插件 | Client Secret 校验 `Sentry-Hook-Signature` | 项目 slug |
 | Alertmanager / Grafana | `webhook_configs` 或 Grafana 的 Webhook 联系点 | `Authorization: Bearer <令牌>` | 标签 service、app、job 等 |
 | OpenTelemetry | Collector 的 `otlphttp` 导出器，`encoding: json` | `Authorization: Bearer <令牌>` | 资源属性 `service.name` |
+| GitHub Issues | 仓库或组织的 Webhook，事件只勾 Issues | Secret 校验 `X-Hub-Signature-256` | Issue 所在仓库（按地址对应） |
 | 自定义 JSON | 自己的代码或日志采集器 | `X-Signature: sha256=<HMAC>` | 字段 `service`（可映射） |
 
 只有错误会建事件：Sentry 的安装回调、已恢复的告警、低于 ERROR 级别的 OTLP 日志都会忽略。Sentry 事件只保留标题、环境、版本、标签和业务代码的堆栈，不会把请求头、面包屑等原样塞进提示词。
+
+### GitHub Issues
+
+一个 Issue 对应一个事件，在日志源设置里决定哪些 Issue 交给 AI：
+
+- **触发标签**：只处理打了这个标签的 Issue（打标签要有仓库的 triage 权限）。留空则所有新 Issue 都进来。别在 Issue 模板里自动加这个标签。
+- **人工审批**（默认开）：Issue 先停在「待审批」，在 healloop 或群消息里批准后才分诊和修复。
+- **类型**（默认只有缺陷）：先看 Issue 类型和标签（bug、enhancement、documentation 等），看不出来时由分诊的 AI 判断。缺陷按报错修复；功能需求和其他按需求实现，总是开 PR。不在范围内的不建事件，或在分诊时跳过。
+
+处理进展写回 Issue：healloop 只留一条状态评论、原地更新。开 PR 时 PR 描述里带 `Closes owner/repo#N`，合并后 GitHub 自动关闭 Issue；直接推到主分支时由 healloop 关闭。跳过、转人工只评论说明原因，不关 Issue；写进评论的只有分诊 AI 给的理由，系统报错不会写出去。Issue 重新打开，或者再打一次触发标签，会重新处理。用来评论和关闭的令牌和开 PR 用的一样（仓库的访问令牌，没有就用全局 GitHub Token），fine-grained 令牌要额外勾上 Issues 的读写权限。
 
 ### PR 合并后自动关闭事件
 
@@ -278,6 +290,7 @@ AI 开的 PR，维护者常常会改一改再合并。合并时（需要配置[�
 - **没有沙箱。** 编码引擎和验证命令以运行 healloop 的系统用户身份执行，能读写该用户能访问的内容，包括本机凭据和 healloop 的数据目录。
 - **登录有失败次数限制。** 同一来源 15 分钟内输错 5 次会锁定，所有来源合计 50 次会暂停登录；已登录的会话不受影响，重启服务会清零。对外开放时仍请使用强密码和 HTTPS。
 - **日志内容会进入提示词。** 能向 Webhook 发请求的人，就能影响 AI 的行为（提示词注入）。请为日志源配置 HMAC 密钥，不要公开 Webhook 地址。
+- **GitHub Issue 谁都能提。** 公开仓库请保留人工审批或设置触发标签，批准前先读一遍 Issue 内容。
 - **AI 助手默认能执行命令**，同样没有沙箱。用不到时在「设置 → AI 助手」关掉。
 - **git 写操作只按命令前缀拦截**，不是安全边界。
 - **复现命令和对抗测试命令由 AI 给出**，healloop 会在修复工作区里执行它们，和验证命令一样没有沙箱。

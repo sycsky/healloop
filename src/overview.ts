@@ -43,7 +43,7 @@ const ACTIVE = new Set(['received', 'triaging', 'queued', ...ACTIVE_STATUSES])
 function outcomeOf(status: string, fixedAt: string | null): Outcome {
   if (fixedAt || status === 'pr_opened' || status === 'pushed') return 'fixed'
   if (ACTIVE.has(status)) return 'active'
-  if (status === 'escalated' || status === 'waiting') return 'attention'
+  if (status === 'pending' || status === 'escalated' || status === 'waiting') return 'attention'
   if (status === 'failed') return 'failed'
   return 'skipped'
 }

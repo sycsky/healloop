@@ -43,6 +43,16 @@ export default {
   'Discord Webhook 地址未配置或格式不对': 'The Discord webhook URL is missing or invalid',
   '未知的通知渠道': 'Unknown notification channel',
 
+  // GitHub Issues 日志源（src/sources.ts、src/issues.ts、src/api.ts）
+  'GitHub 的 ping 事件，连通正常；之后有 Issue 时才会建事件': 'GitHub ping received; the connection works. Incidents are created when issues come in.',
+  '没有 issue 数据，不是 GitHub Issues 事件': 'No issue data; this isn’t a GitHub Issues event',
+  '这是 PR，不是 Issue': 'This is a pull request, not an issue',
+  '签名不对：GitHub Webhook 的 Secret 要和这里填的一致；这里留空时 GitHub 那边也要留空': 'Bad signature: the GitHub webhook Secret must match the one here. If it’s empty here, leave it empty on GitHub too.',
+  'Issue 已在 GitHub 上关闭': 'The issue was closed on GitHub',
+  '当前状态不需要审批': 'This incident isn’t awaiting approval',
+  '人工批准': 'Approved by a human',
+  '没能判断这个 Issue 是缺陷还是功能需求，请人工确认': 'Couldn’t tell whether this issue is a bug or a feature request. A human needs to confirm.',
+
   // 链路自检（src/selftest.ts）
   '自检事件已被删除': 'The self-test incident was deleted',
   '停机开关已开启，流水线暂停': 'The kill switch is on, so the pipeline is paused',
@@ -149,6 +159,21 @@ export const patterns: [RegExp, (m: RegExpMatchArray) => string][] = [
   [/^复现核实出错：([\s\S]*)$/, (m) => `Reproduction check failed: ${m[1]}`],
   [/^对抗测试出错：([\s\S]*)$/, (m) => `Adversarial tests failed to run: ${m[1]}`],
   [/^攻击者调用失败：([\s\S]*)$/, (m) => `The attacking AI call failed: ${m[1]}`],
+  // GitHub Issues 日志源没建事件的原因
+  [/^GitHub (\S+) 事件，只处理 Issues 事件$/, (m) => `GitHub ${m[1]} event; only Issues events are handled`],
+  [/^Issue (\S+)，只处理新建、重新打开、打标签和关闭$/, (m) => `Issue ${m[1]}; only opened, reopened, labeled and closed are handled`],
+  [/^Issue (#\d+) 已关闭$/, (m) => `Issue ${m[1]} is closed`],
+  [/^Issue (#\d+) 关闭了$/, (m) => `Issue ${m[1]} was closed`],
+  [/^Issue (#\d+) 加了标签「(.*)」，不触发处理$/, (m) => `Label “${m[2]}” added to issue ${m[1]} doesn’t trigger handling`],
+  [/^Issue (#\d+) 没有触发标签「(.*)」$/, (m) => `Issue ${m[1]} doesn’t have the trigger label “${m[2]}”`],
+  [/^Issue (#\d+) 标着「(.*)」，不处理$/, (m) => `Issue ${m[1]} is labeled “${m[2]}”, so it’s not handled`],
+  [/^Issue (#\d+) 是(.+)，不在允许的类型里$/, (m) => `Issue ${m[1]} is ${issueType(m[2])}, which isn’t an allowed type`],
+  [/^Issue (#\d+) 已经有事件在处理$/, (m) => `Issue ${m[1]} already has an incident in progress`],
+  [/^Issue (#\d+) 已经处理过，加标签不会重新处理$/, (m) => `Issue ${m[1]} was already handled; adding a label doesn’t handle it again`],
+  [/^这个 Issue 是(.+)，这里只自动处理：(.+)$/, (m) => `This issue is ${issueType(m[1])}; only these are handled automatically here: ${m[2].split('、').map(issueType).join(', ')}`],
 ]
+
+const ISSUE_TYPE: Record<string, string> = { 缺陷: 'a bug', 功能需求: 'a feature request', '其他（文档、提问、重构等）': 'other (docs, questions, refactoring and so on)' }
+const issueType = (zh: string) => ISSUE_TYPE[zh] ?? zh
 
 const CHANNEL: Record<string, string> = { 飞书: 'Feishu', 钉钉: 'DingTalk', 企业微信: 'WeCom' }
