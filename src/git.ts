@@ -118,7 +118,8 @@ export async function stageAndDiff(wt: string): Promise<{ diff: string; files: s
     throw new Error('worktree 基线丢失（HEAD 无效，可能被 AI 的 git 操作破坏），已中止')
   }
   await git(['-C', wt, 'add', '-A'])
-  const files = (await git(['-C', wt, 'diff', '--cached', '--name-only'])).split('\n').map(s => s.trim()).filter(Boolean)
+  // 不做改名识别：挪走一个文件时旧路径也要出现在列表里，否则「禁止修改路径」查不到从受保护目录挪出去的文件
+  const files = (await git(['-C', wt, 'diff', '--cached', '--name-only', '--no-renames'])).split('\n').map(s => s.trim()).filter(Boolean)
   if (files.length > 300) {
     throw new Error(`暂存了 ${files.length} 个文件，疑似 git 索引被破坏（整棵仓库被当新增），已中止`)
   }
