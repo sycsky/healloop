@@ -6,6 +6,7 @@ import { useStreamStatus } from '@/lib/live'
 import { cn, shortId } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/menu'
+import { SECTIONS } from '@/features/settings/SettingsPage'
 
 const TITLES: Record<string, string> = { '/': '概览', '/incidents': '事件', '/repos': '仓库', '/sources': '日志源', '/settings': '设置' }
 
@@ -19,10 +20,14 @@ function SourceCrumb({ id }: { id: string }) {
 
 function Crumbs() {
   const path = useRouterState({ select: s => s.location.pathname })
+  const section = useRouterState({ select: s => (s.location.search as { section?: string }).section })
   const m = path.match(/^\/(incidents|repos|sources)\/([^/]+)$/)
   const parent = m && <Link key="p" to={`/${m[1]}` as '/incidents'} className="shrink-0 text-fg-3 no-underline hover:text-fg">{TITLES[`/${m[1]}`]}</Link>
   const id = m ? decodeURIComponent(m[2]) : ''
-  const crumbs = !m ? [<span key="t" className="text-fg">{TITLES[path] ?? ''}</span>]
+  // 未知分节和页面一样回到第一节
+  const sectionLabel = path === '/settings' && (SECTIONS.find(s => s.key === section) ?? SECTIONS[0]).label
+  const crumbs = sectionLabel ? [<Link key="p" to="/settings" className="shrink-0 text-fg-3 no-underline hover:text-fg">设置</Link>, <span key="d" className="text-fg">{sectionLabel}</span>]
+    : !m ? [<span key="t" className="text-fg">{TITLES[path] ?? ''}</span>]
     : m[1] === 'incidents' ? [parent, <span key="d" className="font-mono text-fg">{shortId(id)}</span>]
       : m[1] === 'repos' ? [parent, <RepoCrumb key="d" id={id} />]
         : id === 'new' ? [parent, <span key="d" className="text-fg">接入日志源</span>]

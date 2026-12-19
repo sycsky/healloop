@@ -212,3 +212,20 @@ export function SaveBar({ dirty, saving, onSave, onReset, error }: {
     </>
   )
 }
+
+// 已保存的密钥接口里显示为 ***：输入框留空表示不改，输入新值替换，「清除」改为空
+export function SecretInput({ id, value, onChange, saved, placeholder }: {
+  id?: string; value: string; onChange: (v: string) => void; saved: boolean; placeholder?: string
+}) {
+  const cleared = saved && value === ''
+  return (
+    <div className="flex gap-2">
+      <Input id={id} type="password" autoComplete="new-password" className="min-w-0 flex-1"
+        value={value === '***' ? '' : value}
+        onChange={e => onChange(e.target.value || (saved ? '***' : ''))}
+        placeholder={value === '***' ? '已保存。输入新值可替换' : cleared ? '保存后会清除' : placeholder} />
+      {saved && value === '***' && <Button variant="ghost" onClick={() => onChange('')}>清除</Button>}
+      {cleared && <Button variant="ghost" onClick={() => onChange('***')}>撤销清除</Button>}
+    </div>
+  )
+}

@@ -75,6 +75,7 @@ export function connectStream(qc: QueryClient, onChange: () => void): () => void
   })
   es.addEventListener('health', () => {
     void qc.invalidateQueries({ queryKey: ['health'] })
+    void qc.invalidateQueries({ queryKey: ['claude-auth'] })
     refreshLists()
   })
   es.addEventListener('run-log', e => {

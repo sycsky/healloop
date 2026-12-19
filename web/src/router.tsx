@@ -5,10 +5,10 @@ import { DETAIL_DEFAULTS, DetailPage, validateDetailSearch } from '@/features/in
 import { INBOX_DEFAULTS, InboxPage, validateInboxSearch } from '@/features/incidents/InboxPage'
 import { OVERVIEW_DEFAULTS, OverviewPage, validateOverviewSearch } from '@/features/overview/OverviewPage'
 import { RepoDetailPage, REPO_DEFAULTS, validateRepoSearch } from '@/features/repos/RepoDetailPage'
+import { SETTINGS_DEFAULTS, SettingsPage, validateSettingsSearch } from '@/features/settings/SettingsPage'
 import { ReposPage } from '@/features/repos/ReposPage'
 import { SourceDetailPage, SOURCE_DEFAULTS, validateSourceSearch } from '@/features/sources/SourceDetailPage'
 import { NewSourcePage, SourcesPage, validateNewSourceSearch } from '@/features/sources/SourcesPage'
-import { SettingsPage } from '@/pages/legacy'
 
 // 用 hash 路由：通知卡片、飞书/钉钉消息里的链接都是 /#/incidents/<id> 这种格式，服务端也不用为前端路由做回退
 
@@ -45,7 +45,10 @@ const sourceRoute = createRoute({
   getParentRoute: () => rootRoute, path: '/sources/$id', component: SourceDetailPage,
   validateSearch: validateSourceSearch, search: { middlewares: [stripSearchParams(SOURCE_DEFAULTS)] }
 })
-const settingsRoute = createRoute({ getParentRoute: () => rootRoute, path: '/settings', component: SettingsPage })
+const settingsRoute = createRoute({
+  getParentRoute: () => rootRoute, path: '/settings', component: SettingsPage,
+  validateSearch: validateSettingsSearch, search: { middlewares: [stripSearchParams(SETTINGS_DEFAULTS)] }
+})
 
 const routeTree = rootRoute.addChildren([
   indexRoute, inboxRoute, detailRoute, reposRoute, repoRoute, sourcesRoute, newSourceRoute, sourceRoute, settingsRoute

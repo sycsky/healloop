@@ -4,6 +4,7 @@ import { GitBranch, Inbox, LayoutDashboard, LogOut, Plug, Settings2 } from 'luci
 import { post } from '@/api'
 import { useHealth, useStats, useUpgrade } from '@/lib/queries'
 import { cn } from '@/lib/utils'
+import type { SettingsSection } from '@/features/settings/SettingsPage'
 import { Logo } from './Logo'
 
 function NavItem({ to, icon, children, badge, exact }: { to: string; icon: ReactNode; children: ReactNode; badge?: ReactNode; exact?: boolean }) {
@@ -28,14 +29,15 @@ function Group({ label, children }: { label: string; children: ReactNode }) {
   )
 }
 
-function StatusRow({ ok, label, value, to }: { ok: 'ok' | 'warn' | 'bad' | 'muted'; label: string; value: string; to?: string }) {
+function StatusRow({ ok, label, value, to, section }: { ok: 'ok' | 'warn' | 'bad' | 'muted'; label: string; value: string; to?: '/' | '/settings'; section?: SettingsSection }) {
   const dot = { ok: 'bg-ok', warn: 'bg-warn', bad: 'bg-bad', muted: 'bg-fg-3' }[ok]
   const text = <span className={cn('truncate', ok === 'warn' && 'text-warn', ok === 'bad' && 'text-bad')}>{value}</span>
   return (
     <div className="flex items-center gap-2">
       <span className={cn('size-[7px] shrink-0 rounded-full', dot)} />
       <span className="flex-1 truncate text-fg-2">{label}</span>
-      {to ? <Link to={to} className="no-underline hover:underline">{text}</Link> : text}
+      {to === '/settings' ? <Link to={to} search={{ section }} className="no-underline hover:underline">{text}</Link>
+        : to ? <Link to={to} className="no-underline hover:underline">{text}</Link> : text}
     </div>
   )
 }
@@ -90,10 +92,10 @@ export function Sidebar({ className }: { className?: string }) {
       <div className="mt-auto flex flex-col gap-2 rounded-xl border border-line bg-surface p-3 text-xs">
         <StatusRow ok={engineState[0]} label={engineName} value={engineState[1]} to={engine?.needsLogin ? '/' : undefined} />
         <StatusRow ok={health ? (health.llmConfigured ? 'ok' : 'warn') : 'muted'} label="决策模型"
-          value={health ? (health.llmConfigured ? decision : '未配置') : '检测中'} to={health && !health.llmConfigured ? '/settings' : undefined} />
+          value={health ? (health.llmConfigured ? decision : '未配置') : '检测中'} to={health && !health.llmConfigured ? '/settings' : undefined} section="decision" />
         <div className="flex items-center gap-2 border-t border-line pt-2 text-fg-3">
           <span>{health ? `v${health.version}` : ''}</span>
-          {upgrade?.available && <Link to="/settings" className="text-accent-fg no-underline hover:underline">可升级 v{upgrade.latest}</Link>}
+          {upgrade?.available && <Link to="/settings" search={{ section: 'about' }} className="text-accent-fg no-underline hover:underline">可升级 v{upgrade.latest}</Link>}
           <button onClick={logout} className="ml-auto flex items-center gap-1 rounded text-fg-2 hover:text-fg" aria-label="退出登录">
             <LogOut className="size-3.5" />退出
           </button>

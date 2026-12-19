@@ -30,7 +30,8 @@ export default function App() {
       )}
       {authed === false && <Login onOk={() => setAuthed(true)} />}
       {authed && <RouterProvider router={router} />}
-      <Toaster theme="dark" position="bottom-center" toastOptions={{ className: 'font-sans' }} />
+      {/* 放顶栏中间：底部有保存条，放下面会挡住它 */}
+      <Toaster theme="dark" position="top-center" offset={10} mobileOffset={10} toastOptions={{ className: 'font-sans' }} />
     </QueryClientProvider>
   )
 }

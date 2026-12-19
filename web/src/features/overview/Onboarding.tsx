@@ -4,9 +4,10 @@ import { SELFTEST_REPO_ID, type Health, type Selftest } from '@/api'
 import { useHealth, useRepos, useSelftest, useSources, useStartSelftest } from '@/lib/queries'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
+import type { SettingsSection } from '@/features/settings/SettingsPage'
 
 type StepKey = 'engine' | 'decision' | 'repo' | 'source' | 'selftest'
-interface Step { key: StepKey; label: string; done: boolean; hint: string; to?: '/settings' | '/repos' | '/sources/new'; action: string }
+interface Step { key: StepKey; label: string; done: boolean; hint: string; to?: '/settings' | '/repos' | '/sources/new'; section?: SettingsSection; action: string }
 
 function engineHint(h: Health): string {
   if (h.engine.name !== 'claude') return ''
@@ -26,8 +27,8 @@ export function useSetupSteps(): { steps: Step[]; loading: boolean; selftest: Se
     loading: false,
     selftest,
     steps: [
-      { key: 'engine', label: '编码引擎', done: engineOk, hint: engineHint(health), to: '/settings', action: '去设置' },
-      { key: 'decision', label: '决策模型', done: health.llmConfigured, hint: '配置决策模型，AI 才能自己判断要不要修；没配置时事件都会转人工。', to: '/settings', action: '去设置' },
+      { key: 'engine', label: '编码引擎', done: engineOk, hint: engineHint(health), to: '/settings', section: 'engine', action: '去设置' },
+      { key: 'decision', label: '决策模型', done: health.llmConfigured, hint: '配置决策模型，AI 才能自己判断要不要修；没配置时事件都会转人工。', to: '/settings', section: 'decision', action: '去设置' },
       { key: 'repo', label: '仓库', done: repos.some(r => r.id !== SELFTEST_REPO_ID), hint: '添加要自动修复的仓库，填好验证命令。', to: '/repos', action: '添加仓库' },
       { key: 'source', label: '日志源', done: sources.length > 0, hint: '创建日志源，把接入地址填到 Sentry、Alertmanager 或你的服务里。', to: '/sources/new', action: '接入日志源' },
       { key: 'selftest', label: '链路自检', done: selftest?.ok === true, hint: '跑一次链路自检，确认从报错到 PR 整条链路可用。会真实调用模型，产生少量费用。', action: '开始自检' }
@@ -84,14 +85,14 @@ export function Onboarding() {
             const chip = cn('flex h-7 items-center gap-1.5 rounded-full px-2.5',
               s.done ? 'bg-ok/10 text-ok' : 'border border-dashed border-[#3a3a42] text-fg-2 hover:border-fg-3 hover:text-fg')
             const body = <>{s.done && <Check className="size-3" strokeWidth={3} aria-hidden />}{s.label}<span className="sr-only">{s.done ? '（已完成）' : '（未完成）'}</span></>
-            return <li key={s.key}>{!s.done && s.to ? <Link to={s.to} className={chip}>{body}</Link> : <span className={chip}>{body}</span>}</li>
+            return <li key={s.key}>{!s.done && s.to ? <Link to={s.to} search={s.to === '/settings' ? { section: s.section } : undefined} className={chip}>{body}</Link> : <span className={chip}>{body}</span>}</li>
           })}
         </ol>
         {next && (next.key === 'selftest'
           ? <Button variant="primary" disabled={running || start.isPending} onClick={() => start.mutate()}>
               {running ? <LoaderCircle className="motion-safe:animate-spin" /> : <Play />}{running ? '自检中…' : selftest ? '重新自检' : next.action}
             </Button>
-          : next.to && <Button asChild variant="primary"><Link to={next.to}>{next.action}</Link></Button>)}
+          : next.to && <Button asChild variant="primary"><Link to={next.to} search={next.to === '/settings' ? { section: next.section } : undefined}>{next.action}</Link></Button>)}
       </div>
       {showSteps && (
         <div className="flex flex-col gap-3 border-t border-surface-3 pt-4">

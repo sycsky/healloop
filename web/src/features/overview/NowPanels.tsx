@@ -8,7 +8,7 @@ import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Card, CardHeader } from '@/components/ui/card'
 import { Chip, StatusChip } from '@/components/ui/chip'
-import ClaudeAccount from '@/pages/ClaudeAccount'
+import { ClaudeAccountStatus } from '@/features/settings/ClaudeLogin'
 import { rowProgress, TOTAL_STEPS } from '@/features/incidents/progress'
 
 const CTA: Record<string, string> = { waiting: '去回答', escalated: '去处理', failed: '看原因' }
@@ -93,7 +93,7 @@ export function SystemCard({ data }: { data: Overview }) {
             : <>OpenCode <span className="text-fg-3">{engine.running ? `运行中 · 端口 ${engine.port}` : '首次修复时自动启动'}</span></>}
         </dd>
         {engine?.name === 'claude' && engine.running && (
-          <div className="legacy contents"><ClaudeAccount needsLogin={engine.needsLogin} /></div>
+          <><dt className="text-fg-3">Claude 账号</dt><dd className="m-0 min-w-0"><ClaudeAccountStatus /></dd></>
         )}
         <dt className="text-fg-3">分诊方式</dt>
         <dd className="m-0">{health ? DECISION[health.decisionProvider] ?? health.decisionProvider : '…'}{health && !health.llmConfigured && <span className="text-warn"> · 未配置</span>}</dd>
