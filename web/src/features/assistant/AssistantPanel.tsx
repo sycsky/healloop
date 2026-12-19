@@ -17,13 +17,14 @@ const ACTIVE_KEY = 'ad-chat-active'
 function suggestions(ctx: PageContext | null, firstRepo: string): string[] {
   if (ctx?.kind === 'incident') {
     return ctx.repoName
-      ? [t('给 {repo} 加一个能查这类报错相关日志的技能', { repo: ctx.repoName }), t('排查这个报错还缺什么技能？帮我写一个')]
+      ? [t('这个事件为什么没修好？看看修复记录'), t('重新修复这个事件'), t('给 {repo} 加一个能查这类报错相关日志的技能', { repo: ctx.repoName })]
       : [t('这个报错的服务还没有对应的仓库，列出现有的仓库看看')]
   }
-  if (ctx?.kind === 'repo') return [t('给这个仓库加一个查生产日志的技能，地址从环境变量 LOG_URL 读'), t('这个仓库现在有哪些技能和环境变量？')]
+  if (ctx?.kind === 'repo') return [t('这个仓库最近的事件怎么样？'), t('给这个仓库加一个查生产日志的技能，地址从环境变量 LOG_URL 读'), t('这个仓库现在有哪些技能和环境变量？')]
   return [
-    t('给 {repo} 仓库加个查生产日志的技能，地址从环境变量 LOG_URL 读', { repo: firstRepo || 'order-api' }),
-    t('列出所有仓库和它们已有的技能')
+    t('现在有哪些事件要我处理？'),
+    t('最近两周修复得怎么样？哪个仓库失败最多？'),
+    t('给 {repo} 仓库加个查生产日志的技能，地址从环境变量 LOG_URL 读', { repo: firstRepo || 'order-api' })
   ]
 }
 
@@ -87,6 +88,22 @@ export function AssistantPanel({ open, onClose, draft }: { open: boolean; onClos
   })
   const running = messages.at(-1)?.status === 'running'
   const busy = running || send.isPending
+
+  // 确认或拒绝助手请求的改动。确认后服务端执行并把结果交回给 AI，AI 接着回复
+  const [deciding, setDeciding] = useState<string | null>(null)
+  const decide = async (actionId: string, approve: boolean) => {
+    if (!activeId) return
+    setDeciding(actionId); setErr('')
+    try {
+      await post(`/api/chat/sessions/${activeId}/actions/${actionId}`, { approve })
+      follow.current = true
+    } catch (e) {
+      setErr(errorText(e, t('操作失败')))
+    } finally {
+      setDeciding(null)
+      void qc.invalidateQueries({ queryKey: ['chat'] })
+    }
+  }
 
   const submit = () => {
     const text = input.trim()
@@ -194,9 +211,9 @@ export function AssistantPanel({ open, onClose, draft }: { open: boolean; onClos
           <div className="flex flex-col gap-4 pt-6">
             <span className="grid size-10 place-items-center rounded-xl border border-line bg-surface-2"><Sparkles className="size-5 text-accent-fg" /></span>
             <div>
-              <h2 className="m-0 text-[15px] font-semibold">{t('让 AI 给仓库写技能')}</h2>
+              <h2 className="m-0 text-[15px] font-semibold">{t('问 AI，或让它替你操作')}</h2>
               <p className="mt-1.5 mb-0 text-[13px] leading-relaxed text-fg-2">
-                {t('技能是修复时 AI 可以调用的小工具：查生产日志、查数据库、调内部接口……直接说需求，AI 会写好脚本和说明，试跑通过后注册到仓库。')}
+                {t('AI 能查看事件、仓库、日志源和设置，也能替你修复事件、改配置、写技能。会改动东西的操作，默认先给你一张确认卡片，你点了才执行。')}
               </p>
             </div>
             <div className="flex flex-col gap-2">
@@ -209,7 +226,7 @@ export function AssistantPanel({ open, onClose, draft }: { open: boolean; onClos
             </div>
             <p className="m-0 text-xs text-fg-3">{t('收起抽屉、刷新页面都不会打断回复。')}</p>
           </div>
-        ) : <MessageList messages={shown} />}
+        ) : <MessageList messages={shown} control={{ enabled: !busy, busy: deciding, decide: (id, approve) => void decide(id, approve) }} />}
       </div>
 
       <div className="shrink-0 border-t border-surface-3 p-3">
@@ -232,7 +249,7 @@ export function AssistantPanel({ open, onClose, draft }: { open: boolean; onClos
             </div>
           )}
           <textarea ref={inputRef} rows={1} value={input} aria-label={t('消息')}
-            placeholder={busy ? t('等这条回复完再发…') : t('说说要什么技能')}
+            placeholder={busy ? t('等这条回复完再发…') : t('问点什么，或让 AI 帮你做')}
             onChange={e => setInput(e.target.value)} onKeyDown={onKeyDown}
             className="block max-h-[200px] w-full resize-none bg-transparent px-3 pt-2.5 pb-1 text-[13px] leading-relaxed text-fg outline-none placeholder:text-fg-3" />
           <div className="flex items-center gap-2 px-2 pb-2">
@@ -248,7 +265,7 @@ export function AssistantPanel({ open, onClose, draft }: { open: boolean; onClos
         </div>
       </div>
       <ConfirmDialog open={confirmDelete} onOpenChange={setConfirmDelete} danger title={t('删除这个会话？')}
-        description={t('「{title}」的对话记录会被删掉，已经注册的技能不受影响。', { title })} confirmText={t('删除')} onConfirm={() => void remove()} />
+        description={t('「{title}」的对话记录会被删掉，AI 已经做过的改动不受影响。', { title })} confirmText={t('删除')} onConfirm={() => void remove()} />
     </aside>
   )
 }

@@ -66,6 +66,8 @@ export default {
   '分诊：仅通知，不修复': 'Triage: notify only, no fix',
   '手动触发修复': 'Fix started by hand',
   '在群消息里确认修复': 'Fix approved from chat',
+  '你确认了 AI 助手的操作': 'You approved an assistant action',
+  'AI 助手执行了操作': 'The assistant took an action',
   '在群消息里做了选择': 'Answered from chat',
   '收到你的选择，继续修复': 'Got your answer, fixing resumed',
   '返修': 'Fixing again',

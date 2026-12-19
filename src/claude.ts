@@ -107,13 +107,14 @@ function writeConfig(name: string, value: object): string {
   return file
 }
 
-function authorMcpConfig(): object {
+// chatId 让工具知道是哪个对话发起的改动，确认卡片才能放进对的对话
+function authorMcpConfig(chatId: string): object {
   const here = dirname(fileURLToPath(import.meta.url))
   return {
     mcpServers: {
       'devops-author': {
         command: 'node',
-        args: [join(here, 'mcp-author.js'), '--api', apiBase, '--token', internalToken, '--cwd', join(dataRoot, 'authoring'), '--lang', lang()]
+        args: [join(here, 'mcp-author.js'), '--api', apiBase, '--token', internalToken, '--cwd', join(dataRoot, 'authoring'), '--lang', lang(), ...(chatId ? ['--chat', chatId] : [])]
       }
     }
   }
@@ -153,6 +154,8 @@ export async function runClaude(opts: {
   timeoutSec: number
   sessionId?: string
   authoring?: boolean
+  // 发起这次调用的助手对话
+  chatId?: string
   // 只给读代码的工具，用于审查
   readOnly?: boolean
   // false 时不给执行命令的工具（AI 助手的设置）
@@ -175,7 +178,8 @@ export async function runClaude(opts: {
     ),
     '--strict-mcp-config'
   ]
-  if (opts.authoring) args.push('--mcp-config', writeConfig('mcp-author.json', authorMcpConfig()))
+  // 每个对话一个配置文件：同时回复的几个对话不会互相覆盖
+  if (opts.authoring) args.push('--mcp-config', writeConfig(opts.chatId ? `mcp-author-${opts.chatId}.json` : 'mcp-author.json', authorMcpConfig(opts.chatId ?? '')))
   const model = opts.model || getSetting('cc_model')
   if (model) args.push('--model', model)
   const effort = (opts.effort ?? '').trim().toLowerCase()

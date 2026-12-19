@@ -12,7 +12,7 @@ import {
   getQuestion, getSetting, getSource, getSourceByToken, recentSourceEvents, repoStats, sourceStats, insertEvent, insertIncident, insertRepo, insertSource,
   listIncidents, listRepos, listSources, queryIncidents, runsForIncident, setSetting, SETTING_DEFAULTS,
   statusCounts, updateIncident, updateRepo, updateSource, setRepoEnv, deleteIncident,
-  listChatSessions, getChatSession, createChatSession, deleteChatSession
+  listChatSessions, getChatSession, createChatSession, deleteChatSession, SECRET_KEYS
 } from './db.js'
 import { authMiddleware, login, loginLockedMinutes, logout, recordLoginFailure } from './auth.js'
 import { VERSION } from './config.js'
@@ -24,6 +24,7 @@ import { gitVersion } from './git.js'
 import { engineStatus, restartEngine, testEngine } from './engine.js'
 import { cancelClaudeLogin, checkClaudeAuth, claudeAuthInfo, startClaudeLogin, submitClaudeLoginCode } from './claude.js'
 import { isChatRunning, startChat, stopChat } from './chat.js'
+import { callTool, decideAction, initAssistant, toolList } from './assistant.js'
 import { COOLDOWN_MS, decisionConfigured, decisionProvider, triageLogId } from './triage.js'
 import { FORGE_KINDS, mergedFromWebhook } from './forge.js'
 import { abandonQuestion, answerQuestion, manualFix, resolveIncident, skipIncident } from './orchestrator.js'
@@ -37,9 +38,6 @@ import { buildOverview } from './overview.js'
 import { getSelftest, startSelftest } from './selftest.js'
 import { SELFTEST_REPO_ID } from './types.js'
 import type { AppConfig, EventRow, Incident, Repo, Source, SourceKind } from './types.js'
-
-const SECRET_KEYS = new Set(['llm_api_key', 'jev_api_key', 'oc_api_key', 'cc_api_key', 'github_token', 'github_webhook_secret',
-  'feishu_webhook', 'feishu_secret', 'dingtalk_webhook', 'dingtalk_secret', 'wecom_webhook', 'slack_webhook', 'discord_webhook'])
 
 const maskRepo = (r: Repo): Repo => ({ ...r, token: r.token ? '***' : '' })
 // 列表和详情带上近期统计和冷却结束时间（连续失败 2 次后冷却 30 分钟，期间新事件转人工）
@@ -65,6 +63,7 @@ function maskedSettings(): Record<string, string> {
 export function createApp(cfg: AppConfig): Hono {
   const app = new Hono()
   app.use('*', authMiddleware(cfg))
+  initAssistant(app)
 
   app.post('/api/login', async c => {
     const body = await c.req.json().catch(() => ({})) as { password?: string }
@@ -360,11 +359,6 @@ export function createApp(cfg: AppConfig): Hono {
     return c.json(await executeTool(repo, b.name, b.arguments ?? {}))
   })
 
-  app.get('/api/author/repos', c => c.json(userRepos().map(r => ({
-    id: r.id, name: r.name, services: r.services,
-    skills: r.skills.map(s => ({ name: s.name, description: s.description })),
-    envKeys: Object.keys(r.env)
-  }))))
   app.get('/api/author/env', c => {
     const repo = getRepo(c.req.query('repoId') ?? '')
     return c.json({ keys: repo ? Object.keys(repo.env) : [] })
@@ -385,6 +379,14 @@ export function createApp(cfg: AppConfig): Hono {
     const skills = [...repo.skills.filter(s => s.name !== b.name), skill]
     updateRepo(repo.id, { skills })
     return c.json({ ok: true, skill: { name: skill.name } })
+  })
+  // AI 助手的 healloop 工具：mcp-author 列工具、调工具都走这两个接口
+  app.get('/api/author/tools', c => c.json({ tools: toolList() }))
+  app.post('/api/author/call', async c => {
+    const b = await c.req.json().catch(() => ({})) as { name?: unknown; arguments?: unknown; chat?: unknown }
+    if (typeof b.name !== 'string' || !b.name) return c.json({ ok: false, text: '缺少工具名' }, 400)
+    const args = b.arguments && typeof b.arguments === 'object' && !Array.isArray(b.arguments) ? b.arguments as Record<string, unknown> : {}
+    return c.json(await callTool(b.name, args, typeof b.chat === 'string' ? b.chat : undefined))
   })
   app.post('/api/author/test', async c => {
     const b = await c.req.json().catch(() => ({})) as { repoId?: string; name?: string; arguments?: any }
@@ -409,6 +411,12 @@ export function createApp(cfg: AppConfig): Hono {
     return c.json({ ok: true })
   })
   app.post('/api/chat/sessions/:id/stop', c => { stopChat(c.req.param('id')); return c.json({ ok: true }) })
+  // 确认或拒绝助手请求的改动
+  app.post('/api/chat/sessions/:id/actions/:aid', async c => {
+    const b = await c.req.json().catch(() => ({})) as { approve?: unknown }
+    const r = await decideAction(c.req.param('id'), c.req.param('aid'), b.approve === true)
+    return 'error' in r ? c.json({ error: r.error }, r.status) : c.json(r)
+  })
   app.post('/api/chat', async c => {
     const b = await c.req.json().catch(() => ({})) as { sessionId?: string; message?: string; context?: { label?: unknown; prompt?: unknown } }
     if (!b.message?.trim()) return c.json({ error: '消息为空' }, 400)

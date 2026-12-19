@@ -25,6 +25,7 @@ error log → dedup → triage model → coding engine → guardrails → build/
 - **Delivery policy**: open a PR (recommended), notify only, or push to the default branch. Works with GitHub (including Enterprise), GitLab (including self-hosted) and Gitea / Forgejo.
 - **Chat notifications**: Feishu (Lark), DingTalk, WeCom, Slack and Discord, with links to approve a fix or answer the AI's question from the message.
 - **Repository skills**: per-repo investigation scripts (query logs or data) offered to the engine. The built-in assistant can write them for you.
+- **Assistant**: view and operate healloop from a chat panel: look into incidents and fix runs, fix again, change repositories and log sources, add fix rules, change settings, write skills. Anything that changes something shows an approval card first by default and only runs once you approve; secrets are never sent to the model.
 
 ## Requirements
 
@@ -291,7 +292,7 @@ npm run dev        # backend with reload + UI at http://127.0.0.1:5173
 npm run typecheck
 ```
 
-The assistant's skill-authoring tools do not work in dev mode; use `npm run build && npm start`.
+The assistant's healloop tools do not work in dev mode; use `npm run build && npm start`.
 
 ## Releasing
 

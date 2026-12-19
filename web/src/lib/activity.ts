@@ -14,7 +14,7 @@ export interface ActivityItem {
   href?: string
 }
 
-interface Detail { note?: string; reason?: string; source?: string; url?: string; decision?: { confidence?: number } }
+interface Detail { note?: string; reason?: string; source?: string; url?: string; confirmed?: boolean; decision?: { confidence?: number } }
 
 export function buildActivity(audit: AuditRow[]): ActivityItem[] {
   const out: ActivityItem[] = []
@@ -53,6 +53,7 @@ export function buildActivity(audit: AuditRow[]): ActivityItem[] {
       case 'triage_notified': item(t('分诊：仅通知，不修复'), 'muted', d.reason); break
       case 'manual_fix': item(t('手动触发修复'), 'accent'); break
       case 'link_fix': item(t('在群消息里确认修复'), 'accent'); break
+      case 'assistant': item(d.confirmed ? t('你确认了 AI 助手的操作') : t('AI 助手执行了操作'), 'accent', note); break
       case 'link_answer': item(t('在群消息里做了选择'), 'accent', note); break
       case 'status_queued': item(note ? t('收到你的选择，继续修复') : t('排队修复'), 'accent', note.replace(/^(人工选择：|Human choice: )/, '')); break
       case 'status_fixing':

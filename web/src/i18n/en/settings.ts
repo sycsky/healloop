@@ -195,6 +195,12 @@ export default {
 
   // ---- AI 助手
   'AI 助手在服务器上能做什么，风险由你决定。': 'What the assistant may do on the server. You decide how much risk to take.',
+  '操作 healloop': 'Operating healloop',
+  '助手能做的和你在网页上能做的一样。这两项设置只能你自己在这里改，助手改不了。':
+    'The assistant can do what you can do in the web UI. Only you can change these two settings, here; the assistant can\'t.',
+  '改动前先问你': 'Ask before making changes',
+  '修复或删除事件、改仓库、改日志源、改设置这类操作，先在对话里给你一张确认卡片，你点了才执行。关掉后助手直接执行，卡片照样留在对话里。写技能、设环境变量、试跑技能不需要确认。':
+    'For actions such as fixing or deleting incidents and changing repositories, log sources or settings, the assistant first shows you an approval card in the conversation and only acts once you approve. When off, it acts right away and the card still stays in the conversation. Writing skills, setting environment variables and test-running skills never need approval.',
   '执行命令': 'Running commands',
   '只影响 AI 助手。修复时照常执行验证命令，不受这里控制。': "Only affects the assistant. Fixes still run your verification commands; this setting doesn't change that.",
   '允许 AI 助手执行命令': 'Let the assistant run commands',

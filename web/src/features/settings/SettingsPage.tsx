@@ -48,7 +48,7 @@ export const SECTIONS: SectionMeta[] = [
   {
     key: 'assistant', label: t('AI 助手'), title: t('AI 助手'), icon: <Sparkles />, component: AssistantSection,
     description: t('AI 助手在服务器上能做什么，风险由你决定。'),
-    keys: ['assistant_shell']
+    keys: ['assistant_confirm', 'assistant_shell']
   },
   {
     key: 'git', label: t('代码平台'), title: t('代码平台'), icon: <GitBranch />, component: GitSection,

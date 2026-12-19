@@ -149,11 +149,20 @@ export interface ClaudeAuth {
 export interface ClaudeAuthInfo { auth: ClaudeAuth | null; authError: string; loginActive: boolean }
 
 // AI 助手：回复由文字片段和工具调用组成，生成过程中同一个 id 的片段会被更新
+export type ActionStatus = 'pending' | 'running' | 'done' | 'failed' | 'rejected' | 'expired'
+// 助手请求的改动：pending 时显示确认按钮
+export interface ActionPart {
+  type: 'action'; id: string; tool: string; title: string; details?: string[]; danger?: boolean
+  link?: string; status: ActionStatus; result?: string
+}
 export type ChatPart =
   | { type: 'text'; id: string; text: string }
   | { type: 'tool'; id: string; name?: string; detail?: string; output?: string; status: 'running' | 'done' | 'error' }
+  | ActionPart
 export interface ChatMessage {
   role: 'user' | 'assistant'
+  // action_result：把改动结果交回给 AI 的消息，不是用户打的字
+  kind?: 'action_result'
   text?: string
   // 发送时附带的页面上下文（事件、仓库）的标签
   context?: string

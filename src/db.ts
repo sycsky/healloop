@@ -127,8 +127,14 @@ export const SETTING_DEFAULTS: Record<string, string> = {
   review_effort: '',
   // AI 助手能不能执行命令。默认开着（和以前一样），风险由用户自己决定
   assistant_shell: '1',
+  // AI 助手的改动类操作要不要先经用户确认
+  assistant_confirm: '1',
   language: 'zh'
 }
+
+// 设置里的密钥：接口返回 ***，也不发给 AI 助手
+export const SECRET_KEYS = new Set(['llm_api_key', 'jev_api_key', 'oc_api_key', 'cc_api_key', 'github_token', 'github_webhook_secret',
+  'feishu_webhook', 'feishu_secret', 'dingtalk_webhook', 'dingtalk_secret', 'wecom_webhook', 'slack_webhook', 'discord_webhook'])
 
 export function initDb(dir: string): void {
   db = new DatabaseSync(join(dir, 'data.db'))

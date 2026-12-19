@@ -271,10 +271,16 @@ export function LimitsSection() {
 
 export function AssistantSection() {
   return (
-    <Block title={t('执行命令')} description={t('只影响 AI 助手。修复时照常执行验证命令，不受这里控制。')}>
-      <SwitchRow k="assistant_shell" title={t('允许 AI 助手执行命令')}
-        description={t('开着时，助手能以运行 healloop 的系统用户身份执行任何命令，读写这个用户能访问的所有文件，包括 healloop 的数据库、密钥和安装目录。关掉后它不能执行命令，写好的技能仍由 healloop 代为试跑。从下一条消息起生效。')} />
-    </Block>
+    <>
+      <Block title={t('操作 healloop')} description={t('助手能做的和你在网页上能做的一样。这两项设置只能你自己在这里改，助手改不了。')}>
+        <SwitchRow k="assistant_confirm" title={t('改动前先问你')}
+          description={t('修复或删除事件、改仓库、改日志源、改设置这类操作，先在对话里给你一张确认卡片，你点了才执行。关掉后助手直接执行，卡片照样留在对话里。写技能、设环境变量、试跑技能不需要确认。')} />
+      </Block>
+      <Block title={t('执行命令')} description={t('只影响 AI 助手。修复时照常执行验证命令，不受这里控制。')}>
+        <SwitchRow k="assistant_shell" title={t('允许 AI 助手执行命令')}
+          description={t('开着时，助手能以运行 healloop 的系统用户身份执行任何命令，读写这个用户能访问的所有文件，包括 healloop 的数据库、密钥和安装目录。关掉后它不能执行命令，写好的技能仍由 healloop 代为试跑。从下一条消息起生效。')} />
+      </Block>
+    </>
   )
 }
 

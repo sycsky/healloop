@@ -71,10 +71,15 @@ export function logout(c: Context): void {
 
 const PUBLIC_PATHS = [/^\/api\/login$/, /^\/api\/webhook\//, /^\/api\/(github|git)\/webhook$/, /^\/api\/act\//]
 
+// 进程内调用（app.request 的第三个参数）：AI 助手的工具走和网页同一套路由。
+// 网络请求的 env 由 node-server 填，拿不到这个对象，所以伪造不了
+export const INTERNAL_ENV = Object.freeze({ healloopInternal: true })
+
 export function authMiddleware(cfg: AppConfig) {
   return async (c: Context, next: Next) => {
     const path = c.req.path
     if (!path.startsWith('/api/')) return next()
+    if (c.env === INTERNAL_ENV) return next()
     if (PUBLIC_PATHS.some(re => re.test(path))) return next()
     if (path.startsWith('/api/tools/') && c.req.header('authorization') === `Bearer ${cfg.internalToken}`) return next()
     if (path.startsWith('/api/author/') && c.req.header('authorization') === `Bearer ${cfg.internalToken}`) return next()
