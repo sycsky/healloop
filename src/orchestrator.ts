@@ -1,4 +1,4 @@
-import { existsSync, rmSync } from 'node:fs'
+import { existsSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import picomatch from 'picomatch'
 import {
@@ -673,7 +673,17 @@ async function processFix(inc: Incident): Promise<void> {
     log(L({ zh: '[commit] 已提交', en: '[commit] Committed' }))
     audit(inc.id, 'change_summary', { note: summaryOf(result.text), commit: await git.headSha(wt) })
 
-    await deliver({ inc, repo, wt, branch, token, label, sessionId: result.sessionId, verdict, repro, reproOn, attack, verifyTimeout, log })
+    const merger = async (prompt: string) => {
+      const r = await runFix(engine, {
+        worktree: wt, prompt, runId: run.id, incidentId: inc.id, timeoutSec,
+        title: `merge ${inc.service} ${inc.id.slice(-8)}`, effort: getSetting('fix_effort').trim() || undefined
+      })
+      run.cost += r.cost
+      run.tokens += r.tokens
+      updateRun(run.id, { cost: run.cost, tokens: run.tokens })
+      return r
+    }
+    await deliver({ inc, repo, wt, branch, token, label, sessionId: result.sessionId, verdict, repro, reproOn, attack, verifyTimeout, log, merger })
     bumpRepoFailure(repo.id, false)
     updateRun(run.id, { status: 'success' })
     succeeded = true
@@ -717,6 +727,8 @@ interface Delivery {
   inc: Incident; repo: Repo; wt: string; branch: string; token: string; label: string; sessionId: string
   verdict: Verdict | null; repro: Repro | null; reproOn: boolean; attack: Attack | null
   verifyTimeout: number; log: (l: string) => void
+  // 直推时变基冲突，新开一个会话让 AI 合并
+  merger: (prompt: string) => Promise<{ text: string }>
 }
 
 // 提交之后的推送：按策略直推主分支，或推分支开 PR
@@ -796,15 +808,29 @@ async function pushDirect(d: Delivery): Promise<true | string> {
     en: `[push] ${repo.default_branch} got new commits during the fix, so the push was rejected. Fetching the latest code and rebasing this commit onto it…`
   }))
   await git.ensureCache(repo, token)
-  if (!await git.rebaseOnto(wt, repo.default_branch)) {
-    return L({ zh: `${repo.default_branch} 在修复期间的新提交和这次的改动冲突`, en: `New commits on ${repo.default_branch} during the fix conflict with this change` })
+  let conflicted: string[]
+  try {
+    conflicted = await git.startRebase(wt, repo.default_branch)
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e)
+    return L({ zh: `变基到 ${repo.default_branch} 的最新代码失败：${msg}`, en: `Rebasing onto the latest ${repo.default_branch} failed: ${msg}` }).slice(0, 600)
   }
-  log(L({ zh: '[push] 变基完成，重新运行验证命令…', en: '[push] Rebased; running the check commands again…' }))
+  let merged: string | null = null
+  if (conflicted.length) {
+    const m = await mergeConflicts(d, original, conflicted)
+    if ('reason' in m) return m.reason
+    merged = m.note
+  }
+  log(merged != null
+    ? L({ zh: '[push] AI 合并完成，重新运行验证命令…', en: '[push] The AI merged the conflicts; running the check commands again…' })
+    : L({ zh: '[push] 变基完成，重新运行验证命令…', en: '[push] Rebased; running the check commands again…' }))
   const v = await runVerify(repo, wt, d.verifyTimeout)
   if (!v.ok) {
     log(`${L({ zh: '[push] 合入新提交后验证没通过：', en: '[push] The checks failed after rebasing onto the new commits:' })}\n${tail(v.output, 1500)}`)
     await back()
-    return L({ zh: `合入 ${repo.default_branch} 的新提交后验证没通过`, en: `The checks failed after rebasing onto the new commits on ${repo.default_branch}` })
+    return merged != null
+      ? L({ zh: `${repo.default_branch} 的新提交和这次的改动冲突，AI 合并后验证没通过`, en: `New commits on ${repo.default_branch} conflicted with this change, and the checks failed after the AI merged them` })
+      : L({ zh: `合入 ${repo.default_branch} 的新提交后验证没通过`, en: `The checks failed after rebasing onto the new commits on ${repo.default_branch}` })
   }
   try {
     await git.push(wt, repo, token, repo.default_branch)
@@ -815,10 +841,121 @@ async function pushDirect(d: Delivery): Promise<true | string> {
   }
   // 提交号变了，通知里「查看提交」要用新的
   audit(inc.id, 'rebased', {
-    note: L({ zh: `变基到 ${repo.default_branch} 的最新代码，重新验证通过`, en: `Rebased onto the latest ${repo.default_branch}; the checks passed again` }),
+    note: merged != null
+      ? L({ zh: `和 ${repo.default_branch} 的新提交有冲突，AI 合并后重新验证通过。${merged}`, en: `Conflicted with new commits on ${repo.default_branch}; the AI merged them and the checks passed again. ${merged}` })
+      : L({ zh: `变基到 ${repo.default_branch} 的最新代码，重新验证通过`, en: `Rebased onto the latest ${repo.default_branch}; the checks passed again` }),
     commit: await git.headSha(wt)
   })
   return true
+}
+
+const hasMarkers = (path: string) => existsSync(path) && /^(<{7}|>{7})( |$)/m.test(readFileSync(path, 'utf8'))
+
+// 变基冲突交给 AI 合并：新开会话（不带修复时的长上下文），只解决冲突。
+// 之后不重做复现、对抗测试和审查，只由调用方再跑一遍验证命令。合不了就放弃变基、回到验证过的原提交
+async function mergeConflicts(d: Delivery, original: string, conflicted: string[]): Promise<{ note: string } | { reason: string }> {
+  const { inc, repo, wt, log } = d
+  const base = repo.default_branch
+  const fail = async (reason: string) => {
+    await git.abortRebase(wt)
+    await git.resetHard(wt, original)
+    log(`[merge] ${reason}`)
+    return { reason: reason.slice(0, 600) }
+  }
+  log(L({
+    zh: `[merge] 和 ${base} 的新提交有冲突（${conflicted.join(', ')}），交给 AI 合并…`,
+    en: `[merge] Conflicts with new commits on ${base} (${conflicted.join(', ')}); handing them to the AI to merge…`
+  }))
+  const summary = auditForIncident(inc.id).filter(a => a.kind === 'change_summary').pop()
+  const note = summary ? String((JSON.parse(summary.detail) as { note?: string }).note ?? '') : ''
+  let text: string
+  try {
+    const { diff } = await git.commitDiff(wt, original)
+    const upstream = await git.logRange(wt, `${original}~1`, base)
+    text = (await d.merger(mergePrompt({ base, title: inc.title, note, diff, upstream, conflicted }))).text
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e)
+    return fail(L({ zh: `AI 合并冲突出错：${msg}`, en: `The AI failed to merge the conflicts: ${msg}` }))
+  }
+  const refused = [...text.matchAll(/<no-merge>\s*([\s\S]*?)\s*<\/no-merge>/g)].pop()?.[1]
+  if (refused != null) {
+    return fail(L({ zh: `${base} 的新提交和这次的改动冲突，AI 认为需要人来判断：${refused}`, en: `New commits on ${base} conflict with this change, and the AI thinks a human should decide: ${refused}` }))
+  }
+  const left = conflicted.filter(f => hasMarkers(join(wt, f)))
+  if (left.length) {
+    return fail(L({ zh: `${base} 的新提交和这次的改动冲突，AI 合并后仍有冲突标记：${left.join(', ')}`, en: `New commits on ${base} conflict with this change, and conflict markers remain after the AI merged: ${left.join(', ')}` }))
+  }
+  try {
+    await git.continueRebase(wt)
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e)
+    return fail(L({ zh: `AI 合并后没能完成变基：${msg}`, en: `Couldn’t finish the rebase after the AI merged: ${msg}` }))
+  }
+  // 合并的结果同样不能碰禁改路径、不能带密钥
+  try {
+    const m = await git.commitDiff(wt, 'HEAD')
+    checkGuardrails(m.diff, m.files, repo, false)
+  } catch (e) {
+    return fail(e instanceof Error ? e.message : String(e))
+  }
+  const said = stripAttackTags(stripTags(text)).replace(/\*\*/g, '').trim()
+  const brief = said.length > 300 ? `${said.slice(0, 300)}…` : said
+  log(L({ zh: `[merge] AI 合并完成：${brief}`, en: `[merge] The AI merged the conflicts: ${brief}` }))
+  return { note: brief }
+}
+
+function mergePrompt(o: { base: string; title: string; note: string; diff: string; upstream: string; conflicted: string[] }): string {
+  const files = o.conflicted.map(f => `- ${f}`).join('\n')
+  return L({
+    zh: [
+      `你是合并冲突处理 Agent。healloop 为下面的问题做了修复并提交，推送到 ${o.base} 时发现 ${o.base} 在修复期间有了新提交。把这次的提交变基到最新的 ${o.base} 上时，下面的文件出现了冲突，请解决。`,
+      '',
+      `## 这次的修复：${o.title}`,
+      o.note,
+      '',
+      `修复的改动（基于旧的 ${o.base}）：`,
+      '```diff',
+      tail(o.diff, 8000),
+      '```',
+      '',
+      `## ${o.base} 上的新提交`,
+      o.upstream || '（列不出来）',
+      '',
+      '## 有冲突的文件',
+      files,
+      `冲突标记里，<<<<<<< HEAD 到 ======= 是 ${o.base} 的新代码，======= 到 >>>>>>> 是这次的修复。`,
+      '',
+      '## 要求',
+      `1. 解决这些文件里的全部冲突标记：以 ${o.base} 的新代码为基础，把修复的意图重新做上去，不要丢掉 ${o.base} 新提交的改动`,
+      '2. 只解决冲突，不做别的改动',
+      '3. 禁止执行任何 git 写操作（add、commit、rebase、checkout、reset 等），变基由外部系统完成',
+      '4. 完成后用一两句话说明怎么合的。两边的改动确实无法兼容、需要人来判断时，不要硬合，在回复末尾输出 <no-merge>原因</no-merge>'
+    ],
+    en: [
+      `You are a merge-conflict agent. healloop fixed the problem below and committed the fix, but when pushing to ${o.base} it found new commits on ${o.base} made during the fix. Rebasing the fix onto the latest ${o.base} left conflicts in the files below. Resolve them.`,
+      '',
+      `## The fix: ${o.title}`,
+      o.note,
+      '',
+      `The fix (based on the old ${o.base}):`,
+      '```diff',
+      tail(o.diff, 8000),
+      '```',
+      '',
+      `## New commits on ${o.base}`,
+      o.upstream || '(couldn’t list them)',
+      '',
+      '## Files with conflicts',
+      files,
+      `In the conflict markers, <<<<<<< HEAD to ======= is the new code on ${o.base}, and ======= to >>>>>>> is the fix.`,
+      '',
+      '## Rules',
+      `1. Resolve every conflict marker in these files: start from the new code on ${o.base} and reapply what the fix intends, without losing the changes from the new commits on ${o.base}`,
+      '2. Only resolve the conflicts; make no other changes',
+      '3. Don’t run any git write commands (add, commit, rebase, checkout, reset and so on); an external system finishes the rebase',
+      '4. When you’re done, say in a sentence or two how you merged. If the two sides really can’t be reconciled and a human needs to decide, don’t force it: end your reply with <no-merge>reason</no-merge>'
+    ]
+  }).join('\n')
 }
 
 // 提交已经做好、只是推送或开 PR 失败的：现场还在就只重做推送，不用重新修复
@@ -856,10 +993,22 @@ async function repush(inc: Incident): Promise<void> {
     }
     log(L({ zh: '[push] 重新推送已有的提交…', en: '[push] Pushing the existing commit again…' }))
     const json = <T>(s: string): T | null => { try { return s ? JSON.parse(s) as T : null } catch { return null } }
+    let cost = run.cost
+    let tokens = run.tokens
+    const merger = async (prompt: string) => {
+      const r = await runFix(currentEngine(), {
+        worktree: wt, prompt, runId: run.id, incidentId: inc.id, timeoutSec: Number(getSetting('fix_timeout_sec')) || 1800,
+        title: `merge ${inc.service} ${inc.id.slice(-8)}`, effort: getSetting('fix_effort').trim() || undefined
+      })
+      cost += r.cost
+      tokens += r.tokens
+      updateRun(run.id, { cost, tokens })
+      return r
+    }
     await deliver({
       inc, repo, wt, branch: inc.branch, token: repoToken(repo), label: engineLabel(currentEngine()), sessionId: run.session_id,
       verdict: json<Verdict>(run.review), repro: json<Repro>(run.repro), reproOn: !!run.repro, attack: json<Attack>(run.attack),
-      verifyTimeout: Number(getSetting('verify_timeout_sec')) || 900, log
+      verifyTimeout: Number(getSetting('verify_timeout_sec')) || 900, log, merger
     })
     bumpRepoFailure(repo.id, false)
     updateRun(run.id, { status: 'success' })

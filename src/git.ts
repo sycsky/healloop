@@ -261,15 +261,42 @@ export async function push(wt: string, repo: Repo, token: string, targetBranch: 
 export const isOutdatedPush = (e: unknown): boolean =>
   /\[rejected\][^\n]*\((fetch first|non-fast-forward)\)/.test(e instanceof Error ? e.message : String(e))
 
-// 把工作区的提交变基到 base 上；冲突或有没提交的改动时放弃变基、回到原样，返回 false
-export async function rebaseOnto(wt: string, base: string): Promise<boolean> {
+const BOT = ['-c', 'user.name=healloop', '-c', 'user.email=healloop@localhost']
+
+// 把工作区的提交变基到 base 上。顺利完成返回空数组；有冲突时停在冲突处，返回有冲突的文件。
+// 其他原因失败（如有没提交的改动）放弃变基、回到原样后抛出
+export async function startRebase(wt: string, base: string): Promise<string[]> {
   try {
-    await git(['-C', wt, '-c', 'user.name=healloop', '-c', 'user.email=healloop@localhost', 'rebase', base])
-    return true
-  } catch {
-    await git(['-C', wt, 'rebase', '--abort']).catch(() => {})
-    return false
+    await git(['-C', wt, ...BOT, 'rebase', base])
+    return []
+  } catch (e) {
+    const conflicted = nulList(await git(['-C', wt, 'diff', '--name-only', '-z', '--diff-filter=U']).catch(() => ''))
+    if (conflicted.length) return conflicted
+    await abortRebase(wt)
+    throw e
   }
+}
+
+export async function abortRebase(wt: string): Promise<void> {
+  await git(['-C', wt, 'rebase', '--abort']).catch(() => {})
+}
+
+// 冲突解决后：暂存全部改动，接着完成变基（提交说明沿用原来的）
+export async function continueRebase(wt: string): Promise<void> {
+  await git(['-C', wt, 'add', '-A'])
+  await git(['-C', wt, ...BOT, '-c', 'core.editor=true', 'rebase', '--continue'])
+}
+
+// 某个提交的改动和改了哪些文件
+export async function commitDiff(wt: string, sha: string): Promise<{ diff: string; files: string[] }> {
+  const diff = await git(['-C', wt, 'show', '--format=', '--no-renames', sha])
+  const files = nulList(await git(['-C', wt, 'diff-tree', '-z', '--no-commit-id', '--name-only', '-r', '--no-renames', sha]))
+  return { diff, files }
+}
+
+// from 之后、to 为止的提交，一行一个
+export async function logRange(wt: string, from: string, to: string, n = 20): Promise<string> {
+  return (await git(['-C', wt, 'log', `-n${n}`, '--format=%h %s', `${from}..${to}`]).catch(() => '')).trim()
 }
 
 export async function resetHard(wt: string, sha: string): Promise<void> {
