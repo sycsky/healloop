@@ -1,4 +1,5 @@
-import { existsSync } from 'node:fs'
+import { existsSync, rmSync } from 'node:fs'
+import { join } from 'node:path'
 import picomatch from 'picomatch'
 import {
   audit, bumpRepoFailure, claimByStatus, eventsForIncident, getIncident, getRepo,
@@ -17,6 +18,7 @@ import { execShell, now as ts, scanSecrets, tail, uid } from './util.js'
 import { ASK_INSTRUCTIONS, MAX_QUESTIONS, parseAsk, type Ask } from './ask.js'
 import { parseVerdict, reviewPrompt, type Verdict } from './review.js'
 import { describeSignature, label as reproLabel, MISSING_DECLARATION, parseDeclaration, REPRO_INSTRUCTIONS, reworkPrompt, signatureOf, stripTags, unmatched, type Declaration, type Repro } from './repro.js'
+import { attackLabel, attackSection, runAttack, stripAttackTags, type Attack } from './attack.js'
 import { ACTIVE_STATUSES, DIRECT_PUSH_NOTE, SELFTEST_REPO_ID } from './types.js'
 import type { EngineName, Incident, IncidentStatus, Repo, Run } from './types.js'
 
@@ -90,13 +92,14 @@ const SUMMARY_FORMAT = '完成后用中文做总结，写给没看代码的人�
 
 // 取引擎回复里的总结部分，用于通知
 function summaryOf(text: string): string {
-  const clean = stripTags(text).replace(/\*\*/g, '').trim()
+  const clean = stripAttackTags(stripTags(text)).replace(/\*\*/g, '').trim()
   const at = clean.lastIndexOf('原因：')
   return at >= 0 ? clean.slice(at, at + 800) : tail(clean, 600)
 }
 
 // 复现需要测试框架；自检的演示项目禁止改测试，不做复现
 const reproActive = (repo: Repo) => getSetting('repro_enabled') === '1' && !!repo.test_cmd.trim() && repo.id !== SELFTEST_REPO_ID
+const attackActive = (repo: Repo) => getSetting('attack_enabled') === '1' && !!repo.test_cmd.trim() && repo.id !== SELFTEST_REPO_ID
 
 function buildPrompt(inc: Incident, repo: Repo, engine: EngineName, canAsk: boolean): string {
   const events = eventsForIncident(inc.id, 3)
@@ -144,7 +147,7 @@ class NeedDecision extends Error {
 }
 
 // 审查出任何问题都算不通过，宁可多让人看一眼
-async function reviewChange(inc: Incident, repo: Repo, engine: EngineName, wt: string, diff: string, run: Run, repro: Repro | null): Promise<Verdict> {
+async function reviewChange(inc: Incident, repo: Repo, engine: EngineName, wt: string, diff: string, run: Run, repro: Repro | null, attack: Attack | null): Promise<Verdict> {
   const e = eventsForIncident(inc.id, 1)[0]
   try {
     const before = await git.snapshot(wt)
@@ -154,7 +157,7 @@ async function reviewChange(inc: Incident, repo: Repo, engine: EngineName, wt: s
       effort: getSetting('review_effort').trim() || getSetting('fix_effort').trim() || undefined,
       timeoutSec: Number(getSetting('fix_timeout_sec')) || 1800,
       title: `review ${inc.service} ${inc.id.slice(-8)}`,
-      prompt: reviewPrompt({ error: e?.message ?? inc.title, payload: e?.payload ?? '', diff, testCmd: repo.test_cmd, repro })
+      prompt: reviewPrompt({ error: e?.message ?? inc.title, payload: e?.payload ?? '', diff, testCmd: repo.test_cmd, repro, attack })
     })
     run.cost += r.cost
     run.tokens += r.tokens
@@ -166,6 +169,34 @@ async function reviewChange(inc: Incident, repo: Repo, engine: EngineName, wt: s
   } catch (err) {
     return { pass: false, errored: true, summary: `审查调用失败: ${err instanceof Error ? err.message : String(err)}`.slice(0, 600), issues: [] }
   }
+}
+
+// 对抗测试：攻击者另开会话（新会话，不带修复思路），只许新建测试文件
+async function attackChange(ctx: {
+  inc: Incident; repo: Repo; engine: EngineName; wt: string; diff: string; run: Run; repro: Repro | null
+  timeoutSec: number; log: (l: string) => void
+  fixer: (prompt: string) => Promise<{ text: string }>
+}): Promise<Attack> {
+  const { inc, repo, engine, wt, run } = ctx
+  const e = eventsForIncident(inc.id, 1)[0]
+  return runAttack({
+    wt, diff: ctx.diff, error: e?.message ?? inc.title, payload: e?.payload ?? '', testCmd: repo.test_cmd,
+    repro: ctx.repro, denyPaths: repo.deny_paths, timeoutSec: ctx.timeoutSec, log: ctx.log,
+    attacker: async prompt => {
+      const r = await runFix(engine, {
+        worktree: wt, runId: run.id, incidentId: inc.id, prompt,
+        model: getSetting('review_model').trim() || undefined,
+        effort: getSetting('review_effort').trim() || getSetting('fix_effort').trim() || undefined,
+        timeoutSec: Number(getSetting('fix_timeout_sec')) || 1800,
+        title: `attack ${inc.service} ${inc.id.slice(-8)}`
+      })
+      run.cost += r.cost
+      run.tokens += r.tokens
+      updateRun(run.id, { cost: run.cost, tokens: run.tokens })
+      return r
+    },
+    fixer: prompt => ctx.fixer(`${prompt}\n${SUMMARY_FORMAT}。`)
+  })
 }
 
 const NO_CHANGE_HINT = '如果核实后确认当前代码不需要修改（例如已经修复过，或问题出在配置、数据、环境上），不要硬改，在回复末尾输出 <no-change>依据</no-change>。'
@@ -212,7 +243,7 @@ async function processFix(inc: Incident): Promise<void> {
   const resume = prior ? pending! : null
   const run: Run = prior ? { ...prior, status: 'running' } : {
     id: uid('run'), incident_id: inc.id, status: 'running', worktree: '', session_id: '',
-    diff: '', test_output: '', log: '', cost: 0, tokens: 0, error: '', review: '', repro: '',
+    diff: '', test_output: '', log: '', cost: 0, tokens: 0, error: '', review: '', repro: '', attack: '',
     started_at: ts(), finished_at: null
   }
   if (prior) updateRun(run.id, { status: 'running', finished_at: null })
@@ -294,6 +325,8 @@ async function processFix(inc: Incident): Promise<void> {
     const reproOn = reproActive(repo)
     let repro: Repro | null = null
     let reproReworked = false
+    const attackOn = attackActive(repo)
+    let attack: Attack | null = null
     for (;;) {
       let staged: { diff: string; files: string[] }
       try {
@@ -313,6 +346,15 @@ async function processFix(inc: Incident): Promise<void> {
           continue
         }
         const gmsg = ge instanceof Error ? ge.message : String(ge)
+        // 对抗测试让改动超出护栏（行数上限、疑似密钥）时只是不提交这些测试，不让修复引擎为此返工
+        const prev = attack as Attack | null
+        if (prev?.files?.length && !/基线丢失|HEAD 无效/.test(gmsg)) {
+          for (const f of prev.files) rmSync(join(wt, f), { force: true })
+          attack = { ...prev, files: [], dropped: [...(prev.dropped ?? []), ...prev.files], reason: `${prev.reason}（测试没有提交：${gmsg}）` }
+          updateRun(run.id, { attack: JSON.stringify(attack) })
+          log(`[attack] 对抗测试触发护栏，不提交这些测试：${gmsg}`)
+          continue
+        }
         attempt++
         if (attempt > maxAttempts) throw ge
         if (/基线丢失|HEAD 无效/.test(gmsg)) {
@@ -360,10 +402,31 @@ async function processFix(inc: Incident): Promise<void> {
             continue
           }
         }
+        // 对抗测试只做一轮；之后测试文件或补修的改动要重新过护栏和验证
+        if (attackOn && !attack) {
+          setStatus(inc.id, 'reviewing')
+          log('[attack] 另开会话写对抗测试，专门找修复没覆盖到的情况…')
+          try {
+            attack = await attackChange({
+              inc, repo, engine, wt, diff: staged.diff, run, repro, timeoutSec: verifyTimeout, log,
+              fixer: async prompt => {
+                setStatus(inc.id, 'fixing')
+                result = await callEngine(prompt, result.sessionId)
+                return result
+              }
+            })
+          } catch (ae) {
+            if (ae instanceof NeedDecision) throw ae
+            attack = { status: 'errored', reason: `对抗测试出错：${ae instanceof Error ? ae.message : String(ae)}`.slice(0, 600) }
+          }
+          updateRun(run.id, { attack: JSON.stringify(attack) })
+          log(`[attack] ${attackLabel(attack)}：${attack.reason}`)
+          if (attack.status !== 'skipped') continue
+        }
         if (getSetting('review_enabled') !== '1') break
         setStatus(inc.id, 'reviewing')
         log('[review] 另开会话审查改动…')
-        verdict = await reviewChange(inc, repo, engine, wt, staged.diff, run, repro)
+        verdict = await reviewChange(inc, repo, engine, wt, staged.diff, run, repro, attack)
         updateRun(run.id, { review: JSON.stringify(verdict) })
         log(`[review] ${verdict.pass ? '通过' : '未通过'}：${verdict.summary}${verdict.issues.map(i => `\n  - ${i}`).join('')}`)
         // 有具体意见就让修复引擎返工一次；审查本身出错则没什么可返工的
@@ -391,10 +454,11 @@ async function processFix(inc: Incident): Promise<void> {
     const forge = forgeOf(repo)
     const approved = !verdict || verdict.pass
     const reproduced = !reproOn || repro?.status === 'reproduced'
-    // 直推主分支要同时满足：审查通过、配了测试命令（否则没有任何自动化验证兜底）、开启复现时确实复现了
-    const direct = repo.policy === 'direct' && approved && !!repo.test_cmd.trim() && reproduced
+    const undisputed = attack?.status !== 'disputed'
+    // 直推主分支要同时满足：审查通过、配了测试命令（否则没有任何自动化验证兜底）、开启复现时确实复现了、对抗测试没有争议
+    const direct = repo.policy === 'direct' && approved && !!repo.test_cmd.trim() && reproduced && undisputed
     if (repo.policy === 'direct' && !direct) {
-      const why = !approved ? 'AI 审查未通过' : !repo.test_cmd.trim() ? '仓库没有配置测试命令' : '没有复现出线上错误'
+      const why = !approved ? 'AI 审查未通过' : !repo.test_cmd.trim() ? '仓库没有配置测试命令' : !reproduced ? '没有复现出线上错误' : '对抗测试有争议'
       audit(inc.id, 'direct_downgraded', { note: `${why}，没有推到主分支，改为提交分支待人工合并` })
       log(`[push] ${why}，不直推主分支`)
     }
@@ -420,6 +484,7 @@ async function processFix(inc: Incident): Promise<void> {
             inc.decision?.hypothesis ? `- 根因假设: ${inc.decision.hypothesis}` : '',
             `- ${label} 会话: ${result.sessionId}`,
             repro ? `\n## 复现：${reproLabel(repro)}\n${repro.reason}${repro.command ? `\n\n复现命令：\`${repro.command}\`` : ''}${repro.files?.length ? `\n测试文件：${repro.files.map(f => `\`${f}\``).join('、')}` : ''}` : '',
+            attack ? attackSection(attack) : '',
             verdict ? `\n## AI 审查：${verdict.pass ? '通过' : '未通过'}\n${verdict.summary}${verdict.issues.map(i => `\n- ${i}`).join('')}` : '',
             '',
             repo.test_cmd.trim() ? '验证命令已通过。请人工审查后合并。' : '仓库没有配置测试命令，改动未经测试。请人工审查后合并。'

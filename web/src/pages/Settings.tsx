@@ -259,6 +259,15 @@ export default function Settings({ tick }: { tick: number }) {
         <div className="muted" style={{ fontSize: 12, marginBottom: 8 }}>
           复现不了不会阻止修复，只在 PR 和通知里标注「未复现」，并且不会直推主分支。核实不成立时会让 AI 修正一次。
         </div>
+        <Field label="对抗测试（仓库配了测试命令时生效）">
+          <select value={s.attack_enabled ?? '1'} onChange={e => set('attack_enabled', e.target.value)}>
+            <option value="1">开启（修复通过验证后，另派一个 AI 专门写测试找漏洞）</option>
+            <option value="0">关闭</option>
+          </select>
+        </Field>
+        <div className="muted" style={{ fontSize: 12, marginBottom: 8 }}>
+          攻击者只能新建测试文件。测试通过就随修复提交，作为回归测试；失败就交给修复引擎补修；补不好或修复引擎认为测试不对，就不提交这些测试，在 PR 里列为「有争议」，并且不会直推主分支。每次修复会多一轮 AI 调用。
+        </div>
         <div className="form-grid">
           <Field label="推送前 AI 审查">
             <select value={s.review_enabled ?? '1'} onChange={e => set('review_enabled', e.target.value)}>

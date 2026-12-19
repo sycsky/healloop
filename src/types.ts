@@ -99,6 +99,8 @@ export interface Run {
   review: string
   // 复现核实结论（JSON），未开启或未核实为空
   repro: string
+  // 对抗测试结论（JSON）
+  attack: string
   started_at: string
   finished_at: string | null
 }

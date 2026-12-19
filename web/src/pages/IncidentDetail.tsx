@@ -33,6 +33,29 @@ function ReproResult({ repro }: { repro: string }) {
   )
 }
 
+const ATTACK_TITLE: Record<string, string> = {
+  held: '没有攻破', found_and_fixed: '发现漏洞，已补修', disputed: '有争议，需要人判断', skipped: '没有写测试', errored: '没做成'
+}
+
+function AttackResult({ attack }: { attack: string }) {
+  const a = JSON.parse(attack) as {
+    status: string; reason: string; command?: string; files?: string[]; dropped?: string[]
+    findings?: string[]; snippets?: Record<string, string>; output?: string
+  }
+  const cls = a.status === 'held' || a.status === 'found_and_fixed' ? 'ok-text' : a.status === 'disputed' ? 'error-text' : 'warn-text'
+  return (
+    <div style={{ marginBottom: 8 }}>
+      <div className={cls}>对抗测试：{ATTACK_TITLE[a.status] ?? a.status}。{a.reason}</div>
+      {a.findings?.map((f, i) => <div key={i} className="muted">- {f}</div>)}
+      {a.command && <div className="muted mono" style={{ fontSize: 12 }}>命令：{a.command}{a.files?.length ? `　已提交：${a.files.join(', ')}` : ''}{a.dropped?.length ? `　未提交：${a.dropped.join(', ')}` : ''}</div>}
+      {Object.entries(a.snippets ?? {}).map(([f, c]) => (
+        <details key={f}><summary>未提交的测试 {f}</summary><pre className="pre-box">{c}</pre></details>
+      ))}
+      {a.output && <details><summary>{a.status === 'disputed' ? '补修后的运行输出' : '最初失败时的运行输出'}</summary><pre className="pre-box">{a.output}</pre></details>}
+    </div>
+  )
+}
+
 export default function IncidentDetail({ id, tick }: { id: string; tick: number }) {
   const [data, setData] = useState<Detail | null>(null)
   const [liveLogs, setLiveLogs] = useState<Record<string, string[]>>({})
@@ -161,6 +184,7 @@ export default function IncidentDetail({ id, tick }: { id: string; tick: number 
           extra={<span>{run.status} · tokens {run.tokens} · ${run.cost.toFixed(4)} · {fmtTime(run.started_at)}</span>}>
           {run.error && <div className="error-text" style={{ marginBottom: 8 }}>{run.error}</div>}
           {run.repro && <ReproResult repro={run.repro} />}
+          {run.attack && <AttackResult attack={run.attack} />}
           {run.review && <ReviewResult review={run.review} />}
           <div className="section-sub">实时日志</div>
           <pre className="pre-box">{(liveLogs[run.id]?.length ? liveLogs[run.id].join('\n') : run.log) || '（无日志）'}</pre>

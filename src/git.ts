@@ -42,6 +42,9 @@ async function git(args: string[], cwd?: string, secrets: string[] = []): Promis
   }
 }
 
+// 文件名列表用 -z 输出，文件名里有空格、中文也不会被转义
+const nulList = (out: string) => out.split('\0').filter(Boolean)
+
 // 分诊和修复可能同时拉同一个仓库，同一缓存仓库的 clone/fetch 排队执行，避免抢 git 锁
 const cacheLocks = new Map<string, Promise<unknown>>()
 
@@ -162,6 +165,19 @@ export async function withBaseSources<T>(wt: string, keep: string[], fn: () => P
     }
     if (contents().some((c, i) => c !== before[i])) throw new WorktreeNotRestored('复现核实后工作区没能还原成修复后的状态，已中止')
   }
+}
+
+// 对抗测试用：未跟踪的新文件（不含 .gitignore 忽略的）、相对暂存区被改动的已跟踪文件、从暂存区还原
+export async function untrackedFiles(wt: string): Promise<string[]> {
+  return nulList(await git(['-C', wt, 'ls-files', '-z', '--others', '--exclude-standard']))
+}
+
+export async function changedVsIndex(wt: string): Promise<string[]> {
+  return nulList(await git(['-C', wt, 'diff', '-z', '--name-only', '--no-renames']))
+}
+
+export async function restoreFromIndex(wt: string, files: string[]): Promise<void> {
+  if (files.length) await git(['--literal-pathspecs', '-C', wt, 'restore', '--worktree', '--', ...files])
 }
 
 // 工作区当前状态的快照，用来确认审查期间代码没被动过

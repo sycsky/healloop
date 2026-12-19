@@ -19,6 +19,7 @@ error log → dedup → triage model → coding engine → guardrails → build/
 - **Guardrails**: diff size limit, protected paths, secret scanning, concurrency and daily run/cost limits, global kill switch.
 - **Verification**: runs build, lint and test commands, and sends failures back to the engine for up to 3 rounds.
 - **Reproduce before fixing**: the AI first writes a test that reproduces the production error; healloop runs it against the code before and after the fix to check, and the PR says whether the error was reproduced.
+- **Adversarial tests**: after the fix passes, a second AI writes tests aimed at what the fix missed. If one fails, the fixing engine patches the gap, and the tests are committed with the fix.
 - **Delivery policy**: open a PR (recommended), notify only, or push to the default branch. Works with GitHub (including Enterprise), GitLab (including self-hosted) and Gitea / Forgejo.
 - **Chat notifications**: Feishu (Lark), DingTalk, WeCom, Slack and Discord, with links to approve a fix or answer the AI's question from the message.
 - **Repository skills**: per-repo investigation scripts (query logs or data) offered to the engine. The built-in assistant can write them for you.
@@ -184,11 +185,22 @@ If the check fails, the reason goes back to the AI for one correction. Problems 
 
 A failed reproduction does not block the fix; it only changes the labels. The PR and notifications say "reproduced" or "not reproduced" with the reason, and the direct-push policy only pushes to the main branch when the error was reproduced. It can be turned off in settings.
 
+### Adversarial tests
+
+After the fix passes verification and the reproduction check, a fresh session acts as an attacker. It had no part in the fix, and its only job is to write tests showing the fix is incomplete: other empty fields, boundary values, other callers of the changed function, or inputs that used to work and now break.
+
+- The attacker may only add test files. Changes to existing files are reverted, undeclared new files are deleted, and files under protected paths are not kept.
+- If its tests **pass** on the fixed code, the fix held. The tests are committed with the fix as regression tests.
+- If they **fail**, they go back to the fixing engine's original session to patch. The attacker's version of the test files always wins: if the fixing engine edits them, they are restored. If they pass after the patch, the result is "found a gap, patched" and the tests are committed.
+- If they still fail, or the fixing engine argues the expected behaviour is wrong (with `<dispute>`), the tests are not committed. The PR lists them as disputed, with their contents, for the AI review and a person to judge, and the direct-push policy pushes a branch for manual merge instead.
+
+The result appears in the PR, chat notifications and the incident page. It needs a test command on the repository and costs one more AI session per fix. It can be turned off in settings; the attacker uses the review model and effort settings.
+
 ### AI review before pushing
 
 After verification passes, a fresh read-only session reviews the change: is the root cause fixed, and are other callers affected. Concrete findings send the fix back for one rework; if it still fails (or the review itself errors), the PR title is marked and a chat notification is sent. Review can be turned off or given its own model in settings. Thinking effort can be set separately for fixing and review (empty = model default).
 
-The direct-push policy only pushes to the main branch when the review passes and the repository has a test command; otherwise it pushes a branch or opens a PR. AI review misses things and does not replace tests.
+The direct-push policy only pushes to the main branch when the review passes, the repository has a test command, the error was reproduced (when that check is on) and no adversarial test is disputed; otherwise it pushes a branch or opens a PR. AI review misses things and does not replace tests.
 
 ### Signing in to Claude Code from the dashboard
 
@@ -241,7 +253,7 @@ Read this before deploying.
 - **There is no sandbox.** The coding engine and your verification commands run as the user that runs healloop, with access to everything that user can read, including local credentials and the healloop data directory.
 - **Log content goes into the prompt.** Anyone who can call your webhook can influence the agent (prompt injection). Set an HMAC secret and keep webhook URLs private.
 - **Blocking git write commands is prefix matching**, not a security boundary.
-- **The reproduction command comes from the AI** and healloop runs it in the fix worktree, unsandboxed like your verify commands.
+- **The reproduction and adversarial test commands come from the AI** and healloop runs them in the fix worktree, unsandboxed like your verify commands.
 - **Only connect repositories you trust.** Engine settings in the repo (such as hooks under `.claude/`) and test scripts are executed.
 - Run it in a dedicated VM or container under a low-privilege account (the [Docker image](#docker) runs as a non-root user), scope access tokens to the repositories being fixed, protect the default branch, and use the PR policy.
 - It listens on localhost by default. Put it behind a TLS reverse proxy before exposing it.

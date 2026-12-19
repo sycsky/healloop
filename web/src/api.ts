@@ -33,7 +33,7 @@ export interface Incident {
 export interface Run {
   id: string; incident_id: string; status: string; worktree: string; session_id: string
   diff: string; test_output: string; log: string; cost: number; tokens: number
-  error: string; review: string; repro: string; started_at: string; finished_at: string | null
+  error: string; review: string; repro: string; attack: string; started_at: string; finished_at: string | null
 }
 
 export interface EventRow {
