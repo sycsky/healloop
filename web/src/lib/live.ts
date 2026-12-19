@@ -48,6 +48,7 @@ export function connectStream(qc: QueryClient, onChange: () => void): () => void
       timer = null
       void qc.invalidateQueries({ queryKey: ['incidents'] })
       void qc.invalidateQueries({ queryKey: ['stats'] })
+      void qc.invalidateQueries({ queryKey: ['overview'] })
       onChange()
     }, 400)
   }

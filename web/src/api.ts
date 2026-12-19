@@ -94,6 +94,26 @@ export interface IncidentPage {
 
 export interface Question { question: string; options: string[] }
 
+export interface DayOutcomes { date: string; fixed: number; active: number; attention: number; failed: number; skipped: number }
+
+export interface PeriodStats { created: number; fixed: number; needFix: number; medianFixMs: number | null; cost: number }
+
+export interface Overview {
+  days: number
+  series: DayOutcomes[]
+  current: PeriodStats
+  previous: PeriodStats | null
+  // 预算按 UTC 日统计，和后端的限额口径一致
+  today: { cost: number; budget: number }
+  attention: { incident: IncidentListItem; reason: string }[]
+  attentionTotal: number
+  waiting: number
+  active: { incident: IncidentListItem; since: string }[]
+  running: number
+  maxConcurrent: number
+  config: { repro: boolean; attack: boolean; review: boolean; mergeWebhook: boolean }
+}
+
 export interface IncidentDetail {
   incident: Incident
   events: EventRow[]

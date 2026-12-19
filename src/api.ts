@@ -33,6 +33,7 @@ import { runSkill } from './skills.js'
 import { rememberOrigin, testNotify } from './notify.js'
 import { addRules, deleteRule, learnFromMerge, MAX_RULE_LEN, updateRule } from './learn.js'
 import { buildPostmortem } from './postmortem.js'
+import { buildOverview } from './overview.js'
 import { getSelftest, startSelftest } from './selftest.js'
 import { SELFTEST_REPO_ID } from './types.js'
 import type { AppConfig, EventRow, Incident, Repo, Source, SourceKind } from './types.js'
@@ -87,6 +88,13 @@ export function createApp(cfg: AppConfig): Hono {
       costToday: costToday(),
       recent: listIncidents(null, 50).filter(i => i.repo_id !== SELFTEST_REPO_ID).slice(0, 8)
     })
+  })
+
+  // 概览：days 只接受 7 / 14 / 30；tz 是浏览器的 UTC 偏移（分钟，东八区为 480），按它切分「天」
+  app.get('/api/overview', c => {
+    const days = [7, 14, 30].includes(Number(c.req.query('days'))) ? Number(c.req.query('days')) : 14
+    const tz = Math.max(-840, Math.min(840, Math.round(Number(c.req.query('tz')) || 0)))
+    return c.json(buildOverview(days, tz))
   })
 
   app.get('/api/incidents', c => {

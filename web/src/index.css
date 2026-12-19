@@ -48,6 +48,14 @@
   --color-warn: #fbbf24;
   --color-bad: #f87171;
 
+  /* 图表里的处理结果。按堆叠顺序（已修复 → 处理中 → 待人工 → 失败）在深色底上做过色盲区分校验，
+     相邻两色不会混；跳过是背景信息，用灰色放在最上面 */
+  --color-viz-fixed: #16a34a;
+  --color-viz-active: #7b83ff;
+  --color-viz-attention: #d9880a;
+  --color-viz-failed: #d43838;
+  --color-viz-skipped: #63636b;
+
   --animate-pulse-ring: pulse-ring 1.6s ease-out infinite;
   @keyframes pulse-ring {
     from { box-shadow: 0 0 0 0 currentColor; }

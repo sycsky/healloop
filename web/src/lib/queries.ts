@@ -2,7 +2,8 @@ import { keepPreviousData, QueryClient, useMutation, useQuery, useQueryClient } 
 import { toast } from 'sonner'
 import {
   del, get, post, put,
-  type Health, type IncidentDetail, type IncidentGroup, type IncidentPage, type Repo, type Stats, type UpgradeInfo
+  type Health, type IncidentDetail, type IncidentGroup, type IncidentPage, type Overview, type Repo, type Selftest, type Source,
+  type Stats, type UpgradeInfo
 } from '../api.js'
 import { errorText } from './utils.js'
 
@@ -19,6 +20,31 @@ export const useStats = () => useQuery({ queryKey: ['stats'], queryFn: () => get
 export const useUpgrade = () => useQuery({ queryKey: ['upgrade'], queryFn: () => get<UpgradeInfo>('/api/upgrade'), staleTime: 10 * 60_000 })
 
 export const useRepos = () => useQuery({ queryKey: ['repos'], queryFn: () => get<Repo[]>('/api/repos'), staleTime: 60_000 })
+
+export const useSources = () => useQuery({ queryKey: ['sources'], queryFn: () => get<Source[]>('/api/sources'), staleTime: 60_000 })
+
+// 概览按浏览器所在时区切分「天」
+export const useOverview = (days: number) => useQuery({
+  queryKey: ['overview', days],
+  queryFn: () => get<Overview>(`/api/overview?days=${days}&tz=${-new Date().getTimezoneOffset()}`),
+  placeholderData: keepPreviousData
+})
+
+// 自检进行中每秒刷新一次步骤
+export const useSelftest = () => useQuery({
+  queryKey: ['selftest'],
+  queryFn: () => get<Selftest | null>('/api/selftest'),
+  refetchInterval: q => q.state.data?.running ? 1000 : false
+})
+
+export function useStartSelftest() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: () => post<Selftest>('/api/selftest'),
+    onSuccess: data => { qc.setQueryData(['selftest'], data) },
+    onError: e => { toast.error(errorText(e, '启动自检失败')) }
+  })
+}
 
 export interface InboxParams { group: IncidentGroup; q: string; service: string; repo: string; page: number }
 
