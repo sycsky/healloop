@@ -1,18 +1,16 @@
 <div align="center">
 
-<img src="docs/assets/banner.svg" alt="healloop — production errors in, verified pull requests out" width="100%" />
+<img src="docs/assets/hero-en.svg" alt="healloop: the 3 a.m. production error is a proven pull request by morning" width="100%" />
 
-# healloop
+<h3>You sleep. It fixes the bug.</h3>
 
-**Turn production errors into pull requests you'll actually merge.**
+healloop is an open-source, self-hosted auto-fix agent.<br/>
+It catches errors from Sentry, Prometheus, OpenTelemetry or GitHub Issues, **writes a test that reproduces each one, fixes it, then sends a second AI to attack the fix**.<br/>
+Only when all four gates pass does it open a pull request for you to merge.
 
-A log-driven auto-fix agent: it starts from a real error log or a GitHub issue, triages it, reproduces it, fixes it, verifies it, attacks its own fix, reviews the change — and hands you a pull request with the evidence attached.
-
-[![Reproduce first](https://img.shields.io/badge/%F0%9F%A7%AA-REPRODUCE%20FIRST-5b63f0?style=for-the-badge&logoColor=white)](docs/guide.en.md#reproduce-before-fixing)
-[![Adversarial tests](https://img.shields.io/badge/%E2%9A%94%EF%B8%8F-ADVERSARIAL%20TESTS-dc2626?style=for-the-badge&logoColor=white)](docs/guide.en.md#adversarial-tests)
-[![AI review](https://img.shields.io/badge/%F0%9F%94%8D-AI%20REVIEW-7c3aed?style=for-the-badge&logoColor=white)](docs/guide.en.md#ai-review-before-pushing)
-[![Guardrails](https://img.shields.io/badge/%F0%9F%9B%A1%EF%B8%8F-GUARDRAILS-d97706?style=for-the-badge&logoColor=white)](docs/guide.en.md#guardrails)
-[![Open source](https://img.shields.io/badge/%F0%9F%8C%B1-OPEN%20SOURCE-16a34a?style=for-the-badge&logoColor=white)](LICENSE)
+```bash
+npm install -g healloop && healloop
+```
 
 [![npm version](https://img.shields.io/npm/v/healloop?style=flat-square&label=npm&color=cb3837)](https://www.npmjs.com/package/healloop)
 [![npm downloads](https://img.shields.io/npm/dm/healloop?style=flat-square&label=downloads&color=3b82f6)](https://www.npmjs.com/package/healloop)
@@ -21,113 +19,140 @@ A log-driven auto-fix agent: it starts from a real error log or a GitHub issue, 
 [![Docker image](https://img.shields.io/badge/docker-ghcr.io-2496ED?style=flat-square&logo=docker&logoColor=white)](https://github.com/sycsky/healloop/pkgs/container/healloop)
 [![License](https://img.shields.io/badge/license-MIT-16a34a?style=flat-square)](LICENSE)
 
-[Quick start](#quick-start) · [Why healloop](#why-healloop) · [How it works](#how-it-works) · [Feature map](#feature-map) · [Full manual](docs/guide.en.md) · [中文](README.md)
+[Get started](#up-and-running-in-a-minute) · [Why trust it](#the-ai-saying-its-fixed-doesnt-count) · [What the PR looks like](#the-pull-request-you-wake-up-to) · [FAQ](#faq) · [Full manual](docs/guide.en.md) · [中文](README.md)
 
 </div>
 
-## Why healloop
+## One error, two nights
 
-> Most AI coding tools start when a human writes a prompt. healloop starts when production breaks — and only hands you changes that have been **proven** to work.
+|  | 😩 Before: you do it | 😴 Now: healloop does it |
+|---|---|---|
+| **Notice** | A 3 a.m. page wakes you up | Catches the error; the same error firing again and again is one incident, not a flood of pings |
+| **Assess** | Dig through logs, find the code, guess the cause | Triage decides to fix, skip or escalate, with a root-cause hypothesis |
+| **Reproduce** | Fake up data locally until something breaks | Writes a reproduction test and checks it fails on the old code **the same way production did** |
+| **Fix** | Patch, add tests, wait for CI | Runs your build, lint and tests; when they fail, the output goes straight back for another pass |
+| **Hunt for gaps** | Hope you didn't miss an edge case | A second AI writes tests to break the fix; if it does, the fix gets patched |
+| **Hand off** | Chase someone for review, bleary-eyed | A card in your team chat, a pull request with the evidence attached, one click to merge |
 
-- **Reproduce first, fix second.** Before touching application code, the AI must write a test that reproduces the production error. After the fix, healloop swaps the application code back to the old version and runs it again to confirm the test fails for the same reason. The AI saying "it's fixed" doesn't count.
-- **Adversarial tests: it attacks its own fix.** Once the fix passes, a second AI that had no part in the fix writes tests trying to prove the fix is incomplete. If it breaks through, the fix is patched and the tests are committed with it as permanent regression tests.
-- **Guardrails and gates, safe by default.** Diff size limit, protected paths, secret scanning, concurrency and daily cost caps, a global kill switch. PRs are the default; a direct push must pass verification, reproduction, adversarial tests and AI review.
-- **Gets smarter about your repo.** Every edit you make to an AI pull request is distilled into repository fix rules on merge; approve them and later fixes follow them. Investigation scripts become repository skills.
-- **Approve from chat.** Feishu (Lark), DingTalk, WeCom, Slack and Discord cards let you confirm a fix or pick an option to answer the AI's question without walking back to your desk.
+## The AI saying it's fixed doesn't count
 
-> [!TIP]
-> **Start with one command**: `npm install -g healloop && healloop`, then open http://127.0.0.1:8787. No repo or logs yet? Configure a model and hit 「开始自检」 (self-test): healloop generates a demo project with a bug and runs the whole triage → fix → verify → push pipeline on its own.
+Most AI coding tools start when a human writes a prompt and stop when the AI says it's done. healloop starts from **an error that actually happened in production**, and every fix has to get through four gates. Fail any of them, and the fix goes back for another pass with the reason attached.
 
-## How it works
+<img src="docs/assets/flow-en.svg" alt="healloop pipeline: an error comes in, is deduplicated and triaged, reproduced with a test, fixed, put through four gates (checks, reproduction check, adversarial tests, AI review) and shipped; failing any gate sends it back to the fix with the reason" width="100%" />
 
-```mermaid
-flowchart LR
-    A["Logs / Issues"] --> B["Dedup · Triage"]
-    B -- "worth fixing" --> C["Write reproduction test"]
-    B -- "skip / escalate" --> N["Notify · wait for human"]
-    C --> D["Coding engine fixes"]
-    D --> E["Guardrails · build · lint · test"]
-    E -- "failed, retry up to 3 rounds" --> D
-    E -- "passed" --> F["Repro check · adversarial tests · AI review"]
-    F --> G["PR / direct push / notify only"]
-    G --> H["Postmortem · learned rules"]
-```
+<table>
+<tr>
+<td width="50%" valign="top">
 
-1. **In** — native webhooks for Sentry, Prometheus Alertmanager / Grafana alerts and the OpenTelemetry Collector, GitHub Issues, or custom JSON; repeated errors are merged so nothing is fixed or notified twice.
-2. **Right** — triage decides whether the error is worth fixing; the coding engine (OpenCode or Claude Code) reproduces it first; failed build, lint or test output goes back to the engine automatically; then the reproduction check, adversarial tests and an independent AI review.
-3. **Out** — open a PR, notify, or push straight to the default branch; a direct push rebases onto new commits and hands conflicts to the AI to merge, then re-runs your checks; a one-click postmortem closes the loop.
+### ✅ Checks
 
-> [!NOTE]
-> Reproduction, adversarial tests, review findings, AI cost — every result is written into the PR description, chat notifications and the incident page, so there is evidence to audit.
+Runs your repository's own build, lint and test commands, in that order. When one fails, the output goes back to the coding engine as-is for another attempt, up to 3 rounds.
 
-## Feature map
+</td>
+<td width="50%" valign="top">
 
-### From one error
+### 🧪 Reproduction check
 
-- **Log ingestion**: native webhooks for **Sentry**, **Prometheus Alertmanager / Grafana alerts** and the **OpenTelemetry Collector**, plus custom JSON (batching, field mapping, HMAC verification). Repeated errors are merged automatically.
-- **GitHub Issues too**: accept only issues with a trigger label, require approval first, and choose which types (bug / feature request / other) go through. Progress is written to one status comment on the issue; the issue is closed once fixed.
-- **Two coding engines**: OpenCode or Claude Code, using your local login or a separate API key.
-- **Triage**: any OpenAI-compatible model or the Jev decision model chooses fix / skip / escalate. Without one, everything is escalated and you can start a fix by hand.
+Before touching application code, the AI has to write a test that reproduces the error. healloop doesn't take its word for it: it swaps the application code back to the pre-fix version and runs the test, which **must fail**, with the exception type, error message and failing file matching production. On the fixed code, it **must pass**.
 
-### A closed loop of proof
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
 
-- **Reproduce before fixing**: the AI first writes a test that reproduces the production error; healloop runs it against the code before and after the fix to check, and the PR says whether the error was reproduced.
-- **Verification and auto-retry**: runs build, lint and test commands, and sends failures back to the engine for up to 3 rounds.
-- **Adversarial tests**: after the fix passes, a second AI writes tests aimed at what the fix missed. If one fails, the fixing engine patches the gap, and the tests are committed with the fix.
-- **AI review before pushing**: a fresh read-only session checks whether the root cause is fixed and whether other callers are affected; concrete findings send the fix back for one rework.
-- **Guardrails**: diff size limit, protected paths, secret scanning, concurrency and daily run/cost limits, global kill switch.
-- **Delivery policy**: open a PR (recommended), notify only, or push to the default branch. A direct push rebases onto new commits and lets the AI merge conflicts; if the AI can't merge or a check fails, it opens a PR instead. A failed push can be retried alone.
-- **Code hosts**: GitHub (including Enterprise), GitLab (including self-hosted), Gitea / Forgejo.
+### ⚔️ Adversarial tests
 
-### More than bug fixes
+Once the fix gets through, a fresh AI that **had no part in the fix** gets one job: write tests proving the fix is incomplete, such as empty fields, boundary values or other callers. If it breaks the fix, the fix gets patched, and those tests ship with it as permanent regression tests.
 
-- **Requirements**: file one with "New requirement" on the incidents page, or have the assistant help you pin it down. Requirements skip triage and go through the same pipeline, then open a PR for you to merge — never a direct push.
-- **Postmortems**: one click turns the incident record into a postmortem (impact, root cause, timeline, verification, prevention, follow-ups) you can copy or download as Markdown, without calling the AI.
-- **Assistant**: view and operate healloop from a chat panel — look into incidents, fix again, file requirements, change repositories and log sources, add fix rules, change settings, write skills. Anything that changes something shows an approval card first; secrets are never sent to the model.
+</td>
+<td width="50%" valign="top">
 
-### A pleasure to run
+### 🔍 Independent review
 
-- **Learning from your edits**: when you change an AI pull request before merging it, healloop works out the repository's conventions from your edits; once you approve them, later fixes, reviews and adversarial tests follow them.
-- **Repository skills**: per-repo investigation scripts (query logs or data) offered to the engine, and the assistant can write them for you.
-- **Chat notifications and approvals**: Feishu, DingTalk, WeCom, Slack and Discord; approve a fix or answer the AI's question right from the card.
-- **Sign in to Claude Code in the browser**: when the server's Claude Code login expires, sign in again from the dashboard without logging in to the server.
-- **Self-test**: without a repository or log source, generate a demo project with a bug and run the whole pipeline.
-- **In-console upgrades**, English and Chinese UI, light and dark themes, ⌘K command palette.
+A new read-only session reviews the change: is the root cause really gone? Does it break other callers? Specific concerns send the fix back for one more pass; if it still fails, the PR title says so.
 
-## Quick start
+</td>
+</tr>
+</table>
 
-**Requirements**: Node.js 22.13+, git, and the `opencode` or `claude` CLI signed in or with an API key; pull requests need an access token for your code host.
+> [!IMPORTANT]
+> **Guardrails are on by default**: a diff size limit, protected paths, secret scanning, a concurrency limit, daily fix and cost budgets, and a global kill switch. By default healloop **opens a pull request and waits for you**. Even if you pick direct push, it only pushes when the review passed, a test command is configured, the error was reproduced and the adversarial tests aren't disputed. Otherwise it falls back to a pull request.
 
-### Option 1: npm
+## The pull request you wake up to
+
+The reproduction, adversarial test and review results are written into the PR description, and they also show up in chat notifications and on the incident page. You don't have to trust the AI. You just read the evidence.
+
+<table>
+<tr>
+<td>
+
+<sub>Example: what healloop writes into the PR description when it fixes the built-in self-test's demo project (the AI's wording differs every run)</sub>
+
+Automated fix for incident `inc_7f3a2c`
+
+- Service: order-service
+- Error: TypeError: Cannot read properties of undefined (reading 'discount')
+- Events so far: 37
+- Suspected root cause: `orderSummary` assumes every order has a `coupon` and reads `coupon.discount` directly, so orders without one crash
+
+**Reproduction: Reproduced**<br/>
+Fails before the fix the same way production does (exception type TypeError, the error message, failing file src/cart.js); passes after the fix<br/>
+Reproduction command: `node --test test/repro-missing-coupon.test.js`
+
+**Adversarial tests: Gap found and fixed**<br/>
+An order with `coupon: {}` (a coupon object with no `discount`) produced a total of `NaN`. The fix now handles it.<br/>
+Tests committed with the fix: `test/attack-coupon-edge.test.js`
+
+**AI review: passed**<br/>
+The root cause was direct access to the optional `coupon` field. The fix handles the missing value at the entry point, leaves totals with a coupon unchanged, and doesn't affect other callers of `orderSummary`.
+
+The check commands passed. Please review before merging.
+
+</td>
+</tr>
+</table>
+
+## Up and running in a minute
+
+**You need**: Node.js 22.13+, git, and the `claude` or `opencode` CLI, signed in (or just an API key). To open pull requests automatically, also have an access token for your code host.
 
 ```bash
 npm install -g healloop
 healloop
 ```
 
-### Option 2: Docker
+Open http://127.0.0.1:8787 and sign in with the admin password printed in the terminal.
 
-The image includes git, OpenCode and Claude Code; config, database, repository cache and engine logins all live in the `/data` volume:
+> [!TIP]
+> **Not sure which repo to connect yet? Watch it fix one first.** Pick a coding engine in Settings, then click **Run self-test** on the Overview page. healloop generates a demo project with a bug, sends a simulated production error, and runs the real pipeline: triage → fix → verify → review → push. None of your repositories are touched; it does call your model for real, which costs a little.
+
+<details>
+<summary><b>Run with Docker</b> (the image ships with git, Claude Code and OpenCode)</summary>
+
+```bash
+docker run -d --name healloop -p 127.0.0.1:8787:8787 -v healloop-data:/data ghcr.io/sycsky/healloop:latest
+docker logs healloop   # shows the generated admin password on first start
+```
+
+Or use the compose file in the repo:
 
 ```bash
 git clone https://github.com/sycsky/healloop.git && cd healloop
 docker compose up -d
-docker compose logs healloop   # shows the generated admin password
 ```
 
-Or run the published image directly:
+Configuration, the database, repository caches and engine logins all live in the `/data` volume. Set `HEALLOOP_PASSWORD` before the first start to choose the admin password.
 
-```bash
-docker run -d --name healloop -p 127.0.0.1:8787:8787 -v healloop-data:/data ghcr.io/sycsky/healloop:latest
-```
+</details>
 
-The first start generates a config file and prints the admin password. Open http://127.0.0.1:8787; set `HEALLOOP_PASSWORD` before the first start to choose the password.
+<details>
+<summary><b>Connect your first real error</b> (three steps)</summary>
 
-### Feed it your first error
+1. **Settings**: pick a coding engine, save, then click **Test connection**. Add a triage model and a code host token if you need them.
+2. **Repositories**: add the Git URL, bind service names, fill in the test command.
+3. **Log sources**: create a log source and follow the setup instructions on the page. The URL and token are already filled in.
 
-1. **Settings**: pick the coding engine, save, then test the connection. Add the triage model and GitHub token if needed.
-2. **Repositories**: add a git URL, bind service names, set the test command.
-3. **Log sources**: create one, pick its type and save, then follow the setup guide on the page — URL and token are already filled in. For custom JSON, send errors from your service:
+With custom JSON, have your services push their error logs:
 
 ```bash
 curl -X POST http://127.0.0.1:8787/api/webhook/<token> \
@@ -135,9 +160,11 @@ curl -X POST http://127.0.0.1:8787/api/webhook/<token> \
   -d '{"service":"order-api","level":"error","message":"TypeError: ...","stack":"..."}'
 ```
 
-If the source has a secret, send `X-Signature: sha256=<HMAC-SHA256(secret, body)>`.
+If the log source has a secret, send the header `X-Signature: sha256=<HMAC-SHA256(secret, body)>`.
 
-## Integrations
+</details>
+
+## Plugs into the tools you already use
 
 <div align="center">
 
@@ -159,54 +186,155 @@ If the source has a secret, send `X-Signature: sha256=<HMAC-SHA256(secret, body)
 
 </div>
 
-| Category | Supported |
+| | Supported |
 |---|---|
-| Log sources | **Sentry** · **Prometheus Alertmanager / Grafana** · **OpenTelemetry Collector** · **GitHub Issues** · custom JSON (batching, field mapping, HMAC) |
-| Code hosts | **GitHub** (incl. Enterprise) · **GitLab** (incl. self-hosted) · **Gitea / Forgejo** |
-| Chat | **Feishu (Lark)** · **DingTalk** · **WeCom** · **Slack** · **Discord** (approve and answer from cards) |
-| Coding engines | **OpenCode** · **Claude Code** (local login or separate API key) |
-| Triage model | any **OpenAI-compatible** endpoint · **Jev** decision model |
+| **Where errors come from** | Sentry · Prometheus Alertmanager / Grafana alerts · OpenTelemetry Collector · GitHub Issues · custom JSON (batching, field mapping, HMAC signatures) |
+| **Who writes the fix** | Claude Code · OpenCode (reuse the local login, or a separate API key) |
+| **Who triages** | Any OpenAI-compatible model · the Jev decision model (without one, everything is escalated to a human) |
+| **Where PRs go** | GitHub (incl. Enterprise) · GitLab (incl. self-managed) · Gitea / Forgejo |
+| **Where messages go** | Feishu (Lark) · DingTalk · WeCom · Slack · Discord (approve and answer the AI's questions right in the card) |
 
-Only errors open incidents — resolved alerts and logs below ERROR are ignored. Detailed setup for every platform is in [Monitoring integrations](docs/guide.en.md#monitoring-integrations).
+GitHub Issues work as an error source too: accept only issues with a trigger label, require human approval first, or limit the issue types. Progress is written back into a single status comment, and the issue is closed once the fix lands. Setup for each platform is in [Monitoring integrations](docs/guide.en.md#monitoring-integrations).
+
+## More than bug fixes
+
+<table>
+<tr>
+<td width="33%" valign="top">
+
+**📚 Learns your repo**
+
+Every edit you make to an AI pull request is distilled into fix rules for that repository when it merges. Approve them, and later fixes, reviews and adversarial tests follow them.
+
+</td>
+<td width="33%" valign="top">
+
+**💬 Approve from chat**
+
+Cards in Feishu, DingTalk, WeCom, Slack and Discord: confirm a fix with a button, or answer the AI's question by picking an option, without going back to your desk.
+
+</td>
+<td width="33%" valign="top">
+
+**📝 Feature requests, too**
+
+File a requirement on the incidents page, or let the AI assistant help you write it up. It runs through the same pipeline and ends in a PR for you to merge, never a direct push.
+
+</td>
+</tr>
+<tr>
+<td width="33%" valign="top">
+
+**🧰 Repository skills**
+
+Give each repository investigation scripts (query logs, query data) so fixes start from evidence instead of guessing from one error line. The AI can write the scripts for you.
+
+</td>
+<td width="33%" valign="top">
+
+**📋 One-click postmortems**
+
+Generate a report straight from the incident history: impact, root cause, timeline, verification, prevention, follow-ups. Copy it or download Markdown. No AI call involved.
+
+</td>
+<td width="33%" valign="top">
+
+**🤖 AI assistant**
+
+Chat to look up incidents, re-run fixes, change repositories and log sources, or write skills. Anything that changes something asks for confirmation first, and secrets never go to the model.
+
+</td>
+</tr>
+</table>
+
+Also: a ⌘K command palette · Chinese and English UI · light and dark themes · sign Claude Code back in from the browser · one-click upgrades from the dashboard.
 
 ## Security
 
 > [!WARNING]
-> healloop really edits code and runs commands, and **there is no sandbox**. Read this before deploying.
+> healloop really changes code and runs commands, and it has **no sandbox**. Read this section before you deploy it.
 
-- **No sandbox**: the coding engine, verification commands, reproduction and adversarial test commands, and the assistant all run as the user that runs healloop, with access to everything that user can read — including local credentials and the healloop data directory.
-- **Prompt injection**: log content goes into the prompt, so anyone who can call your webhook can influence the agent. Set an HMAC secret and keep webhook URLs private.
-- **Anyone can file a GitHub issue**: on public repositories keep approval on or set a trigger label, and read each issue before approving it.
-- **Only connect repositories you trust**: engine settings in the repo (such as hooks under `.claude/`) and test scripts are executed; learned rules shape every later fix, so new rules wait for your approval.
-- **Tighten permissions**: scope access tokens to the repositories being fixed, protect the default branch, and use the PR policy. Run it in a dedicated VM or container under a low-privilege account (the Docker image runs as non-root).
-- **Exposing it**: it listens on localhost by default. Put it behind a TLS reverse proxy and use a strong password (failed logins are rate limited).
+- **Everything runs as the system user running healloop**: the coding engine, check commands, reproduction and adversarial tests, and the AI assistant can all read and write whatever that user can. Run it in a separate VM or container under a low-privilege account (the Docker image runs as non-root).
+- **Logs end up in prompts**: anyone who can reach a webhook can influence the AI. Give log sources an HMAC secret and keep webhook URLs private; for issue sources on public repositories, keep human approval or a trigger label on.
+- **Only connect repositories you trust**: engine configuration in the repo (such as hooks under `.claude/`) and test scripts get executed.
+- **Keep permissions tight**: scope access tokens to the repositories you want fixed, protect the default branch, and use the pull request policy.
+- **Put TLS in front of it**: it listens on localhost by default. If you expose it, put it behind a TLS reverse proxy and use a strong password.
 
-The full list of caveats is in [Full manual · Security](docs/guide.en.md#security).
+The full list of boundaries and caveats is in [Full manual · Security](docs/guide.en.md#security).
 
-## Full manual
+## FAQ
 
-Detailed configuration, rules and edge cases live in [docs/guide.en.md](docs/guide.en.md) ([中文](docs/guide.md)):
+<details>
+<summary><b>Will it break my code?</b></summary>
 
-| Topic | Where to look |
+By default it only opens pull requests; whether code reaches your default branch is up to you. Every change has to pass your build, lint and tests, then the reproduction check, adversarial tests and an independent review. Guardrails block changes that exceed the diff size limit, touch protected paths or look like they contain secrets. Protect your default branch as well.
+
+</details>
+
+<details>
+<summary><b>Which languages and stacks does it support?</b></summary>
+
+It doesn't care about the language. Claude Code or OpenCode writes the code, and verification runs your repository's own build, lint and test commands. Any project whose tests run from the command line works; the reproduction check and adversarial tests need a test command.
+
+</details>
+
+<details>
+<summary><b>What if my repository has no tests?</b></summary>
+
+It can still fix things, but the reproduction check and adversarial tests need a test command to run. Those pull requests say the change is untested, and they are never pushed directly to the default branch.
+
+</details>
+
+<details>
+<summary><b>Where do my code and logs go?</b></summary>
+
+healloop is self-hosted and keeps its data on your machine (`~/.healloop` by default, configurable with `HEALLOOP_HOME`). It sends no usage data anywhere. Apart from checking for new versions with `npm view`, it only talks to services you configure: the coding engine and triage model see the relevant logs and code, your code host receives pull requests, and your team chat receives progress updates.
+
+</details>
+
+<details>
+<summary><b>What does it cost?</b></summary>
+
+healloop itself is free under the MIT license. The cost is your own model usage: every fix's cost is recorded on the incident page, and you can set a daily cost budget and a per-repository daily fix limit so it stops when it hits them.
+
+</details>
+
+<details>
+<summary><b>How is this different from just using Claude Code or OpenCode?</b></summary>
+
+They are healloop's coding engines. healloop does everything around the engine: ingesting logs, deduplication, triage, the reproduction check, adversarial tests, independent review, pull requests, chat notifications, learning your conventions and writing postmortems. Claude Code is a great knife; healloop is the process and guardrails that let it work on its own at 3 a.m. without causing trouble.
+
+</details>
+
+<details>
+<summary><b>Will it try to fix errors that aren't worth fixing?</b></summary>
+
+No. Only error-level logs create incidents, and resolved alerts are ignored. The triage model decides whether to fix, skip or escalate. Without a triage model, everything is escalated to a human, and you can start a fix by hand at any time.
+
+</details>
+
+## Docs
+
+Detailed configuration, rules and edge cases are in the **[full manual](docs/guide.en.md)** ([中文](docs/guide.md)):
+
+| To learn about | Read |
 |---|---|
-| Setting up Sentry / Alertmanager / OTLP / GitHub Issues and how each is verified | [Monitoring integrations](docs/guide.en.md#monitoring-integrations) |
-| Trigger label, approval, type scope, status comments for issues | [GitHub Issues](docs/guide.en.md#github-issues) |
-| How repeated errors merge and when a new incident opens | [How repeated errors are merged](docs/guide.en.md#how-repeated-errors-are-merged) |
-| Closing incidents on merge, learning from your edits | [Closing incidents when a PR is merged](docs/guide.en.md#closing-incidents-when-a-pr-is-merged) |
-| Reproduction checks, adversarial test boundaries, AI review, delivery policy | [Fix pipeline](docs/guide.en.md#fix-pipeline) |
-| Chat channel setup, approving and answering from messages | [Notifications and collaboration](docs/guide.en.md#notifications-and-collaboration) |
-| What a postmortem contains, what the assistant can do | [Getting smarter over time](docs/guide.en.md#getting-smarter-over-time) |
-| Self-test, browser sign-in for Claude Code, console upgrades, environment variables | [Operations](docs/guide.en.md#operations) |
-| Development, debugging and releasing | [Development and releasing](docs/guide.en.md#development-and-releasing) |
+| Connecting Sentry / Alertmanager / OTLP / GitHub Issues | [Monitoring integrations](docs/guide.en.md#monitoring-integrations) · [GitHub Issues](docs/guide.en.md#github-issues) |
+| How repeated errors are merged, closing incidents when PRs merge | [How repeated errors are merged](docs/guide.en.md#how-repeated-errors-are-merged) · [Closing incidents when a PR is merged](docs/guide.en.md#closing-incidents-when-a-pr-is-merged) |
+| How reproduction is judged, adversarial test limits, AI review, push policies | [Fix pipeline](docs/guide.en.md#fix-pipeline) |
+| Chat notification setup, approving and answering in messages | [Notifications and collaboration](docs/guide.en.md#notifications-and-collaboration) |
+| Learning from your edits, repository skills, postmortems, the AI assistant | [Getting smarter over time](docs/guide.en.md#getting-smarter-over-time) |
+| Docker, self-test, signing in Claude Code, upgrades, environment variables | [Operations](docs/guide.en.md#operations) |
 
-## Development
+## Contributing
 
 ```bash
-npm run dev        # backend with reload + UI at http://127.0.0.1:5173
+npm install && npm --prefix web install
+npm run dev        # backend hot reload + frontend at http://127.0.0.1:5173
 npm run typecheck
 ```
 
-Run from source: `npm install && npm --prefix web install && npm run build && npm start`. The assistant's healloop tools do not work in dev mode; use `npm run build && npm start`.
+Run from source with `npm run build && npm start`. The AI assistant's healloop tools aren't available in dev mode; build and start to use them. The release process is in [Development and releasing](docs/guide.en.md#development-and-releasing).
 
 ## License
 
@@ -216,6 +344,7 @@ Run from source: `npm install && npm --prefix web install && npm run build && np
 
 <div align="center">
 
-If healloop saves you one 3 a.m. page — give it a **Star**, or drop your first production error on it.
+**If healloop saves you from even one 3 a.m. page, give it a ⭐ Star.**<br/>
+<sub>Or hand it the first error in your repo right now.</sub>
 
 </div>

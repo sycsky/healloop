@@ -1,18 +1,16 @@
 <div align="center">
 
-<img src="docs/assets/banner.svg" alt="healloop — 把线上报错变成修好的 PR" width="100%" />
+<img src="docs/assets/hero-zh.svg" alt="healloop：凌晨三点的报错，醒来时已是一张证据齐全的 PR" width="100%" />
 
-# healloop
+<h3>你睡觉，它修 Bug。</h3>
 
-**把线上报错，变成等你点 Merge 的 PR。**
+healloop 是一个开源、自托管的自动修复 Agent。<br/>
+它接住 Sentry、Prometheus、OpenTelemetry 或 GitHub Issue 里的错误，**先写测试复现，再修复，再派另一个 AI 专门攻击这次修复**。<br/>
+四道关都过了，才开一张 PR 等你点 Merge。
 
-日志驱动的自动修复 Agent：从线上错误日志或 GitHub Issue 出发，自动分诊、复现、修复、验证、对抗测试、审查，最后把一张有据可查的 PR 送到你面前。
-
-[![Reproduce first](https://img.shields.io/badge/%F0%9F%A7%AA-REPRODUCE%20FIRST-5b63f0?style=for-the-badge&logoColor=white)](docs/guide.md#先复现再修复)
-[![Adversarial tests](https://img.shields.io/badge/%E2%9A%94%EF%B8%8F-ADVERSARIAL%20TESTS-dc2626?style=for-the-badge&logoColor=white)](docs/guide.md#对抗测试)
-[![AI review](https://img.shields.io/badge/%F0%9F%94%8D-AI%20REVIEW-7c3aed?style=for-the-badge&logoColor=white)](docs/guide.md#推送前-ai-审查)
-[![Guardrails](https://img.shields.io/badge/%F0%9F%9B%A1%EF%B8%8F-GUARDRAILS-d97706?style=for-the-badge&logoColor=white)](docs/guide.md#护栏)
-[![Open source](https://img.shields.io/badge/%F0%9F%8C%B1-OPEN%20SOURCE-16a34a?style=for-the-badge&logoColor=white)](LICENSE)
+```bash
+npm install -g healloop && healloop
+```
 
 [![npm version](https://img.shields.io/npm/v/healloop?style=flat-square&label=npm&color=cb3837)](https://www.npmjs.com/package/healloop)
 [![npm downloads](https://img.shields.io/npm/dm/healloop?style=flat-square&label=downloads&color=3b82f6)](https://www.npmjs.com/package/healloop)
@@ -21,113 +19,140 @@
 [![Docker image](https://img.shields.io/badge/docker-ghcr.io-2496ED?style=flat-square&logo=docker&logoColor=white)](https://github.com/sycsky/healloop/pkgs/container/healloop)
 [![License](https://img.shields.io/badge/license-MIT-16a34a?style=flat-square)](LICENSE)
 
-[快速开始](#快速开始) · [为什么是 healloop](#为什么是-healloop) · [工作原理](#工作原理) · [功能地图](#功能地图) · [完整手册](docs/guide.md) · [English](README.en.md)
+[一分钟跑起来](#一分钟跑起来) · [凭什么信它](#ai-说修好了不算数) · [PR 长什么样](#你会收到这样一张-pr) · [常见问题](#常见问题) · [完整手册](docs/guide.md) · [English](README.en.md)
 
 </div>
 
-## 为什么是 healloop
+## 一个报错，两种夜晚
 
-> 大多数 AI 编程工具从「人写提示词」开始。healloop 从**线上真实发生的错误**开始——而且只把**被证明修好了**的改动交给你。
+|  | 😩 以前：你自己来 | 😴 现在：交给 healloop |
+|---|---|---|
+| **发现** | 凌晨三点被告警吵醒 | 接住报错；同一个错误反复出现只算一个事件，不重复打扰 |
+| **判断** | 翻日志、找代码、猜根因 | 分诊决定修复、跳过还是转人工，并给出根因假设 |
+| **复现** | 在本地凑数据，试上半天 | 先写复现测试，并核实它在旧代码上和线上**以同样的方式**失败 |
+| **修复** | 改代码、补测试、等 CI | 修完跑构建、Lint、测试，挂了就带着报错自动返修 |
+| **查漏** | 祈祷没漏掉边界情况 | 另一个 AI 专门写测试攻击这次修复，攻破了就补 |
+| **交付** | 顶着黑眼圈找人 review | 群里收到一张卡片，PR 里证据齐全，你只需要点 Merge |
 
-- **先复现，再修复。** 改动业务代码之前，AI 必须先写一个能复现线上错误的测试；修复后 healloop 把业务代码换回旧版本再跑一次，独立核实测试确实因同样的错误而失败。AI 说自己修好了不算数。
-- **对抗测试，自己打自己。** 修复通过后，另派一个没参与修复的 AI 专门找茬，写测试证明这次修复还有漏洞。攻破了就返修，测试随修复一起提交，变成永久的回归测试。
-- **护栏与门禁，默认安全。** 改动行数上限、禁改路径、密钥扫描、并发与每日成本上限、全局停机开关；默认开 PR，直推主分支必须同时通过验证、复现、对抗测试和 AI 审查。
-- **越用越懂你的仓库。** 你在 AI 的 PR 上做的每一次修改，合并时都会被总结成这个仓库的修复规范，你确认后用于以后的修复；排查脚本也可以沉淀成仓库技能。
-- **在群里就能批。** 飞书、钉钉、企业微信、Slack、Discord 卡片直达：点按钮确认修复、选一个选项回答 AI 的提问，不用回到电脑前。
+## AI 说修好了，不算数
 
-> [!TIP]
-> **一条命令开始**：`npm install -g healloop && healloop`，打开 http://127.0.0.1:8787。还没接仓库和日志？配好模型后在仪表盘点「开始自检」，healloop 会生成一个带 bug 的演示项目，自己走完分诊 → 修复 → 验证 → 推送的全流程。
+大多数 AI 编程工具从「人写提示词」开始，以「AI 说完成了」结束。healloop 从**线上真实发生的错误**开始，每一次修复都要闯过四道关；任何一关没过，都会带着失败原因退回去重修。
 
-## 工作原理
+<img src="docs/assets/flow-zh.svg" alt="healloop 修复流水线：报错进来，去重分诊，写复现测试，修复，过四道关（验证、复现核实、对抗测试、AI 审查），交付；任何一关没过就带着原因返修" width="100%" />
 
-```mermaid
-flowchart LR
-    A["日志 / Issue"] --> B["去重 · 分诊"]
-    B -- "值得修" --> C["写复现测试"]
-    B -- "跳过 / 转人工" --> N["通知 · 等待人工"]
-    C --> D["编码引擎修复"]
-    D --> E["护栏 · 构建 · Lint · 测试"]
-    E -- "未通过，返修（最多 3 轮）" --> D
-    E -- "通过" --> F["复现核实 · 对抗测试 · AI 审查"]
-    F --> G["开 PR / 直推 / 仅通知"]
-    G --> H["事故复盘 · 沉淀规范"]
-```
+<table>
+<tr>
+<td width="50%" valign="top">
 
-1. **进得来** — Sentry、Prometheus Alertmanager / Grafana、OpenTelemetry Collector、GitHub Issues、自定义 JSON 都能直接接入；相同错误自动合并，不重复修复、不重复打扰。
-2. **修得对** — 分诊判断值不值得修；编码引擎（OpenCode / Claude Code）先复现再动手；构建、Lint、测试失败就带着报错输出自动返修；再过复现核实、对抗测试、独立 AI 审查三道关。
-3. **交得稳** — 按你的策略开 PR、发通知或直推主分支；直推遇到新提交自动变基，冲突交给 AI 合并，合完重新验证；修完一键生成事故复盘。
+### ✅ 验证
 
-> [!NOTE]
-> 复现、对抗测试、审查意见、AI 花费……每一步的结果都会写进 PR 描述、群通知和事件详情页，审计有据可查。
+依次运行你仓库自己的构建、Lint、测试命令。失败了，把输出原样交回编码引擎返修，最多 3 轮。
 
-## 功能地图
+</td>
+<td width="50%" valign="top">
 
-### 从一条报错开始
+### 🧪 复现核实
 
-- **多源接入**：原生对接 **Sentry**、**Prometheus Alertmanager / Grafana 告警**、**OpenTelemetry Collector**，也支持自定义 JSON（批量、字段映射、HMAC 验签）；相同错误自动合并。
-- **GitHub Issues 也能修**：可只认触发标签、先经人工审批、限定缺陷 / 功能需求 / 其他类型；进展原地写回一条状态评论，修好自动关闭 Issue。
-- **双编码引擎**：OpenCode 或 Claude Code，可复用本机登录，也可用独立的 API Key。
-- **分诊**：用任意 OpenAI 兼容接口的模型或 Jev 决策模型判断「修复 / 跳过 / 转人工」；未配置时全部转人工，随时可手动触发修复。
+AI 动业务代码之前，必须先写一个复现测试。healloop 不听它说，自己核实：把业务代码换回修复前的版本再跑，**必须失败**，而且异常类型、错误信息、出错文件都要和线上对得上；换回修复后的代码，**必须通过**。
 
-### 把修复做成闭环
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
 
-- **先复现再修复**：AI 先写能复现线上错误的测试；healloop 在修复前、修复后两份代码上各跑一次独立核实，PR 里标明「已复现」或「未复现」。
-- **验证与自动返修**：依次运行构建、Lint、测试命令，失败把输出交回引擎返修，最多 3 轮。
-- **对抗测试**：修复通过后另派一个 AI 专门写测试攻击这次修复；找到漏洞就补修，测试随修复一起提交。
-- **推送前 AI 审查**：全新只读会话检查根因是否修掉、有没有影响其他调用方；有具体意见就返工一次。
-- **护栏**：改动行数上限、禁改路径、密钥扫描、并发与每日次数 / 成本上限、全局停机开关。
-- **提交策略**：开 PR（推荐）、仅通知、直推主分支。直推遇到新提交会自动变基，冲突先交给 AI 合并；AI 合不了或验证不过就改开 PR。提交了但推送失败，可只「重新推送」。
-- **代码平台**：GitHub（含 Enterprise）、GitLab（含自建）、Gitea / Forgejo。
+### ⚔️ 对抗测试
 
-### 不止修 Bug
+修复过关后，另开一个**没参与修复**的 AI，只干一件事：写测试证明这次修复不完整——空字段、边界值、其他调用方。攻破了就补修；这些测试随修复一起提交，成为永久的回归测试。
 
-- **需求**：在事件页「新建需求」，或让 AI 助手帮你把需求写清楚再提。需求不经分诊，走同一条流水线，最后开 PR 等你合并，不会直推主分支。
-- **事故复盘**：一键把已有处理记录生成复盘报告（影响、根因、时间线、验证、预防措施、待跟进），可复制或下载 Markdown，不调用 AI。
-- **AI 助手**：在页面右侧对话查看和操作 healloop——查事件、重新修复、提需求、改仓库与日志源、加规范、改设置、写技能。会改动东西的操作先给确认卡片；密钥不会发给模型。
+</td>
+<td width="50%" valign="top">
 
-### 用起来顺手
+### 🔍 独立审查
 
-- **从人工修改中学习**：你在 AI 的 PR 上所做的修正，合并时被总结成仓库规范，确认后用于以后的修复、审查和对抗测试。
-- **仓库技能**：给每个仓库配置排查脚本（查日志、查数据），修复时提供给引擎，也可以让 AI 帮你写。
-- **群通知与审批**：飞书、钉钉、企业微信、Slack、Discord；卡片里直接点按钮确认修复、选选项回答 AI 提问。
-- **网页登录 Claude Code**：服务器上的 Claude Code 登录失效时，直接在仪表盘重新登录，不用登录服务器。
-- **链路自检**：不接仓库和日志，一键生成带 bug 的演示项目跑通整条链路。
-- **控制台一键升级**、中英文界面、浅色 / 深色主题、⌘K 命令面板。
+再开一个全新的只读会话审查改动：根因真的修掉了吗？会不会影响别的调用方？有具体意见就返工一次；仍不通过，PR 标题会直接写明「审查未通过」。
 
-## 快速开始
+</td>
+</tr>
+</table>
 
-**环境要求**：Node.js 22.13+、git，以及已登录或准备好 API Key 的 `opencode` / `claude` 命令行；自动开 PR 需要代码平台的访问令牌。
+> [!IMPORTANT]
+> **护栏默认开启**：改动行数上限、禁改路径、密钥扫描、并发上限、每日修复次数与成本预算、全局一键停机。默认**开 PR 等你合并**；就算你选了直推主分支，也只有审查通过、配了测试命令、已复现、对抗测试没有争议时才会直推，否则自动改走 PR。
 
-### 方式一：npm
+## 你会收到这样一张 PR
+
+复现、对抗测试、审查的结论都写在 PR 描述里，也会同步到群通知和事件详情页。你不用相信 AI，只需要看证据。
+
+<table>
+<tr>
+<td>
+
+<sub>示例：修复内置自检的演示项目时，healloop 写进 PR 描述的内容（AI 写的具体文字每次不同）</sub>
+
+自动运维修复 incident `inc_7f3a2c`
+
+- 服务: order-service
+- 错误: TypeError: Cannot read properties of undefined (reading 'discount')
+- 累计事件: 37
+- 根因假设: `orderSummary` 默认每个订单都带 `coupon`，没用优惠券的订单在这里直接取 `coupon.discount`
+
+**复现：已复现**<br/>
+修复前失败，异常类型 TypeError、错误信息、出错文件 src/cart.js 与线上一致；修复后通过<br/>
+复现命令：`node --test test/repro-missing-coupon.test.js`
+
+**对抗测试：发现漏洞，已补修**<br/>
+订单带 `coupon: {}`（有优惠券对象、没有 `discount`）时总价变成 `NaN`，已补修。<br/>
+随修复提交的测试：`test/attack-coupon-edge.test.js`
+
+**AI 审查：通过**<br/>
+根因是直接访问可选字段 `coupon`。修复在入口统一处理缺省值，有优惠券时的计算结果不变，`orderSummary` 的其他调用方不受影响。
+
+验证命令已通过。请人工审查后合并。
+
+</td>
+</tr>
+</table>
+
+## 一分钟跑起来
+
+**你需要**：Node.js 22.13+、git，以及登录好的 `claude` 或 `opencode` 命令行（也可以只填 API Key）。要自动开 PR，再准备一个代码平台的访问令牌。
 
 ```bash
 npm install -g healloop
 healloop
 ```
 
-### 方式二：Docker
+打开 http://127.0.0.1:8787，用终端里打印的管理密码登录。
 
-镜像自带 git、OpenCode 和 Claude Code，配置、数据库、仓库缓存和引擎登录信息都在 `/data` 卷里：
+> [!TIP]
+> **还没想好接哪个仓库？先看它修一次。** 在设置页选好编码引擎，回到概览点「开始自检」：healloop 会生成一个带 bug 的演示项目、发一条模拟的线上报错，然后用真实流水线走完分诊 → 修复 → 验证 → 审查 → 推送。不碰你的任何仓库，只会真实调用模型、产生少量费用。
+
+<details>
+<summary><b>用 Docker 运行</b>（镜像自带 git、Claude Code 和 OpenCode）</summary>
+
+```bash
+docker run -d --name healloop -p 127.0.0.1:8787:8787 -v healloop-data:/data ghcr.io/sycsky/healloop:latest
+docker logs healloop   # 查看首次生成的管理密码
+```
+
+或者用仓库里的 compose 文件：
 
 ```bash
 git clone https://github.com/sycsky/healloop.git && cd healloop
 docker compose up -d
-docker compose logs healloop   # 查看首次生成的管理密码
 ```
 
-或者直接运行发布的镜像：
+配置、数据库、仓库缓存和引擎登录信息都在 `/data` 卷里。首次启动前设置 `HEALLOOP_PASSWORD` 可以指定管理密码。
 
-```bash
-docker run -d --name healloop -p 127.0.0.1:8787:8787 -v healloop-data:/data ghcr.io/sycsky/healloop:latest
-```
+</details>
 
-首次启动会生成配置文件并在终端打印管理密码，打开 http://127.0.0.1:8787 登录；首次启动前设置 `HEALLOOP_PASSWORD` 可以指定密码。
+<details>
+<summary><b>接入你的第一个真实报错</b>（三步）</summary>
 
-### 接入你的第一个错误
-
-1. **设置**：选择编码引擎并「保存设置」，再点「测试连接」；按需填写决策模型和 GitHub Token。
+1. **设置**：选择编码引擎，「保存设置」后点「测试连接」；按需填写决策模型和代码平台令牌。
 2. **仓库**：添加 Git 地址，绑定服务名，填写测试命令。
-3. **日志源**：新建日志源，选择类型并保存，再按页面上的「接入说明」配置监控平台——地址和令牌已经填好。用自定义 JSON 时，让线上服务推送错误日志：
+3. **日志源**：新建日志源，按页面上的「接入说明」配置监控平台，地址和令牌已经替你填好。
+
+用自定义 JSON 时，让线上服务把错误日志推过来就行：
 
 ```bash
 curl -X POST http://127.0.0.1:8787/api/webhook/<token> \
@@ -137,7 +162,9 @@ curl -X POST http://127.0.0.1:8787/api/webhook/<token> \
 
 日志源配置了密钥时，需带请求头 `X-Signature: sha256=<HMAC-SHA256(密钥, 请求体)>`。
 
-## 接入与集成
+</details>
+
+## 接进你已经在用的工具
 
 <div align="center">
 
@@ -161,52 +188,153 @@ curl -X POST http://127.0.0.1:8787/api/webhook/<token> \
 
 | 类别 | 支持 |
 |---|---|
-| 日志源 | **Sentry** · **Prometheus Alertmanager / Grafana** · **OpenTelemetry Collector** · **GitHub Issues** · 自定义 JSON（批量、字段映射、HMAC 验签） |
-| 代码平台 | **GitHub**（含 Enterprise）· **GitLab**（含自建）· **Gitea / Forgejo** |
-| 群通知 | **飞书** · **钉钉** · **企业微信** · **Slack** · **Discord**（卡片内审批、回答提问） |
-| 编码引擎 | **OpenCode** · **Claude Code**（本机登录或独立 API Key） |
-| 决策模型 | 任意 **OpenAI 兼容接口** · **Jev** 决策模型 |
+| **报错从哪来** | Sentry · Prometheus Alertmanager / Grafana 告警 · OpenTelemetry Collector · GitHub Issues · 自定义 JSON（批量、字段映射、HMAC 验签） |
+| **谁来修** | Claude Code · OpenCode（复用本机登录，或用独立的 API Key） |
+| **谁来分诊** | 任意 OpenAI 兼容接口的模型 · Jev 决策模型（不配置时全部转人工） |
+| **PR 开到哪** | GitHub（含 Enterprise）· GitLab（含自建）· Gitea / Forgejo |
+| **消息发到哪** | 飞书 · 钉钉 · 企业微信 · Slack · Discord（卡片里直接审批、回答 AI 的提问） |
 
-只有错误会建事件，已恢复的告警、低于 ERROR 级别的日志等会被忽略。各平台的详细配置见[对接监控平台](docs/guide.md#对接监控平台)。
+GitHub Issue 也能直接当报错源：可以只认带触发标签的 Issue、先经人工审批、限定类型；进展原地写回一条状态评论，修好后自动关闭 Issue。各平台怎么接见[对接监控平台](docs/guide.md#对接监控平台)。
+
+## 不止修 Bug
+
+<table>
+<tr>
+<td width="33%" valign="top">
+
+**📚 越用越懂你的仓库**
+
+你在 AI 的 PR 上改过的每一处，合并时都会被总结成这个仓库的修复规范；你确认后，以后的修复、审查和对抗测试都会照着来。
+
+</td>
+<td width="33%" valign="top">
+
+**💬 在群里就能批**
+
+飞书、钉钉、企业微信、Slack、Discord 卡片直达：点按钮确认修复，选一个选项回答 AI 的提问，不用回到电脑前。
+
+</td>
+<td width="33%" valign="top">
+
+**📝 提需求也行**
+
+在事件页新建需求，或让 AI 助手帮你把需求写清楚。需求走同一条流水线，最后开 PR 等你合并，不会直推主分支。
+
+</td>
+</tr>
+<tr>
+<td width="33%" valign="top">
+
+**🧰 仓库技能**
+
+给每个仓库配排查脚本（查日志、查数据），修复前先找证据，而不是对着一条报错猜。脚本也可以让 AI 帮你写。
+
+</td>
+<td width="33%" valign="top">
+
+**📋 一键事故复盘**
+
+从处理记录直接生成复盘报告：影响、根因、时间线、验证、预防措施、待跟进。可复制或下载 Markdown，不调用 AI。
+
+</td>
+<td width="33%" valign="top">
+
+**🤖 AI 助手**
+
+用对话查事件、重新修复、改仓库和日志源、写技能。会改动东西的操作先弹确认卡片，密钥不会发给模型。
+
+</td>
+</tr>
+</table>
+
+还有：⌘K 命令面板 · 中英文界面 · 浅色 / 深色主题 · 在网页上重新登录 Claude Code · 控制台一键升级。
 
 ## 安全须知
 
 > [!WARNING]
-> healloop 会真实修改代码、执行命令，而且**没有沙箱**。部署前请务必读完这一节。
+> healloop 会真实修改代码、执行命令，而且**没有沙箱**。部署前请读完这一节。
 
-- **没有沙箱**：编码引擎、验证命令、复现命令、对抗测试命令和 AI 助手都以运行 healloop 的系统用户身份执行，能读写该用户访问得到的一切，包括本机凭据和 healloop 数据目录。
-- **提示词注入**：日志内容会进入提示词，能访问 Webhook 的人就能影响 AI 的行为。请为日志源配置 HMAC 密钥，不要公开 Webhook 地址。
-- **GitHub Issue 谁都能提**：公开仓库请保留人工审批或设置触发标签，批准前先读一遍 Issue 内容。
-- **只接入你信任的仓库**：仓库里的引擎配置（如 `.claude/` 下的 hooks）和测试脚本都会被执行；学到的规范会长期影响以后的修复，新规范默认待确认。
-- **收紧权限**：访问令牌只授权需要修复的仓库，主分支开启保护，提交策略用「开 PR」；建议在独立的虚拟机或容器里用低权限账号运行（Docker 镜像默认非 root）。
-- **对外暴露**：默认只监听本机。对外开放时请放在带 TLS 的反向代理之后，并使用强密码（登录失败有次数限制）。
+- **以运行它的系统用户身份执行一切**：编码引擎、验证命令、复现与对抗测试、AI 助手，都能读写这个用户访问得到的东西。建议放在独立的虚拟机或容器里用低权限账号运行（Docker 镜像默认非 root）。
+- **日志会进入提示词**：能访问 Webhook 的人就能影响 AI 的行为。请为日志源配置 HMAC 密钥，不要公开 Webhook 地址；公开仓库的 Issue 源请保留人工审批或触发标签。
+- **只接入你信任的仓库**：仓库里的引擎配置（如 `.claude/` 下的 hooks）和测试脚本都会被执行。
+- **收紧权限**：访问令牌只授权需要修复的仓库，主分支开启保护，提交策略用「开 PR」。
+- **对外暴露要加 TLS**：默认只监听本机；对外开放时放在带 TLS 的反向代理之后，并使用强密码。
 
 完整的边界与注意事项见[完整手册 · 安全须知](docs/guide.md#安全须知)。
 
-## 完整手册
+## 常见问题
 
-更细的配置、规则与边界情况都在 [docs/guide.md](docs/guide.md)（[English](docs/guide.en.md)）：
+<details>
+<summary><b>它会不会把我的代码改坏？</b></summary>
+
+默认它只开 PR，代码进不进主分支由你决定。每次改动都要先过构建、Lint、测试，再过复现核实、对抗测试和独立审查；护栏会拦下超出行数上限、碰了禁改路径或疑似带了密钥的改动。建议同时给主分支开启保护。
+
+</details>
+
+<details>
+<summary><b>支持什么语言和技术栈？</b></summary>
+
+不挑语言。代码由 Claude Code 或 OpenCode 来改，验证跑的是你仓库自己的构建、Lint、测试命令。能在命令行里跑测试的项目都能接；复现核实和对抗测试需要配置测试命令。
+
+</details>
+
+<details>
+<summary><b>仓库没有测试怎么办？</b></summary>
+
+照样能修，但复现核实和对抗测试需要测试命令才能运行。这种改动的 PR 会写明「改动未经测试」，也永远不会被直推到主分支。
+
+</details>
+
+<details>
+<summary><b>我的代码和日志会发到哪里？</b></summary>
+
+healloop 自托管，数据存在本机（默认 `~/.healloop`，可用 `HEALLOOP_HOME` 修改），不上报任何使用数据。除了用 `npm view` 检查有没有新版本，对外请求只发往你自己配置的服务：编码引擎和决策模型会拿到相关的日志与代码，代码平台收到 PR，群里收到处理进展。
+
+</details>
+
+<details>
+<summary><b>要花多少钱？</b></summary>
+
+healloop 本身是 MIT 协议，免费。花费来自你自己的模型调用：每次修复的花费都记在事件详情里，还可以设置每日成本预算和每个仓库每天的修复次数上限，到了就停。
+
+</details>
+
+<details>
+<summary><b>和直接用 Claude Code / OpenCode 有什么区别？</b></summary>
+
+它们是 healloop 的编码引擎。healloop 负责引擎之外的一切：接日志、去重、分诊、复现核实、对抗测试、独立审查、开 PR、群通知、学习你的规范、生成复盘。Claude Code 是一把好刀，healloop 是让它在凌晨三点自己干活、还不出事的那套流程和护栏。
+
+</details>
+
+<details>
+<summary><b>不值得修的报错会不会也被修一遍？</b></summary>
+
+不会。只有错误级别的日志才会建事件，已恢复的告警会被忽略；分诊模型会判断修复、跳过还是转人工。没有配置决策模型时全部转人工，你可以随时手动触发修复。
+
+</details>
+
+## 文档
+
+更细的配置、规则与边界情况都在 **[完整手册](docs/guide.md)**（[English](docs/guide.en.md)）：
 
 | 想了解 | 去哪里看 |
 |---|---|
-| Sentry / Alertmanager / OTLP / GitHub Issues 怎么接、如何校验 | [对接监控平台](docs/guide.md#对接监控平台) |
-| Issue 触发标签、人工审批、类型范围、状态评论怎么写 | [GitHub Issues](docs/guide.md#github-issues) |
-| 相同报错如何合并、什么时候新建事件 | [重复报错怎么合并](docs/guide.md#重复报错怎么合并) |
-| PR 合并后自动关闭事件、从人工修改中学习 | [PR 合并后自动关闭事件](docs/guide.md#pr-合并后自动关闭事件) |
-| 复现核实怎么判定、对抗测试的边界、AI 审查、提交策略 | [修复流水线](docs/guide.md#修复流水线) |
-| 群通知各渠道配置、消息内审批与回答 | [通知与协作](docs/guide.md#通知与协作) |
-| 复盘报告包含什么、AI 助手能做什么 | [越用越聪明](docs/guide.md#越用越聪明) |
-| 链路自检、网页登录 Claude Code、控制台升级、环境变量 | [运维](docs/guide.md#运维) |
-| 开发调试与发版 | [开发与发版](docs/guide.md#开发与发版) |
+| Sentry / Alertmanager / OTLP / GitHub Issues 怎么接 | [对接监控平台](docs/guide.md#对接监控平台) · [GitHub Issues](docs/guide.md#github-issues) |
+| 相同报错如何合并、PR 合并后怎么自动关闭事件 | [重复报错怎么合并](docs/guide.md#重复报错怎么合并) · [PR 合并后自动关闭事件](docs/guide.md#pr-合并后自动关闭事件) |
+| 复现怎么判定、对抗测试的边界、AI 审查、提交策略 | [修复流水线](docs/guide.md#修复流水线) |
+| 群通知配置、在消息里审批和回答 | [通知与协作](docs/guide.md#通知与协作) |
+| 从人工修改中学习、仓库技能、复盘、AI 助手 | [越用越聪明](docs/guide.md#越用越聪明) |
+| Docker、链路自检、网页登录 Claude Code、升级、环境变量 | [运维](docs/guide.md#运维) |
 
-## 开发
+## 参与开发
 
 ```bash
+npm install && npm --prefix web install
 npm run dev        # 后端热重载 + 前端 http://127.0.0.1:5173
 npm run typecheck
 ```
 
-从源码运行：`npm install && npm --prefix web install && npm run build && npm start`。开发模式下 AI 助手的 healloop 工具不可用，需要 `npm run build && npm start`。
+从源码运行：`npm run build && npm start`。开发模式下 AI 助手的 healloop 工具不可用，需要构建后运行。发版流程见[开发与发版](docs/guide.md#开发与发版)。
 
 ## License
 
@@ -216,6 +344,7 @@ npm run typecheck
 
 <div align="center">
 
-如果 healloop 让你少被一条半夜的告警叫醒——点个 **Star**，或者把仓库里的第一个报错丢给它。
+**如果 healloop 让你少被一次半夜的告警叫醒，给它点个 ⭐ Star。**<br/>
+<sub>或者现在就把仓库里的第一个报错丢给它。</sub>
 
 </div>
