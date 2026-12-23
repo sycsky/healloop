@@ -97,14 +97,14 @@ function pretty(payload: string): string {
   return v == null ? payload : JSON.stringify(v, null, 2)
 }
 
-function EventItem({ e, defaultOpen }: { e: EventRow; defaultOpen: boolean }) {
+function EventItem({ e, defaultOpen, ticket }: { e: EventRow; defaultOpen: boolean; ticket?: boolean }) {
   const [open, setOpen] = useState(defaultOpen)
   const tone = /fatal|crit|error|err/i.test(e.level) ? 'bad' : /warn/i.test(e.level) ? 'warn' : 'muted'
   return (
     <li className="border-b border-surface-3 last:border-b-0">
       <button onClick={() => setOpen(o => !o)} aria-expanded={open} className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-surface-2/60">
         {open ? <ChevronDown className="size-4 shrink-0 text-fg-3" aria-hidden /> : <ChevronRight className="size-4 shrink-0 text-fg-3" aria-hidden />}
-        <Chip tone={tone} className="h-5 uppercase">{e.level || 'log'}</Chip>
+        {!ticket && <Chip tone={tone} className="h-5 uppercase">{e.level || 'log'}</Chip>}
         <span className="min-w-0 flex-1 truncate font-mono text-[13px]">{e.message}</span>
         <time dateTime={e.received_at} title={dateTime(e.received_at)} className="shrink-0 text-xs text-fg-3">{relativeTime(e.received_at)}</time>
       </button>
@@ -117,17 +117,17 @@ function EventItem({ e, defaultOpen }: { e: EventRow; defaultOpen: boolean }) {
   )
 }
 
-export function EventsTab({ events, total }: { events: EventRow[]; total: number }) {
-  if (!events.length) return <Empty>{t('没有保存原始报错。')}</Empty>
+export function EventsTab({ events, total, ticket }: { events: EventRow[]; total: number; ticket?: boolean }) {
+  if (!events.length) return <Empty>{ticket ? t('没有保存收到的数据。') : t('没有保存原始报错。')}</Empty>
   return (
     <div className="flex flex-col gap-3">
       <p className="m-0 text-[13px] text-fg-2">
-        {total > events.length ? t('共出现 {total} 次，这里保留最近 {n} 条。', { total, n: events.length }) : t('共 {n} 条。', { n: events.length })}
-        {t('原始数据只保留排查需要的字段。')}
+        {ticket ? t('这张工单共收到 {total} 次，最新的在最上面。处理时用最新一次的内容。', { total })
+          : <>{total > events.length ? t('共出现 {total} 次，这里保留最近 {n} 条。', { total, n: events.length }) : t('共 {n} 条。', { n: events.length })}{t('原始数据只保留排查需要的字段。')}</>}
       </p>
       <Card className="overflow-hidden">
         <ul className="m-0 list-none p-0">
-          {events.map((e, i) => <EventItem key={e.id} e={e} defaultOpen={i === 0} />)}
+          {events.map((e, i) => <EventItem key={e.id} e={e} defaultOpen={i === 0} ticket={ticket} />)}
         </ul>
       </Card>
     </div>

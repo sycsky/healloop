@@ -3,6 +3,7 @@ import { plural } from './plural'
 
 // 仓库列表、仓库详情（配置、技能、修复规范、环境变量）
 export default {
+  '共 {n} 个仓库': (v) => plural(v.n, '{n} repository', '{n} repositories'),
   '冷却中': 'Cooling down',
   '启用@@chip': 'Enabled',
   '{n} 条规范待确认': (v) => plural(v.count ?? v.n, '{n} convention to review', '{n} conventions to review'),
@@ -140,7 +141,7 @@ export default {
   '技能已添加': 'Skill added',
   '技能已保存': 'Skill saved',
   '给 AI 的专用工具。修复时它能调用这些脚本查日志、查数据，找原因更准。': 'Tools made for the AI: during a fix it can run these scripts to search logs and query data, so it pins down the cause more reliably.',
-  '也可以点右上角{ask}，让它帮你写一个。': 'You can also click {ask} at the top right and have it write one for you.',
+  '也可以点{ask}，让它帮你写一个。': 'You can also use {ask} to have it write one for you.',
   '还没有技能': 'No skills yet',
   '没有技能也能修复。报错信息不够、需要查日志或数据才能定位的仓库，加一两个技能效果会好很多。': 'Fixes work without skills. But where the error alone isn\'t enough and finding the cause means checking logs or data, one or two skills help a lot.',
   '没有说明': 'No description',

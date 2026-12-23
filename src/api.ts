@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { randomBytes } from 'node:crypto'
 import { gunzipSync } from 'node:zlib'
 import {
-  allSettings, audit, auditForIncident, bumpRepoFailure, countEventsToday, costToday, deleteRepo, deleteSource,
+  allSettings, audit, auditForIncident, bumpRepoFailure, countAttention, countEventsToday, costToday, deleteRepo, deleteSource,
   eventsForIncident, findDuplicateIncident, findIncidentByPrUrl, getIncident, getRepo,
   getQuestion, getSetting, getSource, getSourceByToken, recentSourceEvents, repoStats, sourceStats, insertEvent, insertIncident, insertRepo, insertSource,
   listIncidents, listRepos, listSources, queryIncidents, runsForIncident, setSetting, SETTING_DEFAULTS,
@@ -19,7 +19,7 @@ import { VERSION } from './config.js'
 import { startUpgrade, upgradeInfo } from './upgrade.js'
 import { bus, emitIncident, runLogBuffer } from './bus.js'
 import { fingerprint, now, uid } from './util.js'
-import { ISSUE_DEFAULTS, lastRequest, noteRequest, parseSource, rejectNote, SOURCE_KINDS, verifySource, type LogItem } from './sources.js'
+import { checkTicketMapping, ISSUE_DEFAULTS, lastRequest, noteRequest, parseSource, rejectNote, SOURCE_KINDS, verifySource, type LogItem } from './sources.js'
 import { gitVersion } from './git.js'
 import { engineStatus, restartEngine, testEngine } from './engine.js'
 import { cancelClaudeLogin, checkClaudeAuth, claudeAuthInfo, startClaudeLogin, submitClaudeLoginCode } from './claude.js'
@@ -27,8 +27,9 @@ import { isChatRunning, startChat, stopChat } from './chat.js'
 import { callTool, decideAction, initAssistant, toolList } from './assistant.js'
 import { COOLDOWN_MS, decisionConfigured, decisionProvider, triageLogId } from './triage.js'
 import { FORGE_KINDS, mergedFromWebhook } from './forge.js'
-import { abandonQuestion, answerQuestion, approveIncident, canRepush, createTask, manualFix, repushIncident, resolveIncident, skipIncident } from './orchestrator.js'
+import { abandonQuestion, answerQuestion, approveIncident, canRepush, createTask, manualFix, pressButton, repushIncident, resolveIncident, skipIncident } from './orchestrator.js'
 import { ingestIssue } from './issues.js'
+import { ingestTicket, onTicketMerged, resendClick, ticketView } from './tickets.js'
 import { ACTION_PAGE, runAction } from './actions.js'
 import { executeTool, repoFromCwd, toolSchemas } from './tools.js'
 import { runSkill } from './skills.js'
@@ -94,6 +95,7 @@ export function createApp(cfg: AppConfig): Hono {
   app.get('/api/stats', c => {
     return c.json({
       statusCounts: statusCounts(),
+      attention: countAttention(),
       eventsToday: countEventsToday(),
       costToday: costToday(),
       recent: listIncidents(null, 50).filter(i => i.repo_id !== SELFTEST_REPO_ID).slice(0, 8)
@@ -142,7 +144,9 @@ export function createApp(cfg: AppConfig): Hono {
       runs,
       audit: auditForIncident(inc.id),
       live,
-      question: getQuestion(inc.id)
+      question: getQuestion(inc.id),
+      // 来自工单日志源的事件：工单内容、能点的按钮和回调情况
+      ticket: ticketView(inc)
     })
   })
 
@@ -169,6 +173,15 @@ export function createApp(cfg: AppConfig): Hono {
   app.post('/api/incidents/:id/answer', async c => {
     const b = await c.req.json().catch(() => ({})) as { answer?: string }
     return answerQuestion(c.req.param('id'), String(b.answer ?? '')) ? c.json({ ok: true }) : c.json({ error: '当前没有待回答的问题' }, 400)
+  })
+  // 工单：点按钮（或确认 AI 选好的）回调业务系统；没送达的可以重发
+  app.post('/api/incidents/:id/button', async c => {
+    const b = await c.req.json().catch(() => ({})) as { button?: unknown; text?: unknown }
+    const error = pressButton(c.req.param('id'), String(b.button ?? ''), typeof b.text === 'string' ? b.text : '')
+    return error ? c.json({ error }, 400) : c.json({ ok: true })
+  })
+  app.post('/api/incidents/:id/resend', c => {
+    return resendClick(c.req.param('id')) ? c.json({ ok: true }) : c.json({ error: '没有需要重发的回调' }, 400)
   })
   // 通知卡片里的免登录链接，凭一次性 token 授权
   app.get('/api/act/:token', c => c.html(ACTION_PAGE()))
@@ -289,7 +302,12 @@ export function createApp(cfg: AppConfig): Hono {
     if (!b.name?.trim()) return c.json({ error: 'name 必填' }, 400)
     if (b.kind && !SOURCE_KINDS.includes(b.kind)) return c.json({ error: 'kind 非法' }, 400)
     const kind = b.kind ?? 'generic'
-    const mapping = b.mapping && typeof b.mapping === 'object' ? b.mapping : {}
+    let mapping = b.mapping && typeof b.mapping === 'object' ? b.mapping : {}
+    if (kind === 'ticket') {
+      const checked = checkTicketMapping(mapping)
+      if (typeof checked === 'string') return c.json({ error: checked }, 400)
+      mapping = checked
+    }
     const s: Source = {
       id: uid('src'), name: b.name.trim(), kind,
       token: randomBytes(16).toString('hex'),
@@ -305,6 +323,17 @@ export function createApp(cfg: AppConfig): Hono {
   app.put('/api/sources/:id', async c => {
     const b = await c.req.json().catch(() => ({})) as Partial<Source>
     if (b.kind && !SOURCE_KINDS.includes(b.kind)) return c.json({ error: 'kind 非法' }, 400)
+    const cur = getSource(c.req.param('id'))
+    if (b.mapping !== undefined && (b.kind ?? cur?.kind) === 'ticket') {
+      // 只传了一部分的（比如助手只改审批开关），其余保持原样；助手看到的回调地址隐去了参数，原样传回来表示不改
+      const { callback_url, ...rest } = b.mapping ?? {}
+      const checked = checkTicketMapping({
+        ...(cur?.kind === 'ticket' ? cur.mapping : {}), ...rest,
+        ...(callback_url !== undefined && !callback_url.endsWith('?***') ? { callback_url } : {})
+      })
+      if (typeof checked === 'string') return c.json({ error: checked }, 400)
+      b.mapping = checked
+    }
     updateSource(c.req.param('id'), {
       ...(b.name !== undefined ? { name: b.name } : {}),
       ...(b.kind ? { kind: b.kind as SourceKind } : {}),
@@ -539,11 +568,12 @@ export function createApp(cfg: AppConfig): Hono {
     let payload: any
     try { payload = JSON.parse(body) } catch { return reject(400, 'invalid JSON', '请求体不是合法的 JSON') }
     const parsed = parseSource(source, payload, n => c.req.header(n))
+    if (parsed.error) return reject(400, parsed.error, parsed.error)
     let ignored = parsed.ignored
     const results: { incidentId: string; deduped: boolean }[] = []
     for (const item of parsed.items) {
-      if (!item.issue) { results.push(ingestOne(source, item)); continue }
-      const r = ingestIssue(source, item)
+      if (!item.issue && !item.ticket) { results.push(ingestOne(source, item)); continue }
+      const r = item.ticket ? ingestTicket(source, item) : ingestIssue(source, item)
       if ('ignored' in r) ignored = r.ignored
       else results.push(r)
     }
@@ -572,7 +602,8 @@ export function createApp(cfg: AppConfig): Hono {
         audit(inc.id, 'pr_merged', { url, head })
         const fresh = getIncident(inc.id)
         if (fresh) emitIncident(fresh)
-        // 平台等的是这个响应，学习放到后台
+        // 平台等的是这个响应，给工单选按钮、学习都放到后台
+        onTicketMerged(inc.id)
         if (head) void learnFromMerge(inc.id, url, head)
       }
     }

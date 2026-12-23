@@ -26,9 +26,9 @@ export function Login({ onOk }: { onOk: () => void }) {
   }
 
   return (
-    <div className="relative flex min-h-screen items-center justify-center px-4">
-      <PrefsMenu side="bottom" className="absolute top-4 right-4 p-1.5" />
-      <form onSubmit={submit} className="w-full max-w-[360px] rounded-2xl border border-line bg-surface p-7">
+    <div className="relative flex min-h-dvh items-center justify-center px-4 max-md:pb-[12dvh]">
+      <PrefsMenu side="bottom" className="absolute top-4 right-4 p-1.5 max-md:top-2 max-md:right-2 max-md:gap-2 max-md:p-3 max-md:[&_svg]:size-[18px]" />
+      <form onSubmit={submit} className="w-full max-w-[360px] rounded-2xl border border-line bg-surface p-7 max-md:p-6">
         <Logo className="size-9 rounded-xl" />
         <h1 className="mt-5 mb-1 text-xl font-semibold">{t('登录 healloop')}</h1>
         <p className="m-0 text-[13px] text-fg-2">{t('管理密码在数据目录的 config.json 里，首次启动时也会打印在终端。')}</p>

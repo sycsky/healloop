@@ -39,7 +39,7 @@ export function ClaudeAccountStatus() {
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5 text-[13px]">
       <span className={cn('min-w-0', s.tone === 'bad' ? 'text-bad' : s.tone === 'ok' ? 'text-fg' : 'text-fg-3')}>{s.text}</span>
-      {s.action && <Button size="sm" variant={s.tone === 'bad' ? 'primary' : 'secondary'} className="h-7" onClick={() => setOpen(true)}>{s.action}</Button>}
+      {s.action && <Button size="sm" variant={s.tone === 'bad' ? 'primary' : 'secondary'} className="h-7 max-md:h-8" onClick={() => setOpen(true)}>{s.action}</Button>}
       {open && q.data?.auth && <LoginDialog configDir={q.data.auth.configDir} onClose={() => setOpen(false)} />}
     </div>
   )

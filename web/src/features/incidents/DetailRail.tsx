@@ -1,7 +1,7 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import { ExternalLink } from 'lucide-react'
-import { SELFTEST_REPO_ID, type AuditRow, type EventRow, type Incident, type Repo } from '@/api'
+import { SELFTEST_REPO_ID, type AuditRow, type EventRow, type Incident, type Repo, type TicketView } from '@/api'
 import { buildActivity } from '@/lib/activity'
 import { POLICY_LABEL, type Tone } from '@/lib/status'
 import { dateTime, relativeTime } from '@/lib/time'
@@ -16,12 +16,20 @@ const Row = ({ label, children, mono }: { label: string; children: ReactNode; mo
   </>
 )
 
-export function DetailsCard({ inc, repo }: { inc: Incident; repo?: Repo }) {
+export function DetailsCard({ inc, repo, ticket }: { inc: Incident; repo?: Repo; ticket: TicketView | null }) {
   const selftest = inc.repo_id === SELFTEST_REPO_ID
   return (
     <Card className="p-4">
       <h2 className="m-0 mb-3 text-[13px] font-semibold text-fg-2">{t('详情')}</h2>
       <dl className="m-0 grid grid-cols-[minmax(64px,max-content)_1fr] gap-x-3 gap-y-2.5 text-[13px]">
+        {ticket && <Row label={t('工单号')} mono>{ticket.external_id}</Row>}
+        {ticket && (
+          <Row label={t('来自')}>
+            {ticket.source
+              ? <Link to="/sources/$id" params={{ id: ticket.source.id }} search={{ setup: false }} className="text-fg hover:text-accent-fg">{ticket.source.name}</Link>
+              : <span className="text-fg-3">{t('日志源已删除')}</span>}
+          </Row>
+        )}
         <Row label={t('服务')}>{inc.service}</Row>
         <Row label={t('仓库@@one')}>
           {selftest ? t('链路自检') : repo
@@ -38,10 +46,10 @@ export function DetailsCard({ inc, repo }: { inc: Incident; repo?: Repo }) {
             </a>
           </Row>
         )}
-        {inc.kind === 'task' ? <Row label={t('类型')}>{t('需求')}</Row> : <Row label={t('出现')}>{t('{n} 次', { n: inc.event_count })}</Row>}
-        <Row label={inc.kind === 'task' ? t('提交时间') : t('首次')}>{dateTime(inc.created_at)}</Row>
+        {inc.kind === 'task' ? <Row label={t('类型')}>{t('需求')}</Row> : !ticket && <Row label={t('出现')}>{t('{n} 次', { n: inc.event_count })}</Row>}
+        <Row label={inc.kind === 'task' ? t('提交时间') : ticket ? t('收到时间') : t('首次')}>{dateTime(inc.created_at)}</Row>
         <Row label={t('最近')}>{dateTime(inc.updated_at)}</Row>
-        {inc.kind !== 'task' && <Row label={t('指纹')} mono>{inc.fingerprint}</Row>}
+        {inc.kind !== 'task' && !ticket && <Row label={t('指纹')} mono>{inc.fingerprint}</Row>}
         <Row label="ID" mono>{inc.id}</Row>
       </dl>
     </Card>

@@ -23,6 +23,7 @@ This is the complete manual for healloop: integrations, pipeline details, operat
 | Alertmanager / Grafana | `webhook_configs`, or a Grafana Webhook contact point | `Authorization: Bearer <token>` | Labels service, app, job, … |
 | OpenTelemetry | Collector `otlphttp` exporter with `encoding: json` | `Authorization: Bearer <token>` | Resource attribute `service.name` |
 | GitHub Issues | Repository or organization webhook with only the Issues event | Secret checks `X-Hub-Signature-256` | The issue's repository (matched by URL) |
+| Tickets / custom events | Your business system's code | `X-Signature: sha256=<HMAC>` | Field `service`, or a repository chosen in the log source |
 | Custom JSON | Your code or log shipper | `X-Signature: sha256=<HMAC>` | Field `service` (mappable) |
 
 Only errors open incidents: Sentry installation callbacks, resolved alerts and OTLP logs below ERROR are ignored. Sentry events keep only the title, environment, release, tags and in-app stack frames, so request headers and breadcrumbs don't end up in prompts.
@@ -39,7 +40,7 @@ curl -X POST http://127.0.0.1:8787/api/webhook/<token> \
 
 Batching and field mapping are supported. If the source has a secret, send `X-Signature: sha256=<HMAC-SHA256(secret, body)>`.
 
-When you create a log source on the dashboard, pick its type (Sentry, Alertmanager / Grafana, OpenTelemetry, GitHub Issues or custom JSON), save, and follow 「接入说明」 (setup guide), which has the URL and token filled in.
+When you create a log source on the dashboard, pick its type (Sentry, Alertmanager / Grafana, OpenTelemetry, GitHub Issues, tickets / custom events or custom JSON), save, and follow 「接入说明」 (setup guide), which has the URL and token filled in.
 
 ### GitHub Issues
 
@@ -50,6 +51,87 @@ Each issue becomes one incident. The log source's settings decide which issues g
 - **Types** (bug only by default): the type comes from the issue type and labels (bug, enhancement, documentation and so on); when those don't say, the triage AI decides. Bugs are fixed like errors; feature requests and other issues are built like requirements and always go through a PR. Other types don't open incidents, or are skipped at triage.
 
 Progress is written back to the issue as a single status comment that healloop edits in place. A PR's description includes `Closes owner/repo#N`, so GitHub closes the issue on merge; after a direct push to the default branch healloop closes it. Skips and escalations only explain why in the comment and leave the issue open; only the triage AI's reasoning goes into the comment, never system errors. Reopening the issue or adding the trigger label again handles it again. Comments and closing use the same token as PRs (the repository's access token, or the global GitHub token); a fine-grained token also needs read and write access to Issues.
+
+### Tickets / custom events
+
+A business system sends healloop things that need handling (support tickets, problem reports, failed jobs), and you give the AI a few buttons, such as "Fixed", "Not a bug" and "Needs info". The AI reads the code and fixes it if a change is needed. When the ticket is done, it chooses a button and writes an explanation, and healloop calls the business system back so that it can update the ticket. The AI never touches the business system itself; pressing these buttons is all it can do.
+
+#### Sending tickets
+
+POST to the log source's ingest URL with the header `X-Signature: sha256=<HMAC-SHA256(signing secret, body)>`. The body is one ticket or an array of up to 100:
+
+```json
+{
+  "id": "T-1024",
+  "title": "Checkout page shows an error",
+  "content": "What the user wrote, the more specific the better",
+  "service": "order-service",
+  "url": "https://crm.example.com/tickets/T-1024",
+  "actions": ["fixed", "not_bug"]
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `id` | Required. The ticket's ID in your system |
+| `title`, `content` | At least one is required |
+| `service` | Matched against the services bound to your repositories; not needed if the log source has a repository |
+| `url` | Optional link to the ticket, shown on the incident page and in chat notifications |
+| `actions` | Optional button IDs that limit which buttons this ticket can use |
+| Anything else | Passed to the AI as it is |
+
+Each `id` becomes one incident, and similar tickets are never merged. When the same `id` comes in again:
+
+- If the content changed, the ticket is handled again. So after "Needs info", just send the ticket again once the user has added what was missing.
+- If nothing changed, it's ignored. If the last result was delivered longer ago than the dedup window (300s by default), the ticket counts as reopened and is handled again.
+- An update that arrives during triage restarts triage. One that arrives while a fix is running or a PR is waiting to be merged is recorded but doesn't interrupt anything.
+
+#### Setting up buttons
+
+Each button has a name, an ID (the `action` in the callback) and instructions for the AI, plus two switches:
+
+- **Only after the change is merged**: if the AI chooses it before then, it's stopped and the ticket comes to you. On by default for "Fixed".
+- **Needs confirmation**: the AI chooses the button and writes the explanation, and the callback goes out only after you confirm on the incident page, where you can edit it first. On by default for "Not a bug", because a wrong call there could mean nobody looks at a real bug again.
+
+#### When the AI presses a button
+
+| Situation | What happens |
+|---|---|
+| Triage finds that no code change is needed, or there isn't enough information | The AI presses a button |
+| Triage finds that code must change | The fix starts once you approve it; you can turn approval off in the log source |
+| The PR is merged, or the change was pushed straight to the default branch | The AI presses a button |
+| While fixing, the AI finds that no code change is needed | The AI chooses a button and you confirm it |
+| The AI isn't confident enough, no button fits, or the explanation looks like it contains a secret | It waits for you |
+| The fix failed, the budget is used up, or the kill switch is on | It stops and waits for you; the AI presses nothing |
+
+Whenever an incident isn't being worked on, you can press a button yourself on its page.
+
+healloop learns that a PR was merged from the [merge webhook](#closing-incidents-when-a-pr-is-merged). Without it, you have to press "Fixed" yourself. The same goes for changes pushed to a branch without a PR.
+
+#### Receiving callbacks
+
+When a button is pressed, healloop POSTs to the callback URL set in the log source:
+
+```json
+{
+  "delivery_id": "cb_…",
+  "event_id": "T-1024",
+  "action": "fixed",
+  "by": "ai",
+  "text": "Checkout failed for orders without a coupon. It's fixed and takes effect with the next release.",
+  "incident_id": "inc_…",
+  "at": "2026-01-02T03:04:05.000Z",
+  "evidence": { "merged": true, "pr_url": "https://github.com/acme/shop/pull/87" }
+}
+```
+
+- The `X-Signature` header uses the same secret and algorithm as the tickets you send. Check it before doing anything.
+- `by` is `ai` or `human`, whoever pressed the button. `text` is the explanation for the person who filed the ticket and can be empty.
+- `evidence` backs up the result: `merged` says whether the change is in the default branch, with `pr_url` if there was a PR or `commit` for a direct push.
+- Return a 2xx within 10 seconds to confirm you got it. If the endpoint can't be reached, times out or returns a 5xx, 408, 425 or 429, healloop tries 8 times over about two hours. Any other status, redirects included, isn't retried.
+- If a callback isn't delivered, you get a chat notification. Fix the cause, then press "Send again" on the incident page.
+- The same callback can arrive more than once, so use `delivery_id` to ignore repeats. Pressing another button cancels an earlier callback that hasn't been delivered.
+- Merged doesn't mean released. Map "Fixed" to something like "Fixed, awaiting release" first.
 
 ### How repeated errors are merged
 
@@ -70,7 +152,7 @@ Add a webhook on your code host pointing to `<your-url>/api/git/webhook`, with t
 - GitHub, Gitea, Forgejo: content type `application/json`, Pull requests event.
 - GitLab: put the secret in Secret token and enable Merge request events.
 
-The old `/api/github/webhook` address keeps working. This webhook is also what [learning from your edits](#learning-from-your-edits) relies on.
+The old `/api/github/webhook` address keeps working. [Learning from your edits](#learning-from-your-edits) and answering [tickets](#tickets--custom-events) after a merge both rely on this webhook.
 
 ### Code hosts
 
@@ -169,6 +251,7 @@ When the Claude Code login stops working, a reminder card links to the dashboard
 ### Approving and answering from chat
 
 - Cards for incidents that need a human or failed carry a fix button that runs on click, without signing in.
+- When a ticket needs a code change, you can approve it right in the card. Cards are also sent when a ticket's reply needs your confirmation, when the AI couldn't choose a button, and when a callback wasn't delivered; handle these on the incident page.
 - When the AI hits a choice that needs a business decision it pauses the fix and sends the options; clicking one resumes the same session. Free-text answers require the incident page. Questions can be turned off in settings.
 
 These links are single use, expire after 24 hours and only affect their incident. **Anyone who can read the group message can click them**, so keep the bot in a trusted group.
@@ -234,7 +317,7 @@ The self-test does not cover: network access and field mapping from your product
 
 ### Signing in to Claude Code from the dashboard
 
-When the server's Claude Code login has expired (or was never set up), the "Claude account" row under System status on the dashboard turns red and the sidebar shows a warning. You can sign in again from the browser without logging in to the server:
+When the server's Claude Code login has expired (or was never set up), the "Claude account" row under System status on the dashboard turns red and the sidebar shows a warning (on a phone, a red dot on Settings). You can sign in again from the browser without logging in to the server:
 
 1. Click "Sign in" (or "Sign in again"), pick the account type, and get the sign-in link.
 2. Open the link in your own browser and authorize with the account healloop should use.
@@ -277,7 +360,7 @@ Upgrading from the old name `agent-devops`: an existing `~/.agent-devops` direct
 
 ### UI and language
 
-The web UI is available in English and Chinese: it follows your browser language, and you can switch it (and the light/dark theme) from the sidebar footer or the ⌘K command palette. What healloop writes for you (prompts to the AI and the text it writes back, questions, postmortems, PRs, commit messages and chat notifications) follows the content language under Settings → Language. It defaults to Chinese; switch it to English there, or from the hint on the overview page.
+The web UI is available in English and Chinese: it follows your browser language, and you can switch it (and the light/dark theme) from the sidebar footer (on a phone, the account menu at the top right) or the ⌘K command palette. It also works in a phone browser, with the main navigation at the bottom of the screen. What healloop writes for you (prompts to the AI and the text it writes back, questions, postmortems, PRs, commit messages and chat notifications) follows the content language under Settings → Language. It defaults to Chinese; switch it to English there, or from the hint on the overview page.
 
 ### Security
 
@@ -287,6 +370,7 @@ Read this before deploying.
 - **Failed logins are rate limited.** 5 failures from one source within 15 minutes lock it out, and 50 failures in total pause all logins; existing sessions keep working and a restart resets the counters. Still use a strong password and HTTPS when exposed.
 - **Log content goes into the prompt.** Anyone who can call your webhook can influence the agent (prompt injection). Set an HMAC secret and keep webhook URLs private.
 - **Anyone can file a GitHub issue.** On public repositories keep approval on or set a trigger label, and read each issue before approving it.
+- **Tickets are written by outside users.** Set a signing secret, keep approval before code changes on, and read each ticket before approving it. The AI's explanation goes to the business system in the callback, where the person who filed the ticket may see it. During triage the AI may only read files in the repository directory (enforced by the engine's permission rules, not a sandbox), and explanations are checked for secrets before they're sent.
 - **The assistant can run commands by default**, unsandboxed as well. If you don't need that, turn it off under Settings → Assistant.
 - **Blocking git write commands is prefix matching**, not a security boundary.
 - **The reproduction and adversarial test commands come from the AI** and healloop runs them in the fix worktree, unsandboxed like your verify commands.

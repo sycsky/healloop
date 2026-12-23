@@ -7,11 +7,12 @@ import { Card, Skeleton } from '@/components/ui/card'
 import { Field, FormSelect, Input, Textarea } from '@/components/ui/form'
 import { useRepos, useSourceMutation, useSources } from '@/lib/queries'
 import { relativeTime } from '@/lib/time'
-import { cn, errorText } from '@/lib/utils'
+import { cn, errorText, isTouch } from '@/lib/utils'
 import { t, tr } from '@/i18n'
 import { CONN_LABEL, connState, Stepper } from './Connection'
-import { KIND_ORDER, KindIcon, KINDS, randomHex, repoChoice } from './kinds'
+import { KIND_ORDER, KindIcon, KINDS, randomHex, repoChoice, repoLabel } from './kinds'
 import { ISSUE_DEFAULTS, issueMapping, IssueOptionsFields, type IssueOptions } from './IssueOptions'
+import { TICKET_DEFAULTS, ticketMapping, TicketOptionsFields, type TicketOptions } from './TicketOptions'
 
 function SourceRow({ s, repoName }: { s: SourceView; repoName: string }) {
   const state = connState(s)
@@ -19,7 +20,7 @@ function SourceRow({ s, repoName }: { s: SourceView; repoName: string }) {
   return (
     <li>
       <Link to="/sources/$id" params={{ id: s.id }}
-        className="group grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-6 gap-y-2 px-5 py-4 text-fg no-underline transition-colors hover:bg-surface-2/60 @2xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_auto]">
+        className="group grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-6 gap-y-2 px-5 py-4 text-fg no-underline transition-colors hover:bg-surface-2/60 max-md:gap-x-3 max-md:gap-y-1 max-md:px-4 max-md:py-3.5 @2xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_auto]">
         <div className="flex min-w-0 items-center gap-3">
           <KindIcon kind={s.kind} />
           <div className="min-w-0">
@@ -27,13 +28,13 @@ function SourceRow({ s, repoName }: { s: SourceView; repoName: string }) {
             <div className="mt-0.5 truncate text-xs text-fg-3">{KINDS[s.kind]?.label ?? s.kind} · {repoName}</div>
           </div>
         </div>
-        <div className="col-span-2 row-start-2 flex min-w-0 items-center gap-2 text-xs @2xl:col-span-1 @2xl:row-start-auto">
+        <div className="col-span-2 row-start-2 flex min-w-0 items-center gap-2 text-xs max-md:pl-11 @2xl:col-span-1 @2xl:row-start-auto">
           <span className={cn('size-2 shrink-0 rounded-full', c.dot)} aria-hidden />
           <span className={c.text}>{c.label}</span>
           {s.stats.last_at && state !== 'off' && <span className="truncate text-fg-3">· {t('最近 {time}', { time: relativeTime(s.stats.last_at) })}</span>}
         </div>
         <div className="flex items-center gap-4 text-xs text-fg-3">
-          <span className="text-right">{tr('{n} 条 / 24 小时', { n: <span className="font-medium text-fg tabular-nums">{s.stats.events_24h}</span>, count: s.stats.events_24h })}</span>
+          <span className="text-right">{tr(s.kind === 'ticket' ? '{n} 张 / 24 小时' : '{n} 条 / 24 小时', { n: <span className="font-medium text-fg tabular-nums">{s.stats.events_24h}</span>, count: s.stats.events_24h })}</span>
           <ChevronRight className="hidden size-4 transition-transform group-hover:translate-x-0.5 @2xl:block" aria-hidden />
         </div>
       </Link>
@@ -63,12 +64,13 @@ export function SourcesPage() {
   const repos = useRepos().data
   const repoName = (id: string | null) => id ? repos?.find(r => r.id === id)?.name ?? t('已删除的仓库') : t('按服务名匹配仓库')
   return (
-    <div className="flex flex-col gap-5">
-      <div className="flex flex-wrap items-end gap-4">
-        <div className="min-w-60 flex-1">
+    <div className="flex flex-col gap-5 max-md:gap-3">
+      <div className={cn('flex flex-wrap items-end gap-4 max-md:items-center', !sources.data?.length && 'max-md:hidden')}>
+        <div className="min-w-60 flex-1 max-md:hidden">
           <h1 className="m-0 text-2xl font-semibold tracking-tight">{t('日志源')}</h1>
-          <p className="mt-1 mb-0 text-fg-2">{t('报错从这里进来。每个日志源有一个专属接入地址，填到 Sentry、告警系统或你的服务里。')}</p>
+          <p className="mt-1 mb-0 text-fg-2">{t('报错和工单从这里进来。每个日志源有一个专属接入地址，填到 Sentry、告警系统或你的服务里。')}</p>
         </div>
+        <span className="flex-1 text-[13px] text-fg-3 md:hidden">{t('共 {n} 个日志源', { n: sources.data?.length ?? 0 })}</span>
         {!!sources.data?.length && <Button variant="primary" asChild><Link to="/sources/new"><Plus />{t('接入日志源')}</Link></Button>}
       </div>
 
@@ -105,6 +107,7 @@ export const validateNewSourceSearch = (s: Partial<{ kind: SourceKind }> & Searc
 
 function NewSourceForm({ kind }: { kind: SourceKind }) {
   const [issue, setIssue] = useState<IssueOptions>(ISSUE_DEFAULTS)
+  const [ticket, setTicket] = useState<TicketOptions>(TICKET_DEFAULTS)
   const navigate = useNavigate()
   const repos = useRepos().data ?? []
   const meta = KINDS[kind]
@@ -123,13 +126,13 @@ function NewSourceForm({ kind }: { kind: SourceKind }) {
     if (mapping.trim()) {
       try { parsed = JSON.parse(mapping) } catch { return setError(t('字段映射不是合法的 JSON')) }
     }
-    create.mutate({ name: name.trim(), kind, repo_id: repoId || null, secret: secret.trim(), mapping: kind === 'github' ? issueMapping(issue) : parsed })
+    create.mutate({ name: name.trim(), kind, repo_id: repoId || null, secret: secret.trim(), mapping: kind === 'github' ? issueMapping(issue) : kind === 'ticket' ? ticketMapping(ticket) : parsed })
   }
   const Icon = meta.icon
   return (
-    <Card className="flex flex-col gap-5 p-5 sm:p-6">
+    <Card className="flex flex-col gap-5 p-5 max-md:p-4 sm:p-6">
       <div className="flex items-center gap-3">
-        <span className="grid size-10 place-items-center rounded-xl border border-line bg-surface-2 text-fg-2"><Icon className="size-5" /></span>
+        <span className="grid size-10 shrink-0 place-items-center rounded-xl border border-line bg-surface-2 text-fg-2"><Icon className="size-5" /></span>
         <div>
           <div className="text-[15px] font-semibold">{meta.label}</div>
           <div className="text-xs text-fg-3">{meta.description}</div>
@@ -137,9 +140,9 @@ function NewSourceForm({ kind }: { kind: SourceKind }) {
       </div>
       <form className="flex flex-col gap-4" onSubmit={e => { e.preventDefault(); submit() }}>
         <Field label={t('名称')} hint={t('自己认得出就行，比如「生产 Sentry」。')}>
-          {id => <Input id={id} value={name} onChange={e => setName(e.target.value)} autoFocus />}
+          {id => <Input id={id} value={name} onChange={e => setName(e.target.value)} autoFocus={!isTouch()} />}
         </Field>
-        <Field label={kind === 'github' ? t('Issue 交给哪个仓库') : t('报错交给哪个仓库')} hint={kind === 'github' ? repoChoice(kind, !!repoId).hint
+        <Field label={repoLabel(kind)} hint={kind === 'github' || kind === 'ticket' ? repoChoice(kind, !!repoId).hint
           : repoId ? t('这个日志源的报错都进这个仓库，不看服务名。') : t('按日志里的服务名去匹配仓库绑定的服务。多个项目共用一个日志源时选这个。')}>
           {id => <FormSelect id={id} value={repoId} onChange={setRepoId}
             options={[{ value: '', label: repoChoice(kind, false).auto }, ...repos.map(r => ({ value: r.id, label: r.name }))]} />}
@@ -168,6 +171,9 @@ function NewSourceForm({ kind }: { kind: SourceKind }) {
             <IssueOptionsFields value={issue} onChange={setIssue} />
           </div>
         )}
+        {kind === 'ticket' && (
+          <div className="rounded-lg border border-line p-4 max-md:border-0 max-md:p-0"><TicketOptionsFields value={ticket} onChange={setTicket} /></div>
+        )}
         {error && <p className="m-0 text-[13px] text-bad" role="alert">{error}</p>}
         <div className="flex flex-wrap items-center gap-2 border-t border-line pt-4">
           <Button variant="ghost" asChild><Link to="/sources/new"><ChevronLeft />{t('换个平台')}</Link></Button>
@@ -184,7 +190,7 @@ export function NewSourcePage() {
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-6">
       <div>
-        <h1 className="m-0 text-2xl font-semibold tracking-tight">{t('接入日志源')}</h1>
+        <h1 className="m-0 text-2xl font-semibold tracking-tight max-md:text-xl">{t('接入日志源')}</h1>
         <p className="mt-1 mb-0 text-fg-2">{t('三步：选报错从哪来、填几项信息、把接入地址配到那边，然后在这里等第一条报错进来。')}</p>
       </div>
       <Stepper step={kind ? 2 : 1} />

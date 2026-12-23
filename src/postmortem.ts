@@ -1,10 +1,11 @@
-import { auditForIncident, countEventsSince, eventsForIncident, getIncident, getRepo, runsForIncident } from './db.js'
+import { auditForIncident, clicksForTicket, countEventsSince, eventsForIncident, getIncident, getRepo, runsForIncident, ticketForIncident } from './db.js'
 import { changedFiles, rootCause } from './notify.js'
 import { attackLabel, type Attack } from './attack.js'
 import { label as reproLabel, type Repro } from './repro.js'
 import type { Verdict } from './review.js'
+import { ticketContent } from './tickets.js'
 import { DIRECT_PUSH_NOTE, type Incident } from './types.js'
-import { lang, type Lang } from './i18n.js'
+import { L, lang, type Lang } from './i18n.js'
 
 // 事故复盘：只用已经记录的处理数据拼出来，不调用 AI，不花钱。
 // 输出 Markdown，不用表格和链接语法，贴到群聊、文档、工单里都能直接看。语言跟着内容语言走；
@@ -89,9 +90,22 @@ function describe(kind: string, d: Record<string, any>, inc: Incident, l: Lang):
   const S = STATUS_LABEL[l]
   const en = l === 'en'
   if (kind === 'received') {
+    if (d.ticket) return en ? `Ticket ${d.ticket} received (log source ${d.source})` : `收到工单 ${d.ticket}（日志源 ${d.source}）`
     return en ? `First error received${d.source ? ` (log source ${d.source})` : ''}` : `收到第一条报错${d.source ? `（日志源 ${d.source}）` : ''}`
   }
   if (kind === 'triage_start') return en ? 'Triage started' : '开始分诊'
+  if (['triage_restarted', 'ticket_updated', 'ticket_round'].includes(kind)) return note
+  if (kind === 'ticket_hold') {
+    if (!d.name) return en ? `The AI left the reply to a human: ${note}` : `AI 没有选出按钮，等人选择：${note}`
+    return en ? `The AI chose “${d.name}”, waiting for a human to confirm: ${note}` : `AI 选了「${d.name}」，等人确认：${note}`
+  }
+  if (kind === 'ticket_click') {
+    const text = typeof d.text === 'string' && d.text ? oneLine(d.text) : ''
+    return en ? `${d.by === 'ai' ? 'The AI' : 'A human'} pressed “${d.name}”${text ? `: ${text}` : ''}` : `${d.by === 'ai' ? 'AI ' : '人工'}点了「${d.name}」${text ? `：${text}` : ''}`
+  }
+  if (kind === 'ticket_delivered') return en ? `The business system received “${d.name}”` : `业务系统收到了「${d.name}」的回调`
+  if (kind === 'ticket_undelivered') return en ? `The callback for “${d.name}” wasn’t delivered: ${note}` : `「${d.name}」的回调没有送达：${note}`
+  if (kind === 'ticket_resent') return en ? `The callback for “${d.name}” was sent again by hand` : `人工重新发送「${d.name}」的回调`
   if (kind.startsWith('triage_')) {
     const status = kind.slice('triage_'.length)
     if (status === 'log') return ''
@@ -145,10 +159,14 @@ export function buildPostmortem(id: string, tz = ''): string | null {
   const attack = parse<Attack>(run?.attack ?? '')
   const verdict = parse<Verdict>(run?.review ?? '')
   const learned = (repo?.rules ?? []).filter(r => r.incident_id === id)
+  // 工单：把「报错」「线上错误」换成工单的说法，另外写上怎么回复的
+  const ticket = ticketForIncident(id)
+  const content = ticket ? ticketContent(inc) : null
+  const click = ticket ? clicksForTicket(ticket.id).find(c => c.status !== 'canceled' && c.created_at >= ticket.round_at) : undefined
 
   const cost = (kind: string) => audits.filter(a => a.kind === kind).reduce((s, a) => s + (Number(parse<{ cost: number }>(a.detail)?.cost) || 0), 0)
-  const costs = { triage: cost('triage_log'), fix: runs.reduce((s, r) => s + r.cost, 0), learn: cost('learn') }
-  const total = costs.triage + costs.fix + costs.learn
+  const costs = { triage: cost('triage_log'), fix: runs.reduce((s, r) => s + r.cost, 0), learn: cost('learn'), reply: cost('ticket_ask') }
+  const total = costs.triage + costs.fix + costs.learn + costs.reply
   const money = (n: number) => `$${n.toFixed(n < 1 ? 4 : 2)}`
 
   // 时间和说明之间：中文用全角空格，英文用破折号
@@ -190,10 +208,19 @@ export function buildPostmortem(id: string, tz = ''): string | null {
   if (['failed', 'escalated', 'waiting'].includes(inc.status)) {
     followUps.push(en ? `- The incident is “${S[inc.status]}” and needs a human` : `- 事件当前状态是「${S[inc.status]}」，需要人工处理`)
   }
+  if (ticket?.state === 'choose' || ticket?.state === 'confirm') {
+    followUps.push(en ? `- The ticket hasn’t been answered yet and needs a human: ${oneLine(ticket.pick?.why ?? '')}` : `- 工单还没有回复，需要人工处理：${oneLine(ticket.pick?.why ?? '')}`)
+  }
+  if (click?.status === 'failed') {
+    followUps.push(en ? `- The callback for “${click.name}” wasn’t delivered: ${oneLine(click.error)}` : `- 「${click.name}」的回调没有送达：${oneLine(click.error)}`)
+  }
   if (repro && repro.status !== 'reproduced') {
-    followUps.push(en
-      ? '- The production error wasn’t reproduced, so the fix is based on reading the code. Watch for it to come back after release.'
-      : '- 没有复现出线上错误，修复基于代码分析，上线后请观察是否复发')
+    followUps.push(ticket ? en
+      ? '- The problem in the ticket wasn’t reproduced, so the fix is based on reading the code. Ask the user to check after release.'
+      : '- 没有复现出工单里的问题，修复基于代码分析，上线后请找用户确认'
+      : en
+        ? '- The production error wasn’t reproduced, so the fix is based on reading the code. Watch for it to come back after release.'
+        : '- 没有复现出线上错误，修复基于代码分析，上线后请观察是否复发')
   }
   if (attack?.status === 'disputed') {
     followUps.push(en ? `- The adversarial tests are disputed and need a human call: ${oneLine(attack.reason)}` : `- 对抗测试有争议，需要人判断：${oneLine(attack.reason)}`)
@@ -201,7 +228,11 @@ export function buildPostmortem(id: string, tz = ''): string | null {
   if (verdict && !verdict.pass) followUps.push(en ? `- AI review failed: ${oneLine(verdict.summary)}` : `- AI 审查未通过：${oneLine(verdict.summary)}`)
   const recurAfter = mergedAt ?? (inc.status === 'pushed' ? fixedAt : undefined)
   const recurred = recurAfter ? countEventsSince(id, recurAfter) : 0
-  if (recurred) {
+  if (recurred && ticket) {
+    followUps.push(en
+      ? `- The ticket came in again ${recurred === 1 ? 'once' : `${recurred} times`} after the ${mergedAt ? 'merge' : 'push'}: the fix may not be deployed yet, or it may not work`
+      : `- ${mergedAt ? '合并' : '推送'}之后工单又发来 ${recurred} 次：可能还没部署，也可能修复无效`)
+  } else if (recurred) {
     followUps.push(en
       ? `- The same error came in ${recurred === 1 ? 'once' : `${recurred} times`} after the ${mergedAt ? 'merge' : 'push'}: the fix may not be deployed yet, or it may not work`
       : `- ${mergedAt ? '合并' : '推送'}之后又收到 ${recurred} 次同样的报错：可能还没部署，也可能修复无效`)
@@ -213,14 +244,15 @@ export function buildPostmortem(id: string, tz = ''): string | null {
   }
 
   const fence = (s: string) => '`'.repeat(Math.max(3, ...[...s.matchAll(/`+/g)].map(m => m[0].length + 1)))
-  const message = latest?.message ?? inc.title
-  const cause = latest ? rootCause(latest.payload) : ''
+  const message = content ? [content.title, content.content].filter(Boolean).join('\n\n') : latest?.message ?? inc.title
+  const cause = latest && !ticket ? rootCause(latest.payload) : ''
   const files = run?.diff ? changedFiles(run.diff) : []
   const checks = [repo?.build_cmd, repo?.lint_cmd, repo?.test_cmd].filter(Boolean).map(c => `\`${c}\``)
   const passed = run?.status === 'success'
+  const start = ticket ? L({ zh: '收到工单', en: 'ticket received' }) : L({ zh: '首次报错', en: 'first error' })
 
   const lines = en ? [
-    `# Postmortem: ${oneLine(inc.title, 120)}`,
+    `# ${ticket ? 'Ticket review' : 'Postmortem'}: ${oneLine(inc.title, 120)}`,
     '',
     `> Generated by healloop from its records (${fmt(new Date().toISOString())}), incident ${inc.id}`,
     '',
@@ -228,13 +260,14 @@ export function buildPostmortem(id: string, tz = ''): string | null {
     `- **Service**: ${inc.service}${repo ? ` (repository ${repo.name})` : ''}`,
     inc.severity ? `- **Severity**: ${inc.severity}` : null,
     `- **Status**: ${S[inc.status] ?? inc.status}`,
-    `- **Impact**: ${unit(inc.event_count, 'error')} in total, first at ${fmt(first)}, latest at ${fmt(lastSeen)}`,
-    fixedAt ? `- **Time to fix**: ${dur(first, fixedAt)} (first error to ${inc.pr_url ? 'PR opened' : 'change pushed'})` : null,
-    resolvedAt ? `- **Time to resolve**: ${dur(first, resolvedAt)} (first error to ${mergedAt ? 'PR merged' : 'incident closed'})` : null,
-    total > 0 ? `- **AI cost**: ${money(total)} (triage ${money(costs.triage)}, fix ${money(costs.fix)}${costs.learn ? `, learning ${money(costs.learn)}` : ''})` : null,
+    ticket ? `- **Ticket**: ${ticket.external_id}${ticket.url ? ` (${ticket.url})` : ''}, received ${fmt(first)}${ticket.round > 1 ? `, handled ${ticket.round} times, latest ${fmt(ticket.round_at)}` : ''}`
+      : `- **Impact**: ${unit(inc.event_count, 'error')} in total, first at ${fmt(first)}, latest at ${fmt(lastSeen)}`,
+    fixedAt ? `- **Time to fix**: ${dur(first, fixedAt)} (${start} to ${inc.pr_url ? 'PR opened' : 'change pushed'})` : null,
+    resolvedAt ? `- **Time to resolve**: ${dur(first, resolvedAt)} (${start} to ${mergedAt ? 'PR merged' : 'incident closed'})` : null,
+    total > 0 ? `- **AI cost**: ${money(total)} (triage ${money(costs.triage)}, fix ${money(costs.fix)}${costs.learn ? `, learning ${money(costs.learn)}` : ''}${costs.reply ? `, replying ${money(costs.reply)}` : ''})` : null,
     runs.length > 1 ? `- **Fix attempts**: ${runs.length} (${runs.filter(r => r.status === 'failed').length} failed)` : null,
     '',
-    '## Error',
+    ticket ? '## Ticket' : '## Error',
     fence(message),
     message,
     fence(message),
@@ -257,13 +290,22 @@ export function buildPostmortem(id: string, tz = ''): string | null {
     attack ? `- Adversarial tests: ${attackLabel(attack)}. ${oneLine(attack.reason)}${(attack.findings ?? []).map(f => `\n  - ${oneLine(f)}`).join('')}` : null,
     verdict ? `- AI review: ${verdict.pass ? 'Passed' : 'Failed'}. ${oneLine(verdict.summary)}${verdict.issues.map(i => `\n  - ${oneLine(i)}`).join('')}` : null,
     '',
+    ...(ticket ? [
+      '## Reply',
+      ...(click ? [
+        `- Button: ${click.name} (pressed by ${click.actor === 'ai' ? 'the AI' : 'a human'})`,
+        click.text ? `- Explanation: ${oneLine(click.text, 2000)}` : null,
+        `- Callback: ${click.status === 'delivered' ? `delivered ${fmt(click.delivered_at ?? click.created_at)}` : click.status === 'failed' ? 'not delivered' : 'being sent'}`
+      ] : ['(Not answered yet)']),
+      ''
+    ] : []),
     '## Prevention',
     ...(prevention.length ? prevention : ['- (Not recorded)']),
     '',
     '## Follow-ups',
     ...(followUps.length ? followUps : ['- None'])
   ] : [
-    `# 事故复盘：${oneLine(inc.title, 120)}`,
+    `# ${ticket ? '工单复盘' : '事故复盘'}：${oneLine(inc.title, 120)}`,
     '',
     `> 由 healloop 根据处理记录自动生成（${fmt(new Date().toISOString())}），事件 ${inc.id}`,
     '',
@@ -271,13 +313,14 @@ export function buildPostmortem(id: string, tz = ''): string | null {
     `- **服务**：${inc.service}${repo ? `（仓库 ${repo.name}）` : ''}`,
     inc.severity ? `- **严重程度**：${inc.severity}` : null,
     `- **当前状态**：${S[inc.status] ?? inc.status}`,
-    `- **影响**：累计 ${inc.event_count} 次报错，首次 ${fmt(first)}，最近 ${fmt(lastSeen)}`,
-    fixedAt ? `- **发现到修复**：${dur(first, fixedAt)}（首次报错到${inc.pr_url ? '开出 PR' : '推送改动'}）` : null,
-    resolvedAt ? `- **发现到解决**：${dur(first, resolvedAt)}（首次报错到${mergedAt ? ' PR 合并' : '关闭事件'}）` : null,
-    total > 0 ? `- **AI 花费**：${money(total)}（分诊 ${money(costs.triage)}，修复 ${money(costs.fix)}${costs.learn ? `，学习 ${money(costs.learn)}` : ''}）` : null,
+    ticket ? `- **工单**：${ticket.external_id}${ticket.url ? `（${ticket.url}）` : ''}，收到于 ${fmt(first)}${ticket.round > 1 ? `，处理了 ${ticket.round} 轮，最近一轮 ${fmt(ticket.round_at)}` : ''}`
+      : `- **影响**：累计 ${inc.event_count} 次报错，首次 ${fmt(first)}，最近 ${fmt(lastSeen)}`,
+    fixedAt ? `- **发现到修复**：${dur(first, fixedAt)}（${start}到${inc.pr_url ? '开出 PR' : '推送改动'}）` : null,
+    resolvedAt ? `- **发现到解决**：${dur(first, resolvedAt)}（${start}到${mergedAt ? ' PR 合并' : '关闭事件'}）` : null,
+    total > 0 ? `- **AI 花费**：${money(total)}（分诊 ${money(costs.triage)}，修复 ${money(costs.fix)}${costs.learn ? `，学习 ${money(costs.learn)}` : ''}${costs.reply ? `，回复工单 ${money(costs.reply)}` : ''}）` : null,
     runs.length > 1 ? `- **修复次数**：${runs.length} 次（${runs.filter(r => r.status === 'failed').length} 次失败）` : null,
     '',
-    '## 错误',
+    ticket ? '## 工单内容' : '## 错误',
     fence(message),
     message,
     fence(message),
@@ -300,6 +343,15 @@ export function buildPostmortem(id: string, tz = ''): string | null {
     attack ? `- 对抗测试：${attackLabel(attack)}。${oneLine(attack.reason)}${(attack.findings ?? []).map(f => `\n  - ${oneLine(f)}`).join('')}` : null,
     verdict ? `- AI 审查：${verdict.pass ? '通过' : '未通过'}。${oneLine(verdict.summary)}${verdict.issues.map(i => `\n  - ${oneLine(i)}`).join('')}` : null,
     '',
+    ...(ticket ? [
+      '## 回复',
+      ...(click ? [
+        `- 按钮：${click.name}（${click.actor === 'ai' ? 'AI ' : '人工'}点的）`,
+        click.text ? `- 说明：${oneLine(click.text, 2000)}` : null,
+        `- 回调：${click.status === 'delivered' ? `${fmt(click.delivered_at ?? click.created_at)} 送达` : click.status === 'failed' ? '没有送达' : '正在发送'}`
+      ] : ['（还没有回复）']),
+      ''
+    ] : []),
     '## 预防措施',
     ...(prevention.length ? prevention : ['- （没有记录）']),
     '',

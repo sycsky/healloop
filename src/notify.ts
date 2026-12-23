@@ -1,4 +1,7 @@
-import { audit, auditForIncident, eventsForIncident, getQuestion, getRepo, getSetting, listRepos, pushedDirectly, runsForIncident, setSetting } from './db.js'
+import {
+  audit, auditForIncident, clicksForTicket, eventsForIncident, getQuestion, getRepo, getSetting, listRepos, pushedDirectly, runsForIncident, setSetting,
+  ticketForIncident
+} from './db.js'
 import { createAction } from './actions.js'
 import type { Verdict } from './review.js'
 import { label as reproLabel, type Repro } from './repro.js'
@@ -11,7 +14,7 @@ import { CHANNELS, configuredChannels, type Card } from './channels.js'
 import { scanSecrets } from './util.js'
 import { DIRECT_PUSH_NOTE, SELFTEST_REPO_ID } from './types.js'
 import { L } from './i18n.js'
-import type { AppConfig, Incident, IncidentStatus, Repo, RepoRule } from './types.js'
+import type { AppConfig, Incident, IncidentStatus, Repo, RepoRule, TicketState } from './types.js'
 
 // 群机器人通知（飞书、钉钉、企业微信、Slack、Discord）：事件进入需要人处理的状态时推一张卡片
 
@@ -45,6 +48,14 @@ const TASK_TITLES: Partial<Record<IncidentStatus, { zh: string; en: string }>> =
   failed: { zh: '需求没有做成', en: 'Requirement failed' },
   pushed: { zh: '需求的改动已推送', en: 'Requirement pushed' }
 }
+
+// 工单要人来点按钮、确认，或者回调没送达。改动可能已经合并、事件已经了结，所以不看事件状态
+const TICKET_TITLES: Partial<Record<TicketState, { title: { zh: string; en: string }; color: Card['color'] }>> = {
+  confirm: { title: { zh: '工单等你确认回复', en: 'Confirm the reply to a ticket' }, color: 'orange' },
+  choose: { title: { zh: '工单等你选择怎么回复', en: 'Choose how to answer a ticket' }, color: 'orange' },
+  undelivered: { title: { zh: '工单回调没有送达', en: 'Ticket callback not delivered' }, color: 'red' }
+}
+const TICKET_PENDING = { zh: '工单要改代码，等你批准', en: 'A ticket needs a code change: awaiting approval' }
 
 // 日志和错误输出会发到外部服务，疑似带密钥的内容整段不发
 const safe = (text: string, max: number) => scanSecrets(text).length
@@ -109,12 +120,18 @@ function buildCard(inc: Incident, meta: { title: string; color: Card['color'] })
   const files = done ? changedFiles(runsForIncident(inc.id)[0]?.diff ?? '') : []
   const buttons: Card['buttons'] = []
   const act = (token: string, query = '') => `${base.url}/api/act/${token}${query}`
+  const ticket = ticketForIncident(inc.id)
+  const todo = ticket ? TICKET_TITLES[ticket.state] : undefined
+  const click = ticket?.state === 'undelivered' ? clicksForTicket(ticket.id)[0] : undefined
+  const picked = ticket?.state === 'confirm' ? auditForIncident(inc.id).filter(a => a.kind === 'ticket_hold').pop() : undefined
   const q = inc.status === 'waiting' ? getQuestion(inc.id) : null
   if (q) {
     const token = createAction(inc.id, 'answer', q.round)
     q.options.forEach((o, i) => buttons.push({ text: L({ zh: `选 ${i + 1}：${safe(o, 60)}`, en: `Choose ${i + 1}: ${safe(o, 60)}` }), url: act(token, `?c=${i}`) }))
   } else if (inc.status === 'pending') {
-    buttons.push({ text: L({ zh: '批准处理', en: 'Approve' }), url: act(createAction(inc.id, 'approve')) })
+    buttons.push({ text: ticket ? L({ zh: '批准修复', en: 'Approve the fix' }) : L({ zh: '批准处理', en: 'Approve' }), url: act(createAction(inc.id, 'approve')) })
+  } else if (ticket?.state === 'confirm' || ticket?.state === 'undelivered') {
+    // 要改说明、要看回调错误，都到事件页里处理
   } else if ((inc.status === 'escalated' || inc.status === 'failed') && (repo || matchRepo(inc.service, listRepos()))) {
     const text = inc.status === 'failed'
       ? canRepush(inc) ? L({ zh: '重新推送', en: 'Push again' }) : L({ zh: '重新修复', en: 'Fix again' })
@@ -124,6 +141,7 @@ function buildCard(inc: Incident, meta: { title: string; color: Card['color'] })
   const forge = repo ? forgeOf(repo) : null
   const web = forge?.kind ? forge : null
   if (inc.issue_url) buttons.push({ text: L({ zh: '查看 Issue', en: 'View issue' }), url: inc.issue_url })
+  if (ticket?.url) buttons.push({ text: L({ zh: '查看工单', en: 'View ticket' }), url: ticket.url })
   if (inc.pr_url) buttons.push({ text: viewPr(forge?.kind === 'gitlab'), url: inc.pr_url })
   if (direct && web && commit) buttons.push({ text: L({ zh: '查看提交', en: 'View commit' }), url: commitUrl(web, commit) })
   if (inc.status === 'pushed' && !direct && web && repo) {
@@ -135,29 +153,36 @@ function buildCard(inc: Incident, meta: { title: string; color: Card['color'] })
   const T = L({
     zh: { service: '服务', repo: '仓库', error: '错误', cause: '底层异常', count: '累计', times: (n: number) => `${n} 次`, branch: '分支', reason: '说明',
       files: '改动文件:', held: '注意', repro: '复现', attack: '对抗测试', review: '审查', pass: '通过', fail: '未通过', question: '问题',
+      ticket: '工单', hypothesis: '根因', picked: 'AI 选了', text: '回复', why: '要你来看的原因', button: '按钮', failed: '没送达的原因',
       otherAnswer: '都不合适的话，打开事件输入你的答复。' },
     en: { service: 'Service', repo: 'repository', error: 'Error', cause: 'Root exception', count: 'Occurrences', times: (n: number) => `${n}`, branch: 'Branch', reason: 'Reason',
       files: 'Changed files:', held: 'Note', repro: 'Reproduction', attack: 'Adversarial tests', review: 'AI review', pass: 'Passed', fail: 'Failed', question: 'Question',
+      ticket: 'Ticket', hypothesis: 'Root cause', picked: 'The AI chose', text: 'Reply', why: 'Why it needs you', button: 'Button', failed: 'Why it wasn’t delivered',
       otherAnswer: 'If none of these fit, open the incident and write your own answer.' }
   })
   const repoNote = repo ? L({ zh: `（仓库 ${repo.name}）`, en: ` (repository ${repo.name})` }) : ''
   const task = inc.kind === 'task'
   // 需求没有报错和次数，换成需求标题；标题里的「修复」换成「需求」
   const taskTitle = task ? TASK_TITLES[inc.status] : undefined
+  const hypothesis = ticket && inc.status === 'pending' ? inc.decision?.hypothesis ?? '' : ''
   return {
-    title: rejected ? L({ zh: 'AI 审查未通过，需要你处理', en: 'AI review failed and needs you' })
+    title: todo ? meta.title : rejected ? L({ zh: 'AI 审查未通过，需要你处理', en: 'AI review failed and needs you' })
       : direct ? L({ zh: `修复已直接推到 ${repo?.default_branch}`, en: `Fix pushed directly to ${repo?.default_branch}` })
         : taskTitle ? L(taskTitle) : meta.title,
-    color: rejected ? 'red' : meta.color,
+    color: rejected && !todo ? 'red' : meta.color,
     lines: [
       `${T.service}: ${inc.service}${repoNote}`,
-      ...(inc.issue_url ? [`Issue: ${safe(inc.title, 600)}`] : task ? [`${L({ zh: '需求', en: 'Requirement' })}: ${safe(inc.title, 600)}`] : [
+      ...(ticket ? [`${T.ticket}: ${safe(`${ticket.external_id} ${inc.title}`, 600)}`] : inc.issue_url ? [`Issue: ${safe(inc.title, 600)}`] : task ? [`${L({ zh: '需求', en: 'Requirement' })}: ${safe(inc.title, 600)}`] : [
         `${T.error}: ${safe(event?.message ?? inc.title, 600)}`,
         ...(cause ? [`${T.cause}: ${safe(cause, 400)}`] : []),
         `${T.count}: ${T.times(inc.event_count)}`
       ]),
       ...(inc.status === 'pushed' && !direct ? [`${T.branch}: ${inc.branch}`] : []),
+      ...(hypothesis ? [`${T.hypothesis}: ${safe(hypothesis, 600)}`] : []),
       ...(reason && !direct ? [`${T.reason}: ${safe(reason, 600)}`] : []),
+      ...(picked ? [`${T.picked}: ${(JSON.parse(picked.detail) as { name: string }).name}`, ...(ticket?.pick?.text ? [`${T.text}: ${safe(ticket.pick.text, 600)}`] : [])] : []),
+      ...(todo && ticket?.pick?.why ? [`${T.why}: ${safe(ticket.pick.why, 300)}`] : []),
+      ...(click ? [`${T.button}: ${click.name}`, `${T.failed}: ${safe(click.error, 400)}`] : []),
       ...(summary ? ['', safe(summary, 800)] : []),
       ...(files.length ? [T.files, ...files] : []),
       ...(held ? [`${T.held}: ${JSON.parse(held.detail).note}`] : []),
@@ -192,13 +217,18 @@ async function broadcast(card: Card): Promise<string[]> {
 }
 
 async function onIncident(inc: Incident): Promise<void> {
-  const entry = TITLES[inc.status]
+  const ticket = ticketForIncident(inc.id)
+  const todo = ticket ? TICKET_TITLES[ticket.state] : undefined
+  const entry = todo ?? TITLES[inc.status]
   const channels = configuredChannels()
   if (!entry || inc.repo_id === SELFTEST_REPO_ID || !channels.length) return
-  const meta = { title: L(entry.title), color: entry.color }
+  const meta = { title: L(ticket && !todo && inc.status === 'pending' ? TICKET_PENDING : entry.title), color: entry.color }
   // 同一状态只发一次（新日志合并进来也会广播事件）；重试修复后再次失败算新的一次
   // 等审批的 Issue 重新打开、再打标签时会再次等审批，按触发次数区分
-  const key = `${inc.status}:${runsForIncident(inc.id).length}:${inc.status === 'waiting' ? getQuestion(inc.id)?.round : inc.status === 'pending' ? inc.event_count : 0}`
+  // 工单每一轮各算一次；回调重发之后又没送达，也要再提醒
+  const missed = todo ? auditForIncident(inc.id).filter(a => a.kind === 'ticket_undelivered').length : 0
+  const key = `${todo ? `ticket_${ticket!.state}` : inc.status}:${runsForIncident(inc.id).length}:${inc.status === 'waiting' ? getQuestion(inc.id)?.round : inc.status === 'pending' ? inc.event_count : 0}`
+    + (ticket ? `:${ticket.round}:${missed}` : '')
   if (auditForIncident(inc.id).some(a => a.kind === 'notify' && JSON.parse(a.detail).key === key)) return
   // 前端时间线只显示冒号前面这段
   const note = L({

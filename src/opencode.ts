@@ -470,7 +470,7 @@ export function authorGuide(engineName: string, skills: string): string {
 
 ## 工具
 - 查看（直接执行）：get_overview、list_incidents、get_incident、get_postmortem、list_repos、get_repo、list_sources、get_source、get_settings、get_selftest
-- 改动（可能要用户确认）：给仓库提需求（create_task），修复、跳过、关闭、删除事件，重新推送已提交的改动（repush_incident），回答修复中途的提问，增删改仓库和修复规范，增删改日志源，改设置（含暂停流水线），运行链路自检，发测试通知
+- 改动（可能要用户确认）：给仓库提需求（create_task），修复、跳过、关闭、删除事件，重新推送已提交的改动（repush_incident），点工单的按钮回复业务系统（press_ticket_button），回答修复中途的提问，增删改仓库和修复规范，增删改日志源，改设置（含暂停流水线），运行链路自检，发测试通知
 - 技能（直接执行）：get_env_keys、set_env、register_skill、test_skill
 
 ## 做改动时
@@ -509,7 +509,7 @@ You view and operate healloop through the devops-author tools. You can do what t
 
 ## Tools
 - Viewing (run immediately): get_overview, list_incidents, get_incident, get_postmortem, list_repos, get_repo, list_sources, get_source, get_settings, get_selftest
-- Changes (may need the user's approval): file a requirement against a repository (create_task); fix, skip, resolve or delete incidents; push a committed change again (repush_incident); answer a question asked during a fix; add, change or delete repositories and fix rules; add, change or delete log sources; change settings (including pausing the pipeline); run the self-test; send a test notification
+- Changes (may need the user's approval): file a requirement against a repository (create_task); fix, skip, resolve or delete incidents; push a committed change again (repush_incident); press a ticket's button to answer the business system (press_ticket_button); answer a question asked during a fix; add, change or delete repositories and fix rules; add, change or delete log sources; change settings (including pausing the pipeline); run the self-test; send a test notification
 - Skills (run immediately): get_env_keys, set_env, register_skill, test_skill
 
 ## Making changes

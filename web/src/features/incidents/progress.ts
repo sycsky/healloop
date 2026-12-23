@@ -12,8 +12,18 @@ export interface RowProgress { step: number; label: string; tone: Tone | 'done' 
 
 export function rowProgress(inc: IncidentListItem): RowProgress {
   const reached = STEP_OF[inc.stage] ?? 3
+  if (inc.ticket?.state === 'picking') return { step: 6, label: t('AI 正在选按钮'), tone: 'accent' }
+  // 工单处理完了，说明是怎么回复的、对方收到没有
+  if (inc.ticket?.clicked && ['', 'undelivered'].includes(inc.ticket.state) && ['skipped', 'resolved', 'pushed'].includes(inc.status)) {
+    const { clicked: name, delivered, state } = inc.ticket
+    return {
+      step: inc.run ? reached : 2, label: delivered ? t('已回复：{name}', { name }) : t('待送达：{name}', { name }),
+      tone: state === 'undelivered' ? 'bad' : !delivered ? 'accent' : inc.status === 'skipped' ? 'muted' : 'done'
+    }
+  }
   switch (inc.status) {
-    case 'pending': return { step: 1, label: t('等你审批'), tone: 'warn' }
+    // GitHub Issue 在分诊之前审批，工单在分诊之后
+    case 'pending': return { step: inc.ticket ? 2 : 1, label: t('等你审批'), tone: 'warn' }
     case 'received': return { step: 1, label: t('等待分诊'), tone: 'muted' }
     case 'triaging': return { step: 2, label: t('分诊中'), tone: 'accent' }
     case 'queued': return inc.run ? { step: reached, label: t('排队继续修复'), tone: 'accent' } : { step: 2, label: inc.kind === 'task' ? t('排队中') : t('排队修复'), tone: 'accent' }

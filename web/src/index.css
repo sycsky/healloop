@@ -104,6 +104,22 @@
   --color-viz-skipped: #a1a1aa;
 }
 
+/* 手机底部导航栏占的高度，含全面屏手机底部横条那一段；贴底的元素（保存条、助手面板）按它让开。电脑上没有底栏，是 0。
+   触屏上打字时收起，给键盘让位；失去焦点后晚一点再出来，免得点「发送」「保存」时布局先动，点空了 */
+@property --tabbar { syntax: '<length>'; inherits: true; initial-value: 0px; }
+@media (max-width: 767px) {
+  :root { --tabbar: calc(58px + env(safe-area-inset-bottom, 0px)); transition: --tabbar 0s 0.3s; }
+}
+@media (max-width: 767px) and (pointer: coarse) {
+  :root:has(:is(input, textarea):read-write:focus) { --tabbar: 0px; transition-delay: 0s; }
+}
+
+/* iPhone 上输入框的字小于 16px，点进去整页会被放大。不放进 layer，好盖过各处写的字号 */
+@media (max-width: 767px) {
+  :is(input, textarea):read-write { font-size: 16px; }
+  :is(input, textarea)::placeholder { font-size: 13px; }
+}
+
 @layer base {
   *, ::before, ::after { border-color: var(--color-line); }
   html { color-scheme: dark; }
@@ -115,6 +131,7 @@
     font-size: 14px;
     line-height: 1.5;
     -webkit-font-smoothing: antialiased;
+    -webkit-tap-highlight-color: transparent;
   }
   * { scrollbar-width: thin; scrollbar-color: var(--color-line-strong) transparent; }
   ::selection { background: color-mix(in srgb, var(--color-accent) 35%, transparent); }

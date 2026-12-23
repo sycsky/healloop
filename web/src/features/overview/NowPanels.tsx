@@ -8,15 +8,16 @@ import { cn } from '@/lib/utils'
 import { t, tServer } from '@/i18n'
 import { Button } from '@/components/ui/button'
 import { Card, CardHeader } from '@/components/ui/card'
-import { Chip, StatusChip } from '@/components/ui/chip'
+import { Chip, RowStatus } from '@/components/ui/chip'
 import { ClaudeAccountStatus } from '@/features/settings/ClaudeLogin'
 import { rowProgress, TOTAL_STEPS } from '@/features/incidents/progress'
+import { TICKET_TODO } from '@/lib/status'
 
 const CTA: Record<string, string> = { pending: t('去审批'), waiting: t('去回答'), escalated: t('去处理'), failed: t('看原因') }
 
-export function AttentionPanel({ data }: { data: Overview }) {
+export function AttentionPanel({ data, className }: { data: Overview; className?: string }) {
   return (
-    <Card className="flex flex-col gap-3 p-5">
+    <Card className={cn('flex flex-col gap-3 p-5', className)}>
       <CardHeader title={t('需要你处理')} extra={data.attentionTotal > 0 && (
         <Link to="/incidents" search={{ tab: 'attention' }} className="text-[13px] text-accent-fg">{t('全部 {n} 个', { n: data.attentionTotal })}</Link>
       )} />
@@ -27,9 +28,9 @@ export function AttentionPanel({ data }: { data: Overview }) {
         <Link key={inc.id} to="/incidents/$id" params={{ id: inc.id }}
           className="group flex flex-col gap-1.5 rounded-lg border border-line bg-sidebar p-3 text-fg no-underline hover:border-line-strong hover:bg-surface-2">
           <div className="flex items-center gap-2 text-xs">
-            <StatusChip status={inc.status} />
+            <RowStatus status={inc.status} ticket={inc.ticket} />
             <span className="min-w-0 flex-1 truncate text-fg-3">{inc.service} · {relativeTime(inc.updated_at)}</span>
-            <span className="font-medium text-accent-fg group-hover:underline">{CTA[inc.status] ?? t('查看')}</span>
+            <span className="font-medium text-accent-fg group-hover:underline">{(inc.ticket && TICKET_TODO[inc.ticket.state]?.cta) || CTA[inc.status] || t('查看')}</span>
           </div>
           <div className="truncate font-mono text-[13px] font-medium">{inc.title}</div>
           {reason && <div className="line-clamp-2 text-xs leading-relaxed text-fg-2">{tServer(reason)}</div>}
@@ -42,7 +43,7 @@ export function AttentionPanel({ data }: { data: Overview }) {
 export function ActivePanel({ data }: { data: Overview }) {
   const now = useNow(data.active.length ? 1000 : null)
   return (
-    <Card className="flex flex-col p-5">
+    <Card className="flex flex-col p-5 max-md:p-4">
       <CardHeader title={t('正在处理')} extra={<span className="text-xs text-fg-3" title={t('同时修复的事件数 / 设置里的并发上限')}>{t('并发 {a} / {b}', { a: data.running, b: data.maxConcurrent })}</span>} />
       {data.active.length === 0 && (
         <p className="m-0 mt-3 rounded-lg border border-dashed border-line-strong px-4 py-8 text-center text-[13px] text-fg-3">{t('现在没有正在处理的事件。')}</p>
@@ -58,12 +59,12 @@ export function ActivePanel({ data }: { data: Overview }) {
                   <div className="truncate font-mono text-[13px] font-medium">{inc.title}</div>
                   <div className="truncate text-xs text-fg-3">{inc.service} · {p.label}</div>
                 </div>
-                <div className="flex shrink-0 gap-[3px]" role="img" aria-label={t('第 {step} 步，共 {total} 步', { step: p.step, total: TOTAL_STEPS })}>
+                <div className="flex shrink-0 gap-[3px] max-md:hidden" role="img" aria-label={t('第 {step} 步，共 {total} 步', { step: p.step, total: TOTAL_STEPS })}>
                   {Array.from({ length: TOTAL_STEPS }, (_, i) => (
                     <span key={i} className={cn('h-1 w-3 rounded-full', i < p.step - 1 ? 'bg-accent' : i === p.step - 1 ? 'bg-accent/50' : 'bg-surface-3')} />
                   ))}
                 </div>
-                <span className="w-16 shrink-0 text-right font-mono text-xs text-fg-2">{duration(Math.max(0, now - Date.parse(since)))}</span>
+                <span className="shrink-0 text-right font-mono text-xs text-fg-2 md:w-16">{duration(Math.max(0, now - Date.parse(since)))}</span>
               </Link>
             </li>
           )
@@ -77,16 +78,17 @@ const DECISION: Record<string, string> = { engine: t('编码引擎读代码'), l
 
 const OnOff = ({ on }: { on: boolean }) => <Chip tone={on ? 'ok' : 'muted'} className="h-5">{on ? t('开启') : t('关闭@@off')}</Chip>
 
-export function SystemCard({ data }: { data: Overview }) {
+export function SystemCard({ data, className }: { data: Overview; className?: string }) {
   const health = useHealth().data
   const selftest = useSelftest().data
   const start = useStartSelftest()
   const running = !!selftest?.running
   const engine = health?.engine
   return (
-    <Card className="flex flex-col gap-3 p-5">
-      <CardHeader title={t('系统')} extra={<Link to="/settings" className="flex items-center gap-1 text-[13px] text-accent-fg">{t('设置')}<ArrowRight className="size-3.5" /></Link>} />
-      <dl className="m-0 grid grid-cols-[minmax(96px,max-content)_1fr] items-center gap-x-3 gap-y-2.5 text-[13px]">
+    <Card className={cn('flex flex-col gap-3 p-5 max-md:p-4', className)}>
+      <CardHeader title={t('系统')} extra={<Link to="/settings" className="flex items-center gap-1 text-[13px] text-accent-fg max-md:-m-3 max-md:p-3">{t('设置')}<ArrowRight className="size-3.5" /></Link>} />
+      {/* 手机上值靠右，和手机系统设置的习惯一样 */}
+      <dl className="m-0 grid grid-cols-[minmax(96px,max-content)_1fr] items-center gap-x-3 gap-y-2.5 text-[13px] max-md:[&>dd]:justify-self-end max-md:[&>dd]:text-right max-md:[&>dd>div]:justify-end">
         <dt className="text-fg-3">{t('编码引擎')}</dt>
         <dd className="m-0 min-w-0">
           {!engine ? '…' : engine.name === 'claude'
@@ -110,7 +112,7 @@ export function SystemCard({ data }: { data: Overview }) {
             : selftest?.ok === false ? <Chip tone="bad" className="h-5">{t('未通过')}</Chip>
             : <span className="text-fg-3">{t('还没跑过')}</span>}
           {selftest && !running && <span className="text-xs text-fg-3">{relativeTime(selftest.startedAt)}</span>}
-          <Button size="sm" variant="ghost" className="h-6 px-1.5" disabled={running || start.isPending} onClick={() => start.mutate()}>
+          <Button size="sm" variant="ghost" className="h-6 px-1.5 max-md:h-8" disabled={running || start.isPending} onClick={() => start.mutate()}>
             {running ? <LoaderCircle className="motion-safe:animate-spin" /> : <Play />}{selftest ? t('重新自检') : t('开始自检')}
           </Button>
         </dd>

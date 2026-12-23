@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto'
-import { audit, createActionToken, findActionToken, getIncident, getQuestion, useActionToken } from './db.js'
+import { audit, createActionToken, findActionToken, getIncident, getQuestion, ticketForIncident, useActionToken } from './db.js'
 import { answerQuestion, approveIncident, canRepush, manualFix, repushIncident } from './orchestrator.js'
 import { now } from './util.js'
 import { L } from './i18n.js'
@@ -8,7 +8,7 @@ import { L } from './i18n.js'
 
 const TTL_MS = 24 * 3600 * 1000
 
-// fix: 手动修复；answer: 回答 AI 的提问（只能从它给的选项里选，不接受自由文本）；approve: 批准 GitHub Issue 进入流程
+// fix: 手动修复；answer: 回答 AI 的提问（只能从它给的选项里选，不接受自由文本）；approve: 批准处理 GitHub Issue，或批准修工单
 export function createAction(incidentId: string, kind: 'fix' | 'answer' | 'approve', round = 0): string {
   const token = randomBytes(24).toString('hex')
   createActionToken({ token, incident_id: incidentId, kind, round, expires_at: new Date(Date.now() + TTL_MS).toISOString() })
@@ -44,7 +44,10 @@ export function runAction(token: string, choice: number): { ok: boolean; message
     if (!useActionToken(token)) return fail(USED)
     audit(inc.id, 'link_approve')
     return approveIncident(inc.id)
-      ? { ok: true, message: L({ zh: '已批准，开始分诊', en: 'Approved. Triage is starting.' }) }
+      ? {
+        ok: true,
+        message: ticketForIncident(inc.id) ? L({ zh: '已批准，开始修复', en: 'Approved. The fix is starting.' }) : L({ zh: '已批准，开始分诊', en: 'Approved. Triage is starting.' })
+      }
       : fail({ zh: '无法批准，请到 healloop 中处理', en: 'Couldn’t approve it. Handle it in healloop.' })
   }
 

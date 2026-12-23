@@ -5,8 +5,6 @@ import { plural } from './plural'
 export default {
   // 顶栏
   '位置': 'Breadcrumb',
-  '打开导航': 'Open navigation',
-  '关闭导航': 'Close navigation',
   '实时连接中断，正在重连': 'Live updates lost, reconnecting',
   '搜索或跳转（{key}）': 'Search or jump to ({key})',
   '搜索或跳转…': 'Search or jump to…',
@@ -31,6 +29,11 @@ export default {
 
   // 侧栏
   '主导航': 'Main navigation',
+  '仓库@@tab': 'Repos',
+  '日志源@@tab': 'Sources',
+  '个需处理': 'needing attention',
+  '返回{name}': 'Back to {name}',
+  '外观、语言和退出登录': 'Appearance, language and sign out',
   '未检测到': 'Not found',
   '需要登录': 'Sign-in needed',
   '可用': 'Ready',

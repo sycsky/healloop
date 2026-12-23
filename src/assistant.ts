@@ -1,12 +1,13 @@
 import type { Hono } from 'hono'
 import { INTERNAL_ENV } from './auth.js'
-import { allSettings, audit, getChatSession, getIncident, getQuestion, getRepo, getSetting, getSource, SECRET_KEYS, SETTING_DEFAULTS, updateChatSession } from './db.js'
+import { allSettings, audit, getChatSession, getIncident, getQuestion, getRepo, getSetting, getSource, SECRET_KEYS, SETTING_DEFAULTS, ticketForIncident, updateChatSession } from './db.js'
 import { actionReport, isChatRunning, pushChatEvent, runningChats, startChat, type ActionPart } from './chat.js'
 import { FORGE_KINDS } from './forge.js'
 import { L } from './i18n.js'
 import { SOURCE_KINDS } from './sources.js'
 import { ACTIVE_STATUSES, type Incident, type Repo, type Source } from './types.js'
 import { canRepush, TASK_DESCRIPTION_MAX, TASK_TITLE_MAX } from './orchestrator.js'
+import { ticketButtons } from './tickets.js'
 import { uid } from './util.js'
 
 // AI 助手的 healloop 工具。查看类直接执行；改动类先在对话里放一张确认卡片，用户确认后才执行。
@@ -38,6 +39,8 @@ function scrub(v: unknown, key = ''): unknown {
   if (Array.isArray(v)) return v.map(x => scrub(x))
   if (v && typeof v === 'object') {
     if (key === 'env') return Object.fromEntries(Object.keys(v).map(k => [k, '***']))
+    // 工单的回调地址参数里可能带令牌
+    if (key === 'mapping' && 'callback_url' in v) return { ...v, callback_url: String(v.callback_url).replace(/\?.*$/, '?***') }
     return Object.fromEntries(Object.entries(v).map(([k, x]) =>
       [k, (SECRET_FIELDS.has(k) || SECRET_KEYS.has(k)) && typeof x === 'string' ? (x ? '***' : '') : scrub(x, k)]))
   }
@@ -112,10 +115,11 @@ const repoFields = (a: any) => Object.fromEntries(REPO_KEYS.filter(k => a[k] !==
 const SOURCE_KEYS = ['name', 'kind', 'repo_id', 'secret', 'mapping']
 const sourceSchema = (): Record<string, Schema> => ({
   name: str('名称', 'Name'),
-  kind: pick(SOURCE_KINDS, '格式：generic 自定义 JSON、sentry、alertmanager、otlp', 'Format: generic (custom JSON), sentry, alertmanager or otlp'),
+  kind: pick(SOURCE_KINDS, '格式：generic 自定义 JSON、sentry、alertmanager、otlp、github（GitHub Issues）、ticket（业务系统的工单或其他事项，处理完回调通知对方）', 'Format: generic (custom JSON), sentry, alertmanager, otlp, github (GitHub Issues) or ticket (tickets or other items from a business system, answered with a callback)'),
   repo_id: str('关联的仓库 id，空串表示按服务名匹配', 'Linked repository id; empty means match by service name'),
   secret: str('签名密钥（用户给了才填）', 'Signing secret (only if the user provided one)'),
-  mapping: obj('generic 格式的字段映射：字段名 → JSON 路径', 'Field mapping for the generic format: field → JSON path')
+  mapping: obj('generic 是字段映射：字段名 → JSON 路径。ticket 是工单选项，只传要改的：callback_url 回调地址；approval 改代码前要不要人批准，1 或 0；buttons 按钮，JSON 数组字符串，每项 {id, name, hint 写给 AI 的说明, merged 改动合并后才能点, confirm 要人确认}，改按钮时要传完整的列表',
+    'For generic, a field mapping: field → JSON path. For ticket, the ticket options; pass only those to change: callback_url; approval, whether a human approves before code is changed (1 or 0); buttons, a JSON array string of {id, name, hint for the AI, merged = only after the change is merged, confirm = needs human confirmation}. To change buttons, pass the complete list')
 })
 
 // ---- 工具
@@ -148,8 +152,11 @@ function tools(): Tool[] {
       const inc = findIncident(a.id)
       if (typeof inc === 'string') return inc
       // 和 orchestrator 的判断一致：修复要求不在流水线里；跳过、关闭只要求不在修复中
+      const ticket = ticketForIncident(inc.id)
       if (name === 'fix_incident' && inc.status === 'pending') {
-        return L({ zh: '这个 GitHub Issue 还在等审批：用 approve_incident 批准，或用 skip_incident 跳过', en: 'This GitHub issue is awaiting approval: approve it with approve_incident, or skip it with skip_incident' })
+        return ticket
+          ? L({ zh: '这张工单还在等审批：用 approve_incident 批准修复，或用 press_ticket_button 直接回复', en: 'This ticket is awaiting approval: approve the fix with approve_incident, or answer it with press_ticket_button' })
+          : L({ zh: '这个 GitHub Issue 还在等审批：用 approve_incident 批准，或用 skip_incident 跳过', en: 'This GitHub issue is awaiting approval: approve it with approve_incident, or skip it with skip_incident' })
       }
       if (name === 'approve_incident' && inc.status !== 'pending') {
         return L({ zh: `这个事件不在等审批（状态 ${inc.status}）`, en: `This incident isn't awaiting approval (status ${inc.status})` })
@@ -160,9 +167,12 @@ function tools(): Tool[] {
       if (blocked) return busyText(inc)
       const titles: Record<string, { zh: string; en: string }> = {
         fix_incident: { zh: `修复事件${quote(inc.title)}`, en: `Fix incident ${quote(inc.title)}` },
-        approve_incident: { zh: `批准 GitHub Issue ${quote(inc.title)}进入分诊和修复`, en: `Approve GitHub issue ${quote(inc.title)} for triage and fixing` },
-        skip_incident: { zh: `跳过事件${quote(inc.title)}，不修复`, en: `Skip incident ${quote(inc.title)} without fixing it` },
-        resolve_incident: { zh: `把事件${quote(inc.title)}标为已解决`, en: `Mark incident ${quote(inc.title)} as resolved` },
+        approve_incident: ticket ? { zh: `批准修复工单${quote(inc.title)}`, en: `Approve fixing ticket ${quote(inc.title)}` }
+          : { zh: `批准 GitHub Issue ${quote(inc.title)}进入分诊和修复`, en: `Approve GitHub issue ${quote(inc.title)} for triage and fixing` },
+        skip_incident: ticket ? { zh: `跳过工单${quote(inc.title)}，不回复业务系统`, en: `Skip ticket ${quote(inc.title)} without answering the business system` }
+          : { zh: `跳过事件${quote(inc.title)}，不修复`, en: `Skip incident ${quote(inc.title)} without fixing it` },
+        resolve_incident: ticket ? { zh: `把工单${quote(inc.title)}标为已解决，不回复业务系统`, en: `Mark ticket ${quote(inc.title)} as resolved without answering the business system` }
+          : { zh: `把事件${quote(inc.title)}标为已解决`, en: `Mark incident ${quote(inc.title)} as resolved` },
         delete_incident: { zh: `删除事件${quote(inc.title)}和它的全部记录`, en: `Delete incident ${quote(inc.title)} and all its records` }
       }
       return { title: L(titles[name]), details: [L({ zh: `服务：${inc.service}，状态：${inc.status}`, en: `Service: ${inc.service}, status: ${inc.status}` })], link: name === 'delete_incident' ? undefined : `/incidents/${inc.id}` }
@@ -197,7 +207,7 @@ function tools(): Tool[] {
         for (const k of ['group', 'q', 'repo', 'service']) if (typeof a[k] === 'string' && a[k]) p.set(k, a[k])
         return api('GET', `/api/incidents?${p}`)
       },
-      view: d => ({ total: d.total, counts: d.counts, items: (d.items ?? []).map((i: any) => ({ id: i.id, kind: i.kind, title: i.title, service: i.service, repo_id: i.repo_id, status: i.status, stage: i.stage, event_count: i.event_count, pr_url: i.pr_url, ...(i.issue_url ? { issue_url: i.issue_url } : {}), last_run: i.run, updated_at: i.updated_at })) })
+      view: d => ({ total: d.total, counts: d.counts, items: (d.items ?? []).map((i: any) => ({ id: i.id, kind: i.kind, title: i.title, service: i.service, repo_id: i.repo_id, status: i.status, stage: i.stage, event_count: i.event_count, pr_url: i.pr_url, ...(i.issue_url ? { issue_url: i.issue_url } : {}), ...(i.ticket ? { ticket: i.ticket } : {}), last_run: i.run, updated_at: i.updated_at })) })
     },
     {
       name: 'get_incident', kind: 'read',
@@ -208,6 +218,7 @@ function tools(): Tool[] {
         incident: d.incident,
         repushable: d.repushable,
         question: d.question,
+        ...(d.ticket ? { ticket: { ...d.ticket, clicks: (d.ticket.clicks ?? []).slice(0, 5) } } : {}),
         events: (d.events ?? []).slice(0, 3).map((e: any) => ({ ...e, payload: tailOf(e.payload, 2000) })),
         runs: (d.runs ?? []).map((r: any) => ({
           id: r.id, status: r.status, started_at: r.started_at, finished_at: r.finished_at, cost: r.cost, error: tailOf(r.error, 800),
@@ -342,9 +353,32 @@ function tools(): Tool[] {
       },
       run: a => api('POST', `/api/incidents/${enc(a.id)}/repush`)
     },
-    incidentWrite('approve_incident', '/approve', '批准等审批的 GitHub Issue 事件（状态 pending），批准后进入分诊和修复；不批准就用 skip_incident', 'Approve a GitHub issue incident that is awaiting approval (status pending) so it goes on to triage and fixing; to reject it, use skip_incident'),
-    incidentWrite('skip_incident', '/skip', '跳过事件，不修复', 'Skip an incident without fixing it'),
-    incidentWrite('resolve_incident', '/resolve', '把事件标为已解决', 'Mark an incident as resolved'),
+    incidentWrite('approve_incident', '/approve', '批准等审批的事件（状态 pending）：GitHub Issue 批准后进入分诊和修复，工单批准后开始修复；不批准就用 skip_incident，工单用 press_ticket_button 回复', 'Approve an incident that is awaiting approval (status pending): a GitHub issue goes on to triage and fixing, a ticket goes straight to fixing. To reject it, use skip_incident, or answer a ticket with press_ticket_button'),
+    incidentWrite('skip_incident', '/skip', '跳过事件，不修复。工单跳过后不会通知业务系统，要回复用 press_ticket_button', 'Skip an incident without fixing it. Skipping a ticket doesn\'t notify the business system; to answer it, use press_ticket_button'),
+    incidentWrite('resolve_incident', '/resolve', '把事件标为已解决。工单不会通知业务系统，要回复用 press_ticket_button', 'Mark an incident as resolved. This doesn\'t notify the business system about a ticket; to answer it, use press_ticket_button'),
+    {
+      name: 'press_ticket_button', kind: 'write',
+      description: L({
+        zh: '回复工单：点一个按钮，把结果和说明回调给提单的业务系统。能点哪些按钮、AI 之前选了什么，在 get_incident 的 ticket 里',
+        en: 'Answer a ticket: press a button to send the result and an explanation back to the business system that filed it. The available buttons and what the AI chose earlier are under ticket in get_incident'
+      }),
+      props: { ...incId, button: str('按钮标识', 'Button id'), text: str('写给提单人的说明，不要写内部信息', 'Explanation for the person who filed the ticket; leave out internal information') }, required: ['id', 'button'],
+      prepare: a => {
+        const inc = findIncident(a.id)
+        if (typeof inc === 'string') return inc
+        const ticket = ticketForIncident(inc.id)
+        if (!ticket) return L({ zh: '这个事件不是工单，没有按钮可以点', en: 'This incident isn\'t a ticket, so there\'s no button to press' })
+        if ([...ACTIVE_STATUSES, 'triaging'].includes(inc.status)) return busyText(inc)
+        const buttons = ticketButtons(ticket)
+        const b = buttons.find(x => x.id === a.button)
+        if (!b) return L({ zh: `没有按钮 ${String(a.button)}，可以点的有：${buttons.map(x => `${x.id}（${x.name}）`).join('、')}`, en: `No button ${String(a.button)}. Available: ${buttons.map(x => `${x.id} (${x.name})`).join(', ')}` })
+        return {
+          title: L({ zh: `回复工单${quote(ticket.external_id)}：${b.name}`, en: `Answer ticket ${quote(ticket.external_id)}: ${b.name}` }),
+          details: [L({ zh: '会立即回调业务系统', en: 'The business system is called right away' }), ...(a.text ? [cut(String(a.text), 1500)] : [])], link: `/incidents/${inc.id}`
+        }
+      },
+      run: a => api('POST', `/api/incidents/${enc(a.id)}/button`, { button: a.button, text: a.text ?? '' })
+    },
     incidentWrite('delete_incident', '', '删除事件和它的全部记录', 'Delete an incident and all its records', true),
     {
       name: 'answer_question', kind: 'write',
@@ -573,7 +607,7 @@ async function execute(t: Tool, args: Record<string, unknown>): Promise<Outcome>
 
 // 事件相关的操作记到事件的活动里，看得出是经助手做的
 function auditAction(t: Tool, args: Record<string, unknown>, title: string, confirmed: boolean, created?: string): void {
-  if (['fix_incident', 'approve_incident', 'repush_incident', 'skip_incident', 'resolve_incident', 'answer_question'].includes(t.name) && typeof args.id === 'string') {
+  if (['fix_incident', 'approve_incident', 'repush_incident', 'skip_incident', 'resolve_incident', 'answer_question', 'press_ticket_button'].includes(t.name) && typeof args.id === 'string') {
     audit(args.id, 'assistant', { note: title, confirmed })
   }
   if (t.name === 'create_task' && created) audit(created, 'assistant', { note: title, confirmed })

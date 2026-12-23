@@ -4,12 +4,12 @@ import { t } from '@/i18n'
 
 // 指标卡：名称 · 数值 · 和上一个同长周期比的变化 · 底部一行（迷你趋势线、进度条或说明）
 
-export function StatTile({ label, value, delta, foot, title }: {
-  label: string; value: ReactNode; delta?: ReactNode; foot?: ReactNode; title?: string
+export function StatTile({ icon, label, value, delta, foot, title }: {
+  icon: ReactNode; label: string; value: ReactNode; delta?: ReactNode; foot?: ReactNode; title?: string
 }) {
   return (
-    <section className="flex min-w-0 flex-col gap-1 rounded-xl border border-line bg-surface p-4" title={title}>
-      <h3 className="m-0 text-[13px] font-normal text-fg-2">{label}</h3>
+    <section className="flex min-w-0 flex-col gap-1 rounded-xl border border-line bg-surface p-4 max-md:p-3.5" title={title}>
+      <h3 className="m-0 flex items-start gap-1.5 text-[13px] font-normal text-fg-2 [&>svg]:mt-[3px] [&>svg]:size-3.5 [&>svg]:shrink-0 [&>svg]:text-accent-fg md:[&>svg]:hidden">{icon}{label}</h3>
       <div className="flex flex-wrap items-baseline gap-x-2">
         <span className="text-[28px] leading-tight font-semibold tracking-tight">{value}</span>
         {delta}

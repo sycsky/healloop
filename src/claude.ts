@@ -89,6 +89,10 @@ const GIT_WRITES = [
 const SHELLS = process.platform === 'win32' ? ['Bash', 'PowerShell'] : ['Bash']
 const TOOLS = [...SHELLS, 'Read', 'Edit', 'Write', 'Glob', 'Grep', 'Skill']
 
+// 只读的调用（分诊、审查、学习、给工单选按钮）不放行任何工具：工作目录里的文件默认能读，目录外的没人确认会被拒绝。
+// 提示词里有 Issue、工单这类外部用户写的内容，结论还可能回复给对方，不能让它读到服务器上的其他文件
+const READONLY_SETTINGS = { permissions: { allow: [], deny: ['WebFetch', 'WebSearch'] } }
+
 // Edit/Write 不放进 allow：由 acceptEdits 模式放行工作目录内的改动，目录外的写入会被拒绝
 function permissionSettings(extraAllow: string[]): object {
   return {
@@ -172,7 +176,7 @@ export async function runClaude(opts: {
     '-p', '--output-format', 'stream-json', '--verbose',
     '--permission-mode', 'acceptEdits',
     '--tools', (opts.readOnly ? ['Read', 'Glob', 'Grep'] : opts.shell === false ? TOOLS.filter(name => !SHELLS.includes(name)) : TOOLS).join(','),
-    '--settings', writeConfig(
+    '--settings', opts.readOnly ? writeConfig('settings-readonly.json', READONLY_SETTINGS) : writeConfig(
       opts.authoring ? 'settings-author.json' : 'settings-fix.json',
       permissionSettings(opts.authoring ? ['mcp__devops-author'] : [])
     ),

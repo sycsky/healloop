@@ -4,7 +4,7 @@ import { Ban, Check, ChevronRight, KeyRound, MoreHorizontal, Power, RefreshCw, R
 import { del, post, put, type Source, type SourceDetail, type SourceKind } from '@/api'
 import { Button } from '@/components/ui/button'
 import { Card, CardHeader, Skeleton } from '@/components/ui/card'
-import { StatusChip } from '@/components/ui/chip'
+import { RowStatus } from '@/components/ui/chip'
 import { CopyField, Field, FormSelect, Input, SaveBar, Switch, Textarea } from '@/components/ui/form'
 import { ConfirmDialog, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/menu'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -13,8 +13,9 @@ import { dateTime, relativeTime } from '@/lib/time'
 import { cn, errorText } from '@/lib/utils'
 import { t } from '@/i18n'
 import { CONN_LABEL, ConnectionStatus, connState, Stepper } from './Connection'
-import { Guide, KindIcon, KINDS, randomHex, repoChoice, TestHint } from './kinds'
+import { Guide, KindIcon, KINDS, randomHex, repoChoice, repoLabel, TestHint } from './kinds'
 import { issueMapping, issueOptions, IssueOptionsFields, type IssueOptions } from './IssueOptions'
+import { ticketMapping, ticketOptions, TicketOptionsFields, TicketWarnings, type TicketOptions } from './TicketOptions'
 
 const TABS = ['events', 'guide', 'settings'] as const
 type SourceTab = (typeof TABS)[number]
@@ -56,7 +57,7 @@ function SentrySecret({ source }: { source: Source }) {
 
 function EventsTab({ source }: { source: SourceDetail }) {
   if (!source.events.length) {
-    return <Card className="px-6 py-12 text-center text-[13px] text-fg-3">{t('还没收到报错。接入说明在「接入说明」里。')}</Card>
+    return <Card className="px-6 py-12 text-center text-[13px] text-fg-3">{source.kind === 'ticket' ? t('还没收到工单。怎么对接在「接入说明」里。') : t('还没收到报错。接入说明在「接入说明」里。')}</Card>
   }
   return (
     <Card className="overflow-hidden">
@@ -66,15 +67,15 @@ function EventsTab({ source }: { source: SourceDetail }) {
             <Link to="/incidents/$id" params={{ id: e.incident_id }}
               className="group grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 px-4 py-3 text-fg no-underline hover:bg-surface-2/60">
               <div className="min-w-0">
-                <div className="truncate font-mono text-xs">{e.message}</div>
+                <div className="truncate font-mono text-xs max-md:text-[13px]">{e.message}</div>
                 <div className="mt-1 flex flex-wrap items-center gap-x-1.5 text-xs text-fg-3">
-                  <span className={cn(/^(error|fatal|critical|err|alert|emergency)$/i.test(e.level) ? 'text-bad' : 'text-fg-2')}>{e.level}</span>
-                  <span>·</span><span className="font-mono">{e.service}</span>
+                  {source.kind !== 'ticket' && <><span className={cn(/^(error|fatal|critical|err|alert|emergency)$/i.test(e.level) ? 'text-bad' : 'text-fg-2')}>{e.level}</span><span>·</span></>}
+                  <span className="font-mono">{e.service || t('没带服务名')}</span>
                   <span>·</span><time dateTime={e.received_at} title={dateTime(e.received_at)}>{relativeTime(e.received_at)}</time>
                 </div>
               </div>
               <div className="flex items-center gap-2">
-                {e.incident_status && <StatusChip status={e.incident_status} />}
+                {e.incident_status && <RowStatus status={e.incident_status} ticket={e.ticket_state ? { state: e.ticket_state } : null} />}
                 <ChevronRight className="size-4 text-fg-3" aria-hidden />
               </div>
             </Link>
@@ -86,11 +87,11 @@ function EventsTab({ source }: { source: SourceDetail }) {
   )
 }
 
-interface SettingsForm { name: string; repo_id: string; secret: string; mapping: string; issue: IssueOptions; enabled: boolean }
+interface SettingsForm { name: string; repo_id: string; secret: string; mapping: string; issue: IssueOptions; ticket: TicketOptions; enabled: boolean }
 const toForm = (s: Source): SettingsForm => ({
   name: s.name, repo_id: s.repo_id ?? '', secret: s.secret,
-  mapping: s.kind !== 'github' && Object.keys(s.mapping ?? {}).length ? JSON.stringify(s.mapping, null, 2) : '',
-  issue: issueOptions(s.mapping), enabled: !!s.enabled
+  mapping: s.kind !== 'github' && s.kind !== 'ticket' && Object.keys(s.mapping ?? {}).length ? JSON.stringify(s.mapping, null, 2) : '',
+  issue: issueOptions(s.mapping), ticket: ticketOptions(s.mapping), enabled: !!s.enabled
 })
 
 // 设置表单的状态放在页面这一层，切到别的标签再回来不丢；没改动时跟着服务端数据走（比如在接入步骤里填了 Client Secret）
@@ -114,6 +115,8 @@ function useSettingsForm(source: SourceDetail | undefined) {
     let mapping: Record<string, string> = {}
     if (source!.kind === 'github') {
       mapping = issueMapping(form.issue)
+    } else if (source!.kind === 'ticket') {
+      mapping = ticketMapping(form.ticket)
     } else if (form.mapping.trim()) {
       try { mapping = JSON.parse(form.mapping) } catch { return setError(t('字段映射不是合法的 JSON')) }
       if (!mapping || typeof mapping !== 'object' || Array.isArray(mapping)) return setError(t('字段映射要是一个对象，例如 {"service": "app"}'))
@@ -138,7 +141,7 @@ function SettingsTab({ source, form, set, onRotate, onDelete }: {
     <div className="flex flex-col gap-4">
       <Card className="flex flex-col gap-4 p-5">
         <Field label={t('名称')}>{id => <Input id={id} value={form.name} onChange={e => set({ name: e.target.value })} />}</Field>
-        <Field label={source.kind === 'github' ? t('Issue 交给哪个仓库') : t('报错交给哪个仓库')} hint={choice.hint}>
+        <Field label={repoLabel(source.kind)} hint={choice.hint}>
           {id => <FormSelect id={id} value={form.repo_id} onChange={repo_id => set({ repo_id })}
             options={[{ value: '', label: choice.auto }, ...repos.map(r => ({ value: r.id, label: r.name }))]} />}
         </Field>
@@ -157,13 +160,19 @@ function SettingsTab({ source, form, set, onRotate, onDelete }: {
         )}
         <label className="flex items-center gap-3 text-[13px]">
           <Switch checked={form.enabled} onCheckedChange={enabled => set({ enabled })} label={t('启用这个日志源')} />
-          {form.enabled ? t('启用：接收报错') : t('已停用：打到接入地址的请求都会被拒绝')}
+          {form.enabled ? source.kind === 'ticket' ? t('启用：接收工单') : t('启用：接收报错') : t('已停用：打到接入地址的请求都会被拒绝')}
         </label>
       </Card>
       {source.kind === 'github' && (
         <Card className="flex flex-col gap-4 p-5">
           <CardHeader title={t('哪些 Issue 交给 AI')} />
           <IssueOptionsFields value={form.issue} onChange={issue => set({ issue })} />
+        </Card>
+      )}
+      {source.kind === 'ticket' && (
+        <Card className="flex flex-col gap-4 p-5">
+          <CardHeader title={t('回调和按钮')} />
+          <TicketOptionsFields value={form.ticket} onChange={ticket => set({ ticket })} />
         </Card>
       )}
       <Card className="flex flex-col gap-4 border-bad/25 p-5">
@@ -233,11 +242,11 @@ export function SourceDetailPage() {
 
   return (
     <div className="flex flex-col gap-5">
-      <div className="flex flex-wrap items-start gap-4">
+      <div className="flex flex-wrap items-start gap-4 max-md:gap-3">
         <KindIcon kind={s.kind} size="lg" />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2.5">
-            <h1 className="m-0 min-w-0 truncate text-2xl font-semibold tracking-tight">{s.name}</h1>
+            <h1 className="m-0 min-w-0 truncate text-2xl font-semibold tracking-tight max-md:text-xl">{s.name}</h1>
             <span className={cn('inline-flex items-center gap-1.5 text-xs', c.text)}><span className={cn('size-2 rounded-full', c.dot)} />{c.label}</span>
           </div>
           <div className="mt-1 text-[13px] text-fg-3">{kindMeta?.label ?? s.kind} · {repoLabel}</div>
@@ -265,7 +274,7 @@ export function SourceDetailPage() {
 
           {search.setup ? (
             <Card className="flex flex-col gap-5 p-5">
-              <CardHeader title={s.kind === 'generic' ? t('把报错发过来') : t('在 {name} 那边配置', { name: kindMeta?.label ?? t('发送方') })} />
+              <CardHeader title={s.kind === 'generic' ? t('把报错发过来') : s.kind === 'ticket' ? t('对接业务系统') : t('在 {name} 那边配置', { name: kindMeta?.label ?? t('发送方') })} />
               {guide}
             </Card>
           ) : (
@@ -285,11 +294,12 @@ export function SourceDetailPage() {
         </div>
 
         <div className="flex flex-col gap-4 @3xl:sticky @3xl:top-[76px]">
+          {s.kind === 'ticket' && <TicketWarnings options={ticketOptions(s.mapping)} onSettings={() => setTab('settings')} />}
           <ConnectionStatus source={s}
-            hint={(state === 'waiting' || state === 'ignored') && <div className="mt-1 flex flex-col gap-2 border-t border-line pt-3"><span className="text-xs font-medium text-fg">{t('想马上验证？')}</span><TestHint kind={s.kind} url={url} secret={s.secret} /></div>}
+            hint={(state === 'waiting' || state === 'ignored') && <div className="mt-1 flex flex-col gap-2 border-t border-line pt-3"><span className="text-xs font-medium text-fg">{t('想马上验证？')}</span><TestHint kind={s.kind} url={url} secret={s.secret} bound={!!s.repo_id} /></div>}
             done={search.setup && <Button variant="primary" size="sm" className="self-start" onClick={finish}><Check />{t('完成接入')}</Button>} />
           <Card className="grid grid-cols-2 gap-4 p-4 text-xs">
-            <div><div className="text-fg-3">{t('24 小时')}</div><div className="mt-0.5 text-lg font-semibold tabular-nums text-fg">{s.stats.events_24h}<span className="ml-1 text-xs font-normal text-fg-3">{t('条', { count: s.stats.events_24h })}</span></div></div>
+            <div><div className="text-fg-3">{t('24 小时')}</div><div className="mt-0.5 text-lg font-semibold tabular-nums text-fg">{s.stats.events_24h}<span className="ml-1 text-xs font-normal text-fg-3">{t(s.kind === 'ticket' ? '张' : '条', { count: s.stats.events_24h })}</span></div></div>
             <div><div className="text-fg-3">{t('最近收到')}</div><div className="mt-1 text-[13px] text-fg">{s.stats.last_at ? relativeTime(s.stats.last_at) : '—'}</div></div>
             <div className="col-span-2 border-t border-line pt-3 text-fg-3">{t('创建于 {time}', { time: dateTime(s.created_at) })}</div>
           </Card>

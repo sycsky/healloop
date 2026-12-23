@@ -303,7 +303,7 @@ export function LanguageSection() {
           ? <Note>{t('保存后，新写的内容改用这种语言；已有的事件记录和 PR 不会改写。')}</Note>
           : content !== lang && <Note>{t('你的界面是{ui}，AI 和通知写的内容是{content}。要统一的话，在这里或下面改其中一个。', { ui: LANG_NAMES[lang], content: LANG_NAMES[content] })}</Note>}
       </Block>
-      <Block title={t('界面语言')} description={t('只影响这个浏览器。左下角的菜单里也能切换，切换后页面会刷新。')}>
+      <Block title={t('界面语言')} description={t('只影响这个浏览器，切换后页面会刷新。')}>
         <RadioCards label={t('界面语言')} value={lang} onChange={v => setLang(v)} className="sm:grid-cols-2"
           options={(['zh', 'en'] as Lang[]).map(v => ({ value: v, title: <span lang={v === 'zh' ? 'zh-CN' : 'en'}>{LANG_NAMES[v]}</span> }))} />
       </Block>
@@ -321,9 +321,9 @@ export function GitSection() {
       <Block title="GitHub Token" description={t('github.com 的仓库没单独填令牌时用这个。GitLab、Gitea 和 GitHub Enterprise 的令牌在「仓库」里按仓库填。')}>
         <SecretField k="github_token" label="Token" placeholder="ghp_…" hint={t('需要 Contents 和 Pull requests 的读写权限。')} />
       </Block>
-      <Block title={t('合并 Webhook')} description={t('PR / 合并请求合并后自动关闭事件，也用来从你的修改里学习。GitHub、GitLab、Gitea 共用一个地址。')}>
+      <Block title={t('合并 Webhook')} description={t('PR / 合并请求合并后自动关闭事件、回复工单，也用来从你的修改里学习。GitHub、GitLab、Gitea 共用一个地址。')}>
         <Field label={t('Webhook 地址')}>{id => <CopyField id={id} value={url} label={t('Webhook 地址')} />}</Field>
-        <SecretField k="github_webhook_secret" label={t('密钥')} placeholder={t('留空则不校验')}
+        <SecretField k="github_webhook_secret" label={t('密钥')} placeholder={t('必填，留空时这个 Webhook 不工作')}
           extra={<Button onClick={() => s.set('github_webhook_secret', randomHex())}>{t('随机生成')}</Button>} />
         <div className="grid grid-cols-1 gap-3 text-xs leading-relaxed text-fg-2 sm:grid-cols-2">
           <div className="rounded-lg border border-line bg-bg/50 p-3"><b className="text-fg">GitHub / Gitea / Forgejo</b><br />{t('仓库 Settings → Webhooks，Content type 选 application/json，Secret 填上面的密钥，事件选 Pull requests。')}</div>

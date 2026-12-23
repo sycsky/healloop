@@ -2,7 +2,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { join } from 'node:path'
 import { now, uid } from './util.js'
 import { DIRECT_PUSH_NOTE, SELFTEST_REPO_ID } from './types.js'
-import type { Decision, EventRow, Incident, IncidentStatus, Question, Repo, Run, Source } from './types.js'
+import type { Decision, EventRow, Incident, IncidentStatus, Question, Repo, Run, Source, Ticket, TicketClick, TicketState } from './types.js'
 
 export let db: DatabaseSync
 
@@ -70,6 +70,23 @@ CREATE TABLE IF NOT EXISTS action_tokens(
   token TEXT PRIMARY KEY, incident_id TEXT NOT NULL, kind TEXT NOT NULL,
   round INTEGER NOT NULL DEFAULT 0, expires_at TEXT NOT NULL, used_at TEXT
 );
+CREATE TABLE IF NOT EXISTS tickets(
+  id TEXT PRIMARY KEY, source_id TEXT NOT NULL, external_id TEXT NOT NULL, incident_id TEXT NOT NULL,
+  url TEXT NOT NULL DEFAULT '', actions TEXT NOT NULL DEFAULT '[]',
+  round INTEGER NOT NULL DEFAULT 1, round_at TEXT NOT NULL,
+  state TEXT NOT NULL DEFAULT '', pick TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+  UNIQUE(source_id, external_id)
+);
+CREATE TABLE IF NOT EXISTS ticket_clicks(
+  id TEXT PRIMARY KEY, ticket_id TEXT NOT NULL, button TEXT NOT NULL, name TEXT NOT NULL,
+  text TEXT NOT NULL DEFAULT '', actor TEXT NOT NULL, body TEXT NOT NULL,
+  status TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, next_at TEXT NOT NULL,
+  error TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, delivered_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_tickets_incident ON tickets(incident_id);
+CREATE INDEX IF NOT EXISTS idx_clicks_ticket ON ticket_clicks(ticket_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_clicks_due ON ticket_clicks(status, next_at);
 CREATE INDEX IF NOT EXISTS idx_incidents_fp ON incidents(fingerprint, status);
 CREATE INDEX IF NOT EXISTS idx_incidents_status ON incidents(status);
 CREATE INDEX IF NOT EXISTS idx_events_incident ON events(incident_id);
@@ -286,12 +303,12 @@ export function sourceStats(id: string): SourceStats {
 
 export interface SourceEvent {
   id: string; incident_id: string; service: string; level: string; message: string; received_at: string
-  incident_title: string | null; incident_status: string | null
+  incident_title: string | null; incident_status: string | null; ticket_state: TicketState | null
 }
 export function recentSourceEvents(id: string, limit = 20): SourceEvent[] {
   return db.prepare(`SELECT e.id, e.incident_id, e.service, e.level, e.message, e.received_at,
-      i.title AS incident_title, i.status AS incident_status
-    FROM events e LEFT JOIN incidents i ON i.id = e.incident_id
+      i.title AS incident_title, i.status AS incident_status, t.state AS ticket_state
+    FROM events e LEFT JOIN incidents i ON i.id = e.incident_id LEFT JOIN tickets t ON t.incident_id = e.incident_id
     WHERE e.source_id = ? ORDER BY e.received_at DESC LIMIT ?`).all(id, limit) as unknown as SourceEvent[]
 }
 
@@ -338,12 +355,14 @@ export function listIncidents(status: string | null, limit: number): Incident[] 
 // 事件列表的分组，和前端收件箱的标签页一一对应
 const DIRECT_NOTE_SQL = `COALESCE((SELECT json_extract(a.detail, '$.note') FROM audit a
   WHERE a.incident_id = incidents.id AND a.kind = 'status_pushed' ORDER BY a.created_at DESC LIMIT 1), '')`
+// 工单的按钮等人点、等人确认，或者回调没送达：代码可能已经合并、事件已经了结，但还要人来看
+const TICKET_TODO = `EXISTS (SELECT 1 FROM tickets t WHERE t.incident_id = incidents.id AND t.state IN ('choose', 'confirm', 'undelivered'))`
 export const INCIDENT_GROUPS: Record<string, string> = {
-  attention: `status IN ('pending', 'escalated', 'waiting', 'failed')`,
+  attention: `(status IN ('pending', 'escalated', 'waiting', 'failed') OR ${TICKET_TODO})`,
   active: `status IN ('received', 'triaging', 'queued', 'preparing', 'fixing', 'verifying', 'reviewing', 'committing')`,
   // 推到分支等合并的算待合并，直接推到主分支的算已完成
   review: `(status = 'pr_opened' OR (status = 'pushed' AND ${DIRECT_NOTE_SQL} <> :direct))`,
-  done: `(status IN ('resolved', 'skipped', 'notified') OR (status = 'pushed' AND ${DIRECT_NOTE_SQL} = :direct))`
+  done: `((status IN ('resolved', 'skipped', 'notified') OR (status = 'pushed' AND ${DIRECT_NOTE_SQL} = :direct)) AND NOT ${TICKET_TODO})`
 }
 
 // 仓库列表和详情页用：近 30 天的报错事件数、其中开出修复的数（需求不算），和现在要人处理的数
@@ -370,6 +389,8 @@ export interface IncidentListItem extends Incident {
   // 修复流程走到过的最后一个阶段，失败或转人工时用来标出停在哪一步
   stage: string
   direct: boolean
+  // 来自工单日志源的：工单号、要不要人来点按钮、这一轮最近点的按钮和对方收到没有
+  ticket: { external_id: string; state: TicketState; clicked: string; delivered: boolean } | null
 }
 
 export interface IncidentPage {
@@ -412,6 +433,13 @@ function summarize(incs: Incident[]): IncidentListItem[] {
     AND kind IN ('status_fixing', 'status_verifying', 'status_reviewing', 'status_committing') ORDER BY created_at`).all(...ids) as any[]) {
     stage.set(a.incident_id, a.kind.slice('status_'.length))
   }
+  const tickets = new Map((db.prepare(`SELECT t.incident_id, t.external_id, t.state, c.name, c.status FROM tickets t
+    LEFT JOIN ticket_clicks c ON c.id = (SELECT id FROM ticket_clicks
+      WHERE ticket_id = t.id AND created_at >= t.round_at AND status <> 'canceled' ORDER BY created_at DESC LIMIT 1)
+    WHERE t.incident_id IN (${marks})`).all(...ids) as any[])
+    .map(t => [t.incident_id as string, {
+      external_id: t.external_id as string, state: t.state as TicketState, clicked: (t.name ?? '') as string, delivered: t.status === 'delivered'
+    }]))
   return incs.map(inc => {
     const r = latest.get(inc.id)
     const pass = r ? jsonField(r.review, 'pass') : undefined
@@ -424,7 +452,8 @@ function summarize(incs: Incident[]): IncidentListItem[] {
         review: jsonField(r.review, 'errored') ? 'error' : pass === true ? 'pass' : pass === false ? 'fail' : ''
       } : null,
       stage: stage.get(inc.id) ?? '',
-      direct: inc.status === 'pushed' && pushedDirectly(inc.id)
+      direct: inc.status === 'pushed' && pushedDirectly(inc.id),
+      ticket: tickets.get(inc.id) ?? null
     }
   })
 }
@@ -508,7 +537,68 @@ export function findIncidentByPrUrl(url: string): Incident | null {
   return r ? rowToIncident(r) : null
 }
 
+const rowToTicket = (r: any): Ticket => ({ ...r, actions: JSON.parse(r.actions), pick: r.pick ? JSON.parse(r.pick) : null })
+
+export function findTicket(sourceId: string, externalId: string): Ticket | null {
+  const r = db.prepare('SELECT * FROM tickets WHERE source_id = ? AND external_id = ?').get(sourceId, externalId)
+  return r ? rowToTicket(r) : null
+}
+
+export function getTicket(id: string): Ticket | null {
+  const r = db.prepare('SELECT * FROM tickets WHERE id = ?').get(id)
+  return r ? rowToTicket(r) : null
+}
+
+export function ticketForIncident(incidentId: string): Ticket | null {
+  const r = db.prepare('SELECT * FROM tickets WHERE incident_id = ?').get(incidentId)
+  return r ? rowToTicket(r) : null
+}
+
+export function ticketsByState(state: TicketState): Ticket[] {
+  return (db.prepare('SELECT * FROM tickets WHERE state = ? ORDER BY updated_at').all(state) as any[]).map(rowToTicket)
+}
+
+// 没有就新建，有就整行更新
+export function saveTicket(t: Ticket): void {
+  db.prepare(`INSERT INTO tickets(id,source_id,external_id,incident_id,url,actions,round,round_at,state,pick,created_at,updated_at)
+    VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET incident_id=excluded.incident_id, url=excluded.url, actions=excluded.actions,
+      round=excluded.round, round_at=excluded.round_at, state=excluded.state, pick=excluded.pick, updated_at=excluded.updated_at`)
+    .run(t.id, t.source_id, t.external_id, t.incident_id, t.url, JSON.stringify(t.actions), t.round, t.round_at, t.state,
+      t.pick ? JSON.stringify(t.pick) : '', t.created_at, t.updated_at)
+}
+
+export function setTicketState(id: string, state: TicketState, pick: Ticket['pick'] = null): void {
+  db.prepare('UPDATE tickets SET state = ?, pick = ?, updated_at = ? WHERE id = ?').run(state, pick ? JSON.stringify(pick) : '', now(), id)
+}
+
+export function insertClick(c: TicketClick): void {
+  db.prepare(`INSERT INTO ticket_clicks(id,ticket_id,button,name,text,actor,body,status,attempts,next_at,error,created_at,delivered_at)
+    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+    .run(c.id, c.ticket_id, c.button, c.name, c.text, c.actor, c.body, c.status, c.attempts, c.next_at, c.error, c.created_at, c.delivered_at)
+}
+
+// 最新的在前
+export function clicksForTicket(ticketId: string): TicketClick[] {
+  return db.prepare('SELECT * FROM ticket_clicks WHERE ticket_id = ? ORDER BY created_at DESC, rowid DESC').all(ticketId) as unknown as TicketClick[]
+}
+
+export function dueClicks(at: string): TicketClick[] {
+  return db.prepare("SELECT * FROM ticket_clicks WHERE status = 'sending' AND next_at <= ? ORDER BY created_at, rowid").all(at) as unknown as TicketClick[]
+}
+
+export function updateClick(id: string, patch: Partial<Pick<TicketClick, 'status' | 'attempts' | 'next_at' | 'error' | 'delivered_at'>>): void {
+  const keys = Object.keys(patch) as (keyof typeof patch)[]
+  if (keys.length) db.prepare(`UPDATE ticket_clicks SET ${keys.map(k => `${k} = ?`).join(', ')} WHERE id = ?`).run(...keys.map(k => patch[k] ?? null), id)
+}
+
+// 还没送达的都作废：出了新的结果，晚到的旧结果不能再把工单状态改回去
+export function cancelClicks(ticketId: string): void {
+  db.prepare("UPDATE ticket_clicks SET status = 'canceled' WHERE ticket_id = ? AND status IN ('sending', 'failed')").run(ticketId)
+}
+
 export function deleteIncident(id: string): void {
+  db.prepare('DELETE FROM ticket_clicks WHERE ticket_id IN (SELECT id FROM tickets WHERE incident_id = ?)').run(id)
+  db.prepare('DELETE FROM tickets WHERE incident_id = ?').run(id)
   db.prepare('DELETE FROM events WHERE incident_id = ?').run(id)
   db.prepare('DELETE FROM runs WHERE incident_id = ?').run(id)
   db.prepare('DELETE FROM audit WHERE incident_id = ?').run(id)
@@ -645,9 +735,9 @@ export function countRunsToday(repoId: string): number {
 export function costToday(): number {
   const day = now().slice(0, 10)
   const r = db.prepare('SELECT COALESCE(SUM(cost), 0) AS c FROM runs WHERE started_at LIKE ?').get(`${day}%`) as { c: number }
-  // 编码引擎分诊、从人工修改中学习的花费记在审计里
+  // 编码引擎分诊、从人工修改中学习、给工单选按钮的花费记在审计里
   const t = db.prepare(`SELECT COALESCE(SUM(json_extract(detail, '$.cost')), 0) AS c FROM audit
-    WHERE kind IN ('triage_log', 'learn') AND created_at LIKE ?`).get(`${day}%`) as { c: number }
+    WHERE kind IN ('triage_log', 'learn', 'ticket_ask') AND created_at LIKE ?`).get(`${day}%`) as { c: number }
   return r.c + t.c
 }
 
@@ -657,6 +747,12 @@ export function statusCounts(): Record<string, number> {
     out[r.status] = r.c
   }
   return out
+}
+
+// 要人处理的事件数，不算链路自检：侧栏角标和概览用同一个数
+export function countAttention(): number {
+  return (db.prepare(`SELECT COUNT(*) AS c FROM incidents WHERE repo_id IS NOT ? AND ${INCIDENT_GROUPS.attention}`)
+    .get(SELFTEST_REPO_ID) as { c: number }).c
 }
 
 export function countEventsToday(): number {

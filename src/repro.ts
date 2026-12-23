@@ -14,6 +14,8 @@ export interface Repro {
   files?: string[]
   // 修复前那次运行的输出，用来人工核对
   output?: string
+  // 没有可以核对的线上报错，让 AI 返修复现测试也没用
+  final?: boolean
 }
 
 export type Declaration =

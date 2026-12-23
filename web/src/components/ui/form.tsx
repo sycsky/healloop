@@ -11,12 +11,13 @@ import { ConfirmDialog } from './menu'
 export const inputClass = 'w-full rounded-lg border border-line bg-bg px-3 text-[13px] text-fg outline-none transition-colors placeholder:text-fg-3 hover:border-line-strong focus:border-accent focus:ring-3 focus:ring-accent/25 disabled:opacity-60 aria-[invalid=true]:border-bad/60'
 
 export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement> & { mono?: boolean }>(
-  ({ className, mono, ...props }, ref) => <input ref={ref} className={cn(inputClass, 'h-9', mono && 'font-mono text-xs', className)} {...props} />
+  ({ className, mono, ...props }, ref) => <input ref={ref} className={cn(inputClass, 'h-9 max-md:h-10', mono && 'font-mono text-xs', className)} {...props} />
 )
 Input.displayName = 'Input'
 
+// 手机上字大、行短，写死的行数装不下，按内容撑高
 export const Textarea = forwardRef<HTMLTextAreaElement, TextareaHTMLAttributes<HTMLTextAreaElement> & { mono?: boolean }>(
-  ({ className, mono, ...props }, ref) => <textarea ref={ref} className={cn(inputClass, 'min-h-20 py-2 leading-relaxed', mono && 'font-mono text-xs', className)} {...props} />
+  ({ className, mono, ...props }, ref) => <textarea ref={ref} className={cn(inputClass, 'min-h-20 py-2 leading-relaxed max-md:field-sizing-content max-md:max-h-[45dvh]', mono && 'font-mono text-xs', className)} {...props} />
 )
 Textarea.displayName = 'Textarea'
 
@@ -43,7 +44,8 @@ export function Switch({ checked, onCheckedChange, label, id, disabled }: {
 }) {
   return (
     <SwitchPrimitive.Root id={id} checked={checked} onCheckedChange={onCheckedChange} aria-label={label} disabled={disabled}
-      className="relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border border-line-strong bg-surface-3 transition-colors outline-none focus-visible:ring-3 focus-visible:ring-accent/40 disabled:opacity-50 data-[state=checked]:border-accent data-[state=checked]:bg-accent">
+      // 点按区域向四周多留一圈，手机上好点
+      className="relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border border-line-strong bg-surface-3 transition-colors outline-none focus-visible:ring-3 focus-visible:ring-accent/40 disabled:opacity-50 data-[state=checked]:border-accent data-[state=checked]:bg-accent after:absolute after:-inset-2.5">
       <SwitchPrimitive.Thumb className="block size-3.5 translate-x-0.5 rounded-full bg-fg-2 shadow transition-transform data-[state=checked]:translate-x-[18px] data-[state=checked]:bg-white" />
     </SwitchPrimitive.Root>
   )
@@ -61,7 +63,7 @@ export function FormSelect({ id, value, onChange, options, placeholder }: {
   return (
     <SelectPrimitive.Root value={value || NONE} onValueChange={v => onChange(v === NONE ? '' : v)}>
       <SelectPrimitive.Trigger id={id}
-        className={cn(inputClass, 'flex h-9 items-center justify-between gap-2 text-left data-[state=open]:border-accent')}>
+        className={cn(inputClass, 'flex h-9 items-center justify-between gap-2 text-left data-[state=open]:border-accent max-md:h-10')}>
         <span className="truncate"><SelectPrimitive.Value placeholder={placeholder} /></span>
         <ChevronDown className="size-3.5 shrink-0 text-fg-3" aria-hidden />
       </SelectPrimitive.Trigger>
@@ -71,10 +73,10 @@ export function FormSelect({ id, value, onChange, options, placeholder }: {
           <SelectPrimitive.Viewport>
             {options.map(o => (
               <SelectPrimitive.Item key={o.value || NONE} value={o.value || NONE}
-                className="relative flex cursor-pointer flex-col rounded-md py-1.5 pr-8 pl-2.5 outline-none select-none data-[highlighted]:bg-surface-3">
+                className="relative flex cursor-pointer flex-col rounded-md py-1.5 pr-8 pl-2.5 outline-none select-none data-[highlighted]:bg-surface-3 max-md:py-2.5">
                 <SelectPrimitive.ItemText>{o.label}</SelectPrimitive.ItemText>
                 {o.hint && <span className="text-xs text-fg-3">{o.hint}</span>}
-                <SelectPrimitive.ItemIndicator className="absolute top-2 right-2"><Check className="size-4 text-fg-2" /></SelectPrimitive.ItemIndicator>
+                <SelectPrimitive.ItemIndicator className="absolute top-2 right-2 max-md:top-3"><Check className="size-4 text-fg-2" /></SelectPrimitive.ItemIndicator>
               </SelectPrimitive.Item>
             ))}
           </SelectPrimitive.Viewport>
@@ -128,12 +130,12 @@ export function TagInput({ id, value, onChange, placeholder, mono }: {
     else if (e.key === 'Backspace' && !draft && value.length) onChange(value.slice(0, -1))
   }
   return (
-    <div className={cn(inputClass, 'flex min-h-9 flex-wrap items-center gap-1.5 px-1.5 py-1.5 focus-within:border-accent focus-within:ring-3 focus-within:ring-accent/25')}>
+    <div className={cn(inputClass, 'flex min-h-9 max-md:min-h-10 flex-wrap items-center gap-1.5 px-1.5 py-1.5 focus-within:border-accent focus-within:ring-3 focus-within:ring-accent/25')}>
       {value.map(v => (
         <span key={v} className={cn('inline-flex h-6 items-center gap-1 rounded-md bg-surface-3 pr-1 pl-2 text-xs text-fg', mono && 'font-mono')}>
           {v}
           <button type="button" aria-label={t('移除 {v}', { v })} onClick={() => onChange(value.filter(x => x !== v))}
-            className="grid size-4 place-items-center rounded text-fg-3 hover:bg-surface-2 hover:text-fg"><X className="size-3" /></button>
+            className="relative grid size-4 place-items-center rounded text-fg-3 after:absolute after:-inset-1.5 hover:bg-surface-2 hover:text-fg"><X className="size-3" /></button>
         </span>
       ))}
       <input id={id} value={draft} onChange={e => setDraft(e.target.value)} onKeyDown={onKey} onBlur={() => draft.trim() && add(draft)}
@@ -161,7 +163,7 @@ export function CopyField({ value, label, id }: { value: string; label: string; 
   return (
     <div className="flex min-w-0 gap-2">
       <input id={id} readOnly value={value} aria-label={label} onFocus={e => e.currentTarget.select()}
-        className={cn(inputClass, 'h-9 min-w-0 flex-1 font-mono text-xs text-fg-2')} />
+        className={cn(inputClass, 'h-9 min-w-0 flex-1 font-mono text-xs text-fg-2 max-md:h-10')} />
       <Button onClick={() => copy(value)} aria-label={t('复制{label}', { label })}>
         {copied === value ? <Check className="text-ok" /> : <Copy />}{copied === value ? t('已复制') : t('复制')}
       </Button>
@@ -176,7 +178,7 @@ export function CodeBlock({ code, label = t('代码') }: { code: string; label?:
     <div className="group relative">
       <pre className="m-0 max-h-96 overflow-auto rounded-lg border border-line bg-bg p-3.5 pr-20 font-mono text-xs leading-relaxed text-fg-soft">{code}</pre>
       <Button size="sm" variant="ghost" onClick={() => copy(code)} aria-label={t('复制{label}', { label })}
-        className="absolute top-2 right-2 h-7 bg-surface-2/80 px-2 text-xs backdrop-blur">
+        className="absolute top-2 right-2 h-7 bg-surface-2/80 px-2 text-xs backdrop-blur max-md:h-8">
         {copied === code ? <Check className="text-ok" /> : <Copy />}{copied === code ? t('已复制') : t('复制')}
       </Button>
     </div>
@@ -196,7 +198,7 @@ export function SaveBar({ dirty, saving, onSave, onReset, error }: {
   return (
     <>
       <div aria-hidden={!dirty}
-        className={cn('pointer-events-none sticky bottom-4 z-20 mt-2 flex justify-center transition-all duration-200',
+        className={cn('pointer-events-none sticky bottom-[calc(var(--tabbar)+16px)] z-20 mt-2 flex justify-center transition-all duration-200',
           dirty ? 'translate-y-0 opacity-100' : 'invisible translate-y-3 opacity-0')}>
         <div role="region" aria-label={t('未保存的修改')}
           className="pointer-events-auto flex w-full max-w-xl flex-wrap items-center gap-3 rounded-xl border border-line-strong bg-surface-2/95 py-2.5 pr-2.5 pl-4 shadow-2xl shadow-shade backdrop-blur">

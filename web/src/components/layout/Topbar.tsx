@@ -1,7 +1,7 @@
 import { Fragment, useState } from 'react'
 import { useIsMutating } from '@tanstack/react-query'
 import { Link, useRouterState } from '@tanstack/react-router'
-import { Menu, Search, Sparkles } from 'lucide-react'
+import { Search, Sparkles } from 'lucide-react'
 import { useHealth, useKillSwitch, useRepo, useSource } from '@/lib/queries'
 import { useStreamStatus } from '@/lib/live'
 import { cn, shortId } from '@/lib/utils'
@@ -11,7 +11,7 @@ import { SECTIONS } from '@/features/settings/SettingsPage'
 import { t } from '@/i18n'
 import { useShell } from './shell'
 
-const TITLES: Record<string, string> = { '/': t('概览'), '/incidents': t('事件'), '/repos': t('仓库'), '/sources': t('日志源'), '/settings': t('设置') }
+export const TITLES: Record<string, string> = { '/': t('概览'), '/incidents': t('事件'), '/repos': t('仓库'), '/sources': t('日志源'), '/settings': t('设置') }
 
 // 详情页的最后一级显示名字：仓库、日志源取自详情页同一个查询的缓存，不多发请求
 function RepoCrumb({ id }: { id: string }) {
@@ -62,12 +62,12 @@ export function KillSwitchConfirm({ open, onOpenChange }: { open: boolean; onOpe
   )
 }
 
-// 全局停机开关：任何页面都能看到流水线是否在运行
-function KillSwitch() {
+// 全局停机开关：任何页面都能看到流水线是否在运行。compact 是手机顶栏里的小胶囊
+export function KillSwitch({ compact }: { compact?: boolean }) {
   const { data: health } = useHealth()
   const pending = useIsMutating({ mutationKey: ['kill-switch'] }) > 0
   const [confirm, setConfirm] = useState(false)
-  if (!health) return <span className="h-9 w-36 rounded-full bg-surface-2" />
+  if (!health) return <span className={cn('rounded-full bg-surface-2', compact ? 'h-7 w-[74px]' : 'h-9 w-36')} />
   const stopped = health.killSwitch
   return (
     <>
@@ -75,11 +75,14 @@ function KillSwitch() {
         onClick={() => setConfirm(true)}
         disabled={pending}
         aria-label={stopped ? t('已停机，点击恢复流水线') : t('流水线运行中，点击停机')}
-        className={cn('flex h-9 items-center gap-2 rounded-full border px-3.5 text-[13px] transition-colors',
-          stopped ? 'border-bad/40 bg-bad/10 text-bad hover:bg-bad/15' : 'border-line bg-surface text-fg hover:border-line-strong')}>
+        className={cn('flex shrink-0 items-center rounded-full whitespace-nowrap transition-colors',
+          compact
+            // 看着小，点按区域向四周多留一圈
+            ? cn('relative h-7 gap-1.5 px-2.5 text-xs font-medium after:absolute after:-inset-x-1 after:-inset-y-2', stopped ? 'bg-bad/12 text-bad' : 'bg-ok/12 text-ok')
+            : cn('h-9 gap-2 border px-3.5 text-[13px]', stopped ? 'border-bad/40 bg-bad/10 text-bad hover:bg-bad/15' : 'border-line bg-surface text-fg hover:border-line-strong'))}>
         <span className={cn('size-2 rounded-full bg-current', stopped ? 'text-bad' : 'text-ok motion-safe:animate-pulse-ring')} />
-        <span>{stopped ? t('已停机') : <><span className="sm:hidden">{t('运行中')}</span><span className="hidden sm:inline">{t('流水线运行中')}</span></>}</span>
-        <span className="hidden text-fg-3 sm:inline">· {stopped ? t('恢复') : t('停机')}</span>
+        <span>{stopped ? t('已停机') : compact ? t('运行中') : t('流水线运行中')}</span>
+        {!compact && <span className="text-fg-3">· {stopped ? t('恢复') : t('停机')}</span>}
       </button>
       <KillSwitchConfirm open={confirm} onOpenChange={setConfirm} />
     </>
@@ -89,16 +92,16 @@ function KillSwitch() {
 const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.userAgent)
 export const PALETTE_KEY = isMac ? '⌘K' : 'Ctrl K'
 
-export function Topbar({ onMenu }: { onMenu: () => void }) {
+// 电脑上的顶栏；手机上用 MobileNav 里的
+export function Topbar() {
   const stream = useStreamStatus()
   const shell = useShell()
   return (
-    <header className="sticky top-0 z-30 flex min-h-[60px] items-center gap-3 border-b border-surface-3 bg-bg/85 px-4 backdrop-blur md:px-7">
-      <Button variant="ghost" size="icon-sm" className="md:hidden" onClick={onMenu} aria-label={t('打开导航')}><Menu /></Button>
+    <header className="sticky top-0 z-30 hidden min-h-[60px] items-center gap-3 border-b border-surface-3 bg-bg/85 px-7 backdrop-blur md:flex">
       <Crumbs />
       <div className="flex-1" />
       {stream === 'error' && (
-        <span className="hidden items-center gap-1.5 text-xs text-warn sm:flex" role="status">
+        <span className="flex items-center gap-1.5 text-xs text-warn" role="status">
           <span className="size-1.5 rounded-full bg-warn" />{t('实时连接中断，正在重连')}
         </span>
       )}
@@ -110,8 +113,7 @@ export function Topbar({ onMenu }: { onMenu: () => void }) {
       </button>
       <KillSwitch />
       <Button onClick={shell.toggleAssistant} aria-pressed={shell.assistantOpen} aria-label={t('问 AI')} className={cn(shell.assistantOpen && 'border-accent/50 bg-accent/10')}>
-        <Sparkles className="text-accent" />
-        <span className="hidden sm:inline">{t('问 AI')}</span>
+        <Sparkles className="text-accent" />{t('问 AI')}
       </Button>
     </header>
   )

@@ -1,6 +1,6 @@
 import {
   audit, costToday, countRunsToday, getIncident, getSetting, getSource, listRepos,
-  updateIncident, eventsForIncident
+  updateIncident, eventsForIncident, ticketForIncident
 } from './db.js'
 import { emitIncident } from './bus.js'
 import { repoToken } from './forge.js'
@@ -11,9 +11,10 @@ import { currentEngine, engineLabel, runFix } from './engine.js'
 import * as git from './git.js'
 import { now, tail } from './util.js'
 import { L } from './i18n.js'
-import { ISSUE_CAUTION, ISSUE_DEFAULTS, ISSUE_TYPE_LABEL, issueDescription, issueOptions, storedIssue, type StoredIssue } from './sources.js'
+import { ISSUE_CAUTION, ISSUE_DEFAULTS, ISSUE_TYPE_LABEL, issueDescription, issueOptions, storedIssue, storedTicket, ticketText, type StoredIssue, type StoredTicket } from './sources.js'
+import { buttonList, chooseButton, holdTicket, needsApproval, pressTicket, REPLY_RULES, replyOf, ticketButtons, type Choice } from './tickets.js'
 import { SELFTEST_REPO_ID } from './types.js'
-import type { Decision, EventRow, Incident, IssueType, Repo } from './types.js'
+import type { Decision, EventRow, Incident, IssueType, Repo, Ticket, TicketButton } from './types.js'
 
 const ERROR_LEVELS = new Set(['error', 'fatal', 'critical', 'emergency', 'alert', 'err'])
 export const COOLDOWN_MS = 30 * 60 * 1000
@@ -133,7 +134,72 @@ function decideIssuePrompt(issue: StoredIssue, repo: Repo, commits: string): str
   }).filter(Boolean).join('\n')
 }
 
-async function engineDecide(inc: Incident, repo: Repo, events: EventRow[], issue: StoredIssue | null): Promise<Decision> {
+// 工单里选按钮的那部分要求。没有现在能点的按钮就不提，全部交给人
+const ticketButtonRules = (buttons: TicketButton[]) => buttons.length ? L({
+  zh: [
+    '',
+    '## 再选按钮 button',
+    'action 是 skip 或 escalate 时，这张工单就处理到这里，要从下面的按钮里选一个来回复提单的系统：',
+    buttonList(buttons),
+    'action 是 fix 时填 none。要由维护者来判断、都不合适，或者你没有把握时也填 none，不要勉强选。',
+    `选了按钮就在 <reply> 里写一段说明，会随按钮发出去。${REPLY_RULES()}`
+  ],
+  en: [
+    '',
+    '## Then choose a button (button)',
+    'When action is skip or escalate, the ticket stops here, and one of these buttons is used to answer the system that filed it:',
+    buttonList(buttons),
+    'When action is fix, put none. Also put none when a maintainer needs to decide, when none of them fits, or when you aren’t sure; don’t force a choice.',
+    `If you choose a button, write a short explanation in <reply>; it’s sent along with the button. ${REPLY_RULES()}`
+  ]
+}).join('\n') : ''
+
+// 工单：和报错一样读代码判断，另外要选好回复用的按钮
+function decideTicketPrompt(ticket: StoredTicket, buttons: TicketButton[], repo: Repo, commits: string): string {
+  return L({
+    zh: [
+      `你是自动运维系统的分诊员。业务系统转来一张用户提的工单，当前目录是对应仓库 ${repo.name} 默认分支的最新代码。`,
+      '请阅读相关代码，判断这张工单该怎么处理。只做判断，不修复。',
+      '',
+      ticketText(ticket),
+      commits ? `\n## 默认分支 ${repo.default_branch} 最近的提交\n${commits}` : '',
+      '',
+      '## 先判断怎么处理 action',
+      '- fix：确实是本仓库的代码缺陷，能定位到具体代码，改代码就能解决',
+      '- skip：不需要改代码。例如功能本来就是这样设计的、用户的操作或理解有误、和本仓库无关，或者最新代码已经修复',
+      '- escalate：信息不足没法判断，或者需要人来判断。例如没说清操作步骤和现象、疑似配置或数据问题、其实是新功能需求、涉及业务决策、改动影响面大，或者你没有把握',
+      ticketButtonRules(buttons),
+      '',
+      '只读代码，禁止修改、创建、删除任何文件，禁止执行任何命令。',
+      `confidence 是你有多大把握选对了 ${buttons.length ? 'action 和 button' : 'action'}，0 到 1，低于 0.6 会转人工。它不是你对根因的把握：工单没说清楚、确实没法判断时，选 escalate 就是很有把握的结论。`,
+      '回复末尾必须按以下格式给出结论（hypothesis 和 reason 写给维护者看，不会发给提单的人）：',
+      `<decision>{"action": "fix 或 skip 或 escalate", "confidence": 0.0, "severity": "P0|P1|P2|P3", "suspected_files": ["要改的代码的相对路径"], "hypothesis": "根因：哪段代码在什么情况下出错", "reason": "为什么这样归类，写给没看代码的人"${buttons.length ? ', "button": "按钮标识或 none"' : ''}}</decision>`,
+      buttons.length ? '<reply>写给提单人的说明，button 为 none 时留空</reply>' : ''
+    ],
+    en: [
+      `You are the triage agent of an automated operations system. A business system passed on a ticket filed by a user. The current directory holds the latest code on the default branch of the matching repository, ${repo.name}.`,
+      'Read the relevant code and decide how this ticket should be handled. Only decide; don’t fix anything.',
+      '',
+      ticketText(ticket),
+      commits ? `\n## Recent commits on the default branch ${repo.default_branch}\n${commits}` : '',
+      '',
+      '## First decide how to handle it (action)',
+      '- fix: it really is a bug in this repository’s code; you can trace it to specific code, and a code change would solve it',
+      '- skip: no code change is needed. For example the feature is designed to work that way, the user did or understood something wrong, it has nothing to do with this repository, or the latest code already fixes it',
+      '- escalate: there isn’t enough information, or a human needs to decide. For example the steps or symptoms aren’t clear, a suspected config or data problem, it’s really a feature request, a business decision, a change with a large impact, or you aren’t sure',
+      ticketButtonRules(buttons),
+      '',
+      'Only read code. Don’t modify, create or delete any file, and don’t run any command.',
+      `Write hypothesis${buttons.length ? ', reason and reply' : ' and reason'} in English.`,
+      `confidence is how sure you are that you chose the right ${buttons.length ? 'action and button' : 'action'}, from 0 to 1; below 0.6 goes to a human. It isn’t how sure you are of the root cause: when a ticket really doesn’t say enough to decide, escalate is a choice you can be very sure of.`,
+      'End your reply with your conclusion in this format (hypothesis and reason are for the maintainers and aren’t sent to the person who filed the ticket):',
+      `<decision>{"action": "fix or skip or escalate", "confidence": 0.0, "severity": "P0|P1|P2|P3", "suspected_files": ["relative path of the code to change"], "hypothesis": "Root cause: which code fails under what conditions", "reason": "Why you classified it this way, written for someone who hasn’t read the code"${buttons.length ? ', "button": "button id or none"' : ''}}</decision>`,
+      buttons.length ? '<reply>the explanation for the person who filed the ticket; leave it empty when button is none</reply>' : ''
+    ]
+  }).filter(Boolean).join('\n')
+}
+
+async function engineDecide(inc: Incident, repo: Repo, promptFor: (commits: string) => string): Promise<Decision> {
   const engine = currentEngine()
   const logId = triageLogId(inc.id)
   const log = (line: string) => runLog(logId, inc.id, line)
@@ -148,7 +214,7 @@ async function engineDecide(inc: Incident, repo: Repo, events: EventRow[], issue
     log(L({ zh: `[triage] 调用 ${engineLabel(engine)} 阅读代码并判断…`, en: `[triage] ${engineLabel(engine)} is reading the code to decide…` }))
     const r = await runFix(engine, {
       worktree: wt, runId: logId, incidentId: inc.id, readOnly: true,
-      prompt: issue ? decideIssuePrompt(issue, repo, commits) : decidePrompt(inc, repo, events, commits),
+      prompt: promptFor(commits),
       model: getSetting('triage_model').trim() || undefined,
       effort: getSetting('triage_effort').trim() || undefined,
       timeoutSec: Number(getSetting('triage_timeout_sec')) || 600,
@@ -157,7 +223,8 @@ async function engineDecide(inc: Incident, repo: Repo, events: EventRow[], issue
     cost = r.cost
     log(L({ zh: `[triage] ${engineLabel(engine)} 完成（tokens=${r.tokens} cost=$${r.cost.toFixed(4)}）`, en: `[triage] ${engineLabel(engine)} finished (tokens=${r.tokens} cost=$${r.cost.toFixed(4)})` }))
     const m = [...r.text.matchAll(/<decision>\s*([\s\S]*?)\s*<\/decision>/g)].pop()
-    return parseDecision(m ? m[1] : r.text)
+    const reply = replyOf(r.text)
+    return { ...parseDecision(m ? m[1] : r.text), ...(reply ? { reply } : {}) }
   } finally {
     audit(inc.id, 'triage_log', { engine, cost, log: tail(runLogBuffer(logId).join('\n'), 20000) })
     clearRunLog(logId)
@@ -173,23 +240,28 @@ export function matchRepo(service: string, repos: Repo[]): Repo | null {
     ?? null
 }
 
-function finish(inc: Incident, status: Incident['status'], reason: string, decision?: Decision): void {
+// hold：工单留给人确认或选择的按钮，要在通知发出之前记下
+function finish(inc: Incident, status: Incident['status'], reason: string, decision?: Decision, hold?: Choice): void {
   updateIncident(inc.id, {
     status,
     updated_at: now(),
     ...(decision ? { decision, severity: decision.severity } : {})
   })
   audit(inc.id, `triage_${status}`, { reason, decision })
+  if (hold) holdTicket(inc.id, hold)
   const fresh = getIncident(inc.id)
   if (fresh) emitIncident(fresh)
 }
 
 export async function triage(inc: Incident): Promise<void> {
+  const ticket = ticketForIncident(inc.id)
+  // 工单那边有人在等回复，不能悄悄跳过或只记一笔，都转给人处理
+  const park = (status: Incident['status']) => ticket ? 'escalated' : status
   const repos = listRepos()
   const repo = (inc.repo_id ? repos.find(r => r.id === inc.repo_id) : undefined) ?? matchRepo(inc.service, repos)
   if (repo) updateIncident(inc.id, { repo_id: repo.id, updated_at: now() })
 
-  if (getSetting('kill_switch') === '1') return finish(inc, 'skipped', L({ zh: '全局停机开关已开启', en: 'The global kill switch is on' }))
+  if (getSetting('kill_switch') === '1') return finish(inc, park('skipped'), L({ zh: '全局停机开关已开启', en: 'The global kill switch is on' }))
   if (!repo) {
     return finish(inc, 'escalated', L({
       zh: `没有匹配服务 "${inc.service}" 的仓库，请在仓库配置中绑定服务名`,
@@ -197,14 +269,17 @@ export async function triage(inc: Incident): Promise<void> {
     }))
   }
   if (repo.policy === 'notify') {
-    return finish(inc, 'notified', L({ zh: '仓库策略为 notify，仅记录不修复', en: 'The repository is set to notify only, so the error is recorded but not fixed' }))
+    return finish(inc, park('notified'), L({ zh: '仓库策略为 notify，仅记录不修复', en: 'The repository is set to notify only, so the error is recorded but not fixed' }))
   }
 
   const events = eventsForIncident(inc.id, 5)
   // Issue 只用最新一次触发时的快照
   const issue = inc.issue_url && events[0] ? storedIssue(events[0].payload) : null
+  const content = ticket && events[0] ? storedTicket(events[0].payload) : null
+  // 改动合并之后才能点的，分诊时不给 AI 选
+  const buttons = ticket ? ticketButtons(ticket).filter(b => !b.merged) : []
   const levels = events.map(e => e.level.toLowerCase())
-  if (!issue && !levels.some(l => ERROR_LEVELS.has(l))) return finish(inc, 'skipped', L({ zh: '日志级别非 error，忽略', en: 'The log level isn’t error, so it’s ignored' }))
+  if (!issue && !ticket && !levels.some(l => ERROR_LEVELS.has(l))) return finish(inc, 'skipped', L({ zh: '日志级别非 error，忽略', en: 'The log level isn’t error, so it’s ignored' }))
 
   if (countRunsToday(repo.id) >= repo.max_daily_fixes) {
     return finish(inc, 'escalated', L({
@@ -234,7 +309,10 @@ export async function triage(inc: Incident): Promise<void> {
       issue.labels.length ? `标签: ${issue.labels.join(', ')}` : '', `正文:\n${issue.body || '（没有正文）'}`],
     en: [`Repository: ${repo.name} (${repo.url})`, `GitHub issue #${issue.number}: ${issue.url}`, `Title: ${issue.title}`,
       issue.labels.length ? `Labels: ${issue.labels.join(', ')}` : '', `Description:\n${issue.body || '(no description)'}`]
-  }).filter(Boolean).join('\n\n') : L({
+  }).filter(Boolean).join('\n\n') : content ? L({
+    zh: [`仓库: ${repo.name} (${repo.url})`, ticketText(content), buttons.length ? `可以选的按钮:\n${buttonList(buttons)}` : '没有可以选的按钮，button 填 none'],
+    en: [`Repository: ${repo.name} (${repo.url})`, ticketText(content), buttons.length ? `Buttons you can choose:\n${buttonList(buttons)}` : 'There are no buttons to choose; put none for button']
+  }).join('\n\n') : L({
     zh: [
       `服务: ${inc.service}`,
       `仓库: ${repo.name} (${repo.url})`,
@@ -251,13 +329,18 @@ export async function triage(inc: Incident): Promise<void> {
 
   let decision: Decision
   try {
-    decision = provider === 'engine' ? await engineDecide(inc, repo, events, issue)
-      : provider === 'jev' ? await jevDecide(context, !!issue) : await llmDecide(context, !!issue)
+    const about = content ? 'ticket' : issue ? 'issue' : 'error'
+    decision = provider === 'engine' ? await engineDecide(inc, repo, commits => content ? decideTicketPrompt(content, buttons, repo, commits)
+      : issue ? decideIssuePrompt(issue, repo, commits) : decidePrompt(inc, repo, events, commits))
+      : provider === 'jev' ? await jevDecide(context, about) : await llmDecide(context, about)
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e)
     return finish(inc, 'escalated', L({ zh: `决策模型调用失败: ${msg}`, en: `The triage model call failed: ${msg}` }))
   }
-  if (decision.action === 'fix' && decision.confidence < 0.6) {
+  if (ticket && restartIfChanged(inc.id, events[0]?.id)) return
+  const wanted = decision.action
+  // 工单的「不用改」会直接回复给提单的人，把握不够时和「要修」一样转人工
+  if (decision.confidence < 0.6 && (decision.action === 'fix' || (ticket && decision.action === 'skip'))) {
     decision = {
       ...decision,
       action: 'escalate',
@@ -271,10 +354,35 @@ export async function triage(inc: Incident): Promise<void> {
     const gated = gateIssue(inc, issue, decision)
     if (gated) return finish(inc, gated.status, gated.reason, decision)
   }
+  if (ticket) return finishTicket(inc, ticket, decision, wanted, events[0]?.id)
   if (decision.action === 'fix') return finish(inc, 'queued', decision.reason, decision)
   if (decision.action === 'skip') return finish(inc, 'skipped', decision.reason, decision)
   return finish(inc, 'escalated', decision.reason, decision)
 }
+
+// 分诊要几分钟，这期间工单内容有更新的话，结论是按旧内容下的，重新分诊
+function restartIfChanged(id: string, eventId: string | undefined): boolean {
+  if (eventsForIncident(id, 1)[0]?.id === eventId) return false
+  updateIncident(id, { status: 'received', updated_at: now() })
+  audit(id, 'triage_restarted', { note: L({ zh: '分诊期间工单内容有更新，重新分诊', en: 'The ticket changed during triage; triaging again' }) })
+  const fresh = getIncident(id)
+  if (fresh) emitIncident(fresh)
+  return true
+}
+
+// 工单：要改代码的先等人批准（可以关掉）；不用改或信息不足的处理到头，AI 选按钮回复，拿不准的留给人确认
+async function finishTicket(inc: Incident, ticket: Ticket, decision: Decision, wanted: Decision['action'], eventId: string | undefined): Promise<void> {
+  if (decision.action === 'fix') return finish(inc, needsApproval(ticket) ? 'pending' : 'queued', decision.reason, decision)
+  // 想修但把握不够：修不修由人来定，AI 不点按钮
+  if (wanted === 'fix') return finish(inc, 'escalated', decision.reason, decision)
+  const choice = await chooseButton(inc, { kind: 'triage', decision })
+  // 单独问一次 AI 也要时间，再核对一遍
+  if (restartIfChanged(inc.id, eventId)) return
+  if (!choice.auto) return finish(inc, 'escalated', decision.reason, decision, choice)
+  finish(inc, 'skipped', decision.reason, decision)
+  pressTicket(inc.id, choice.button, choice.text, 'ai')
+}
+
 // Issue 的类型：标签认出来的优先，其次是 AI 判断的。不在日志源允许范围的跳过；
 // 要修的功能需求和其他类型转成需求（照 Issue 实现、总是开 PR），缺陷按报错修
 function gateIssue(inc: Incident, issue: StoredIssue, decision: Decision): { status: 'skipped' | 'escalated'; reason: string } | null {

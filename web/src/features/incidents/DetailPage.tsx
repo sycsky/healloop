@@ -1,12 +1,12 @@
 import { useMemo, useState } from 'react'
 import { Link, useNavigate, useParams, useSearch, type SearchSchemaInput } from '@tanstack/react-router'
-import { ArrowRight, CircleCheck, CircleDot, Copy, Ellipsis, ExternalLink, FileText, Hand, OctagonX, Play, RotateCw, ShieldCheck, SkipForward, Trash2, TriangleAlert, Upload } from 'lucide-react'
+import { ArrowRight, CircleCheck, CircleDot, Copy, Ellipsis, ExternalLink, FileText, Hand, OctagonX, Play, RotateCw, ShieldCheck, SkipForward, Ticket, Trash2, TriangleAlert, Upload } from 'lucide-react'
 import { toast } from 'sonner'
-import { SELFTEST_REPO_ID, type AuditRow, type EventRow, type Incident, type IncidentDetail, type Run } from '@/api'
+import { SELFTEST_REPO_ID, type AuditRow, type EventRow, type Incident, type IncidentDetail, type Run, type TicketView } from '@/api'
 import { useIncident, useIncidentAction, useRepos } from '@/lib/queries'
 import { useLiveLines } from '@/lib/live'
-import { buildPipeline, isDirectPush, stageElapsed } from '@/lib/pipeline'
-import { BUSY, CAN_FIX, type Tone } from '@/lib/status'
+import { buildPipeline, currentRound, isDirectPush, stageElapsed } from '@/lib/pipeline'
+import { BUSY, CAN_FIX, TICKET_TODO, type Tone } from '@/lib/status'
 import { dateTime, duration, relativeTime } from '@/lib/time'
 import { cn, compactNumber, copyText, errorText, money, parseJson } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -21,6 +21,7 @@ import { LogViewer } from './LogViewer'
 import { PipelineCard } from './Pipeline'
 import { QuestionCard } from './QuestionCard'
 import { AttackCard, ChangeCard, DecisionCard, Disclosure, ReproCard, ReviewCard } from './Results'
+import { ReplyCard, TicketCard } from './TicketCards'
 import { t, tServer } from '@/i18n'
 
 const TABS = ['overview', 'changes', 'logs', 'events', 'postmortem'] as const
@@ -39,7 +40,7 @@ export function validateDetailSearch(s: Partial<DetailSearch> & SearchSchemaInpu
 const TRIAGE_RUN = 'triage'
 
 // 事件停下来的原因：失败、转人工、跳过、仅通知时，取最近一条对应记录里的说明
-function stopReason(inc: Incident, audit: AuditRow[], run: Run | undefined): { tone: Tone; title: string; text: string; hint?: string } | null {
+function stopReason(inc: Incident, audit: AuditRow[], run: Run | undefined, ticket: TicketView | null): { tone: Tone; title: string; text: string; hint?: string } | null {
   const last = (kinds: string[]) => {
     for (let i = audit.length - 1; i >= 0; i--) {
       if (!kinds.includes(audit[i].kind)) continue
@@ -49,14 +50,23 @@ function stopReason(inc: Incident, audit: AuditRow[], run: Run | undefined): { t
     }
     return ''
   }
+  const replied = !!ticket?.clicks.some(c => c.current && c.status !== 'canceled')
   switch (inc.status) {
-    case 'pending': return {
+    case 'pending': return ticket ? {
+      tone: 'muted', title: t('批准前先看一下'),
+      text: t('工单是外部的人写的：先确认是真实的问题、没有让 AI 做别的事，再核对下面分析的根因。')
+    } : {
       tone: 'warn', title: t('这个 GitHub Issue 等你审批'),
       text: t('批准后才会分诊和修复。先读一下下面的 Issue 内容：它是外部的人写的，确认是真实的问题、没有让 AI 做别的事。不想处理就跳过，healloop 会在 Issue 下留言说明。')
     }
     case 'failed': return { tone: 'bad', title: inc.kind === 'task' ? t('没有做成') : t('修复失败'), text: tServer(run?.error || last(['status_failed'])) }
-    case 'escalated': return { tone: 'warn', title: t('需要人工处理'), text: tServer(last(['status_escalated', 'triage_escalated'])) }
-    case 'skipped': return { tone: 'muted', title: t('已跳过'), text: tServer(last(['status_skipped', 'triage_skipped'])) }
+    case 'escalated': {
+      const text = last(['status_escalated', 'triage_escalated'])
+      // 工单在等人点按钮：上面的回复卡已经说了要做什么，理由和分诊结论里的一样就不重复
+      return ticket?.state && text === inc.decision?.reason ? null : { tone: 'warn', title: t('需要人工处理'), text: tServer(text) }
+    }
+    // 工单已经回复过的，看上面的回复卡
+    case 'skipped': return replied ? null : { tone: 'muted', title: ticket ? t('没有改代码') : t('已跳过'), text: tServer(last(['status_skipped', 'triage_skipped'])) }
     case 'notified': return { tone: 'muted', title: t('只发了通知，没有自动修复'), text: tServer(last(['status_notified', 'triage_notified'])) }
     default: return null
   }
@@ -96,7 +106,7 @@ function triageLines(d: IncidentDetail, fresh: Record<string, string[]>): { line
 
 function totalCost(d: IncidentDetail): number {
   const triage = d.audit
-    .filter(a => a.kind === 'triage_log')
+    .filter(a => a.kind === 'triage_log' || a.kind === 'ticket_ask')
     .reduce((n, a) => n + (parseJson<{ cost?: number }>(a.detail)?.cost ?? 0), 0)
   return d.runs.reduce((n, r) => n + r.cost, 0) + triage
 }
@@ -106,7 +116,7 @@ function Overview({ d, run, fresh, onTab }: {
 }) {
   const inc = d.incident
   const files = useDiffFiles(run?.diff ?? '')
-  const stopped = stopReason(inc, d.audit, run)
+  const stopped = stopReason(inc, d.audit, run, d.ticket)
   const reason = stopped && d.repushable
     ? { ...stopped, hint: t('改动已经提交在 healloop 本地，点「重新推送」只重做推送，不用重新修复。') }
     : stopped
@@ -123,7 +133,7 @@ function Overview({ d, run, fresh, onTab }: {
   return (
     <div className="flex flex-col gap-4">
       {reason && <StopBanner reason={reason} />}
-      {inc.issue_url ? <IssueCard inc={inc} event={d.events[0]} /> : inc.kind === 'task' && <TaskCard inc={inc} />}
+      {d.ticket ? <TicketCard ticket={d.ticket} /> : inc.issue_url ? <IssueCard inc={inc} event={d.events[0]} /> : inc.kind === 'task' && <TaskCard inc={inc} />}
       {!run && inc.kind !== 'task' && decision}
       {run && (
         <>
@@ -175,7 +185,7 @@ function Overview({ d, run, fresh, onTab }: {
       )}
       {!run && inc.kind !== 'task' && !inc.decision && !triage.lines.length && !reason && (
         <div className="rounded-xl border border-dashed border-line-strong px-6 py-12 text-center text-[13px] text-fg-3">
-          {inc.status === 'received' ? t('报错已收到，等待分诊。') : inc.status === 'triaging' ? t('正在分诊…') : t('还没有分诊和修复记录。')}
+          {inc.status === 'received' ? d.ticket ? t('工单已收到，等待分诊。') : t('报错已收到，等待分诊。') : inc.status === 'triaging' ? t('正在分诊…') : t('还没有分诊和修复记录。')}
         </div>
       )}
     </div>
@@ -266,9 +276,12 @@ export function DetailPage() {
   const severity = inc.decision?.severity || inc.severity
   const pickedRun = d.runs.find(r => r.id === search.run)
   const run = pickedRun ?? d.runs[0]
-  const latestRun = d.runs[0]
+  // 工单重新发来之后，概览只看这一轮；之前的运行在代码改动和运行日志里还能选到
+  const current = { ...d, ...currentRound(d.audit, d.runs) }
+  const latestRun = current.runs[0]
+  const ticket = d.ticket
   const files = (run?.diff.match(/^diff --git /gm) ?? []).length
-  const triage = triageLines(d, fresh)
+  const triage = triageLines(current, fresh)
   const task = inc.kind === 'task'
   const pending = inc.status === 'pending'
   // 需求没有原始报错和复盘，地址里带着这两个标签页时回到概览
@@ -278,7 +291,7 @@ export function DetailPage() {
   const setRun = (runId: string) => navigate({ to: '.', search: s => ({ ...s, run: runId }), replace: true })
   const fix = () => act.mutate({ action: 'fix', done: task ? t('已重新排队') : t('已开始修复') })
   const repush = () => act.mutate({ action: 'repush', done: t('开始重新推送') })
-  const approve = () => act.mutate({ action: 'approve', done: t('已批准，开始分诊') })
+  const approve = () => act.mutate({ action: 'approve', done: ticket ? t('已批准，开始修复') : t('已批准，开始分诊') })
   const cost = totalCost(d)
   const tokens = d.runs.reduce((n, r) => n + r.tokens, 0)
   const summary = (now: number) => [
@@ -297,17 +310,20 @@ export function DetailPage() {
             {selftest && <Chip>{t('链路自检')}</Chip>}
             {task && <Chip tone="accent">{t('需求')}</Chip>}
             {inc.issue_url && <Chip><CircleDot className="size-3" aria-hidden />GitHub Issue</Chip>}
+            {ticket && <Chip><Ticket className="size-3" aria-hidden />{t('工单 {id}', { id: ticket.external_id })}</Chip>}
+            {ticket && ticket.round > 1 && <Chip>{t('第 {n} 轮', { n: ticket.round })}</Chip>}
+            {ticket && TICKET_TODO[ticket.state] && <Chip tone={TICKET_TODO[ticket.state]!.tone} dot>{TICKET_TODO[ticket.state]!.label}</Chip>}
           </div>
           <h1 className="m-0 font-mono text-xl leading-snug font-semibold tracking-tight [overflow-wrap:anywhere]">{inc.title}</h1>
           <div className="flex flex-wrap items-center gap-x-2 text-[13px] text-fg-2">
             <span>{inc.service}</span>
             {repo && <><span className="text-fg-3">·</span><span>{repo.name}</span></>}
-            {!task && !inc.issue_url && <>
+            {!task && !inc.issue_url && !ticket && <>
               <span className="text-fg-3">·</span>
               <span>{t('出现 {n} 次', { n: compactNumber(inc.event_count), count: inc.event_count })}</span>
             </>}
             <span className="text-fg-3">·</span>
-            <span title={dateTime(inc.created_at)}>{task ? t('提交于 {time}', { time: relativeTime(inc.created_at) }) : t('首次 {time}', { time: relativeTime(inc.created_at) })}</span>
+            <span title={dateTime(inc.created_at)}>{task ? t('提交于 {time}', { time: relativeTime(inc.created_at) }) : ticket ? t('收到于 {time}', { time: relativeTime(inc.created_at) }) : t('首次 {time}', { time: relativeTime(inc.created_at) })}</span>
             <span className="text-fg-3">·</span>
             <span title={dateTime(inc.updated_at)}>{t('最近 {time}@@updated', { time: relativeTime(inc.updated_at) })}</span>
           </div>
@@ -318,16 +334,22 @@ export function DetailPage() {
               <a href={inc.issue_url} target="_blank" rel="noreferrer"><ExternalLink />{t('查看 Issue')}</a>
             </Button>
           )}
-          {pending && <Button variant="primary" disabled={act.isPending} onClick={approve}><ShieldCheck />{t('批准处理')}</Button>}
-          {pending && <Button disabled={act.isPending} onClick={() => act.mutate({ action: 'skip', done: t('已跳过') })}><SkipForward />{t('跳过')}</Button>}
+          {ticket?.url && !inc.pr_url && (
+            <Button asChild>
+              <a href={ticket.url} target="_blank" rel="noreferrer"><ExternalLink />{t('查看工单')}</a>
+            </Button>
+          )}
+          {pending && <Button variant="primary" disabled={act.isPending} onClick={approve}><ShieldCheck />{ticket ? t('批准修复') : t('批准处理')}</Button>}
+          {pending && !ticket && <Button disabled={act.isPending} onClick={() => act.mutate({ action: 'skip', done: t('已跳过') })}><SkipForward />{t('跳过')}</Button>}
           {inc.pr_url && (
             <Button asChild>
               <a href={inc.pr_url} target="_blank" rel="noreferrer"><ExternalLink />{t('查看 PR')}</a>
             </Button>
           )}
           {d.repushable && <Button variant="primary" disabled={act.isPending} onClick={repush}><Upload />{t('重新推送')}</Button>}
-          {canFix && !d.repushable && <Button variant="primary" disabled={act.isPending} onClick={fix}><Play />{task ? t('让 AI 重新做') : inc.status === 'failed' ? t('重新修复') : t('让 AI 修复')}</Button>}
-          {canClose && !pending && (
+          {canFix && !d.repushable && <Button variant={ticket?.state || ticket?.clicks.some(c => c.current) ? 'secondary' : 'primary'} disabled={act.isPending} onClick={fix}><Play />{task ? t('让 AI 重新做') : inc.status === 'failed' ? t('重新修复') : t('让 AI 修复')}</Button>}
+          {/* 工单要回复提单的人，在回复卡片里点按钮；不回复的跳过、关闭收进菜单 */}
+          {canClose && !pending && !ticket && (
             <Button disabled={act.isPending} onClick={() => act.mutate({ action: 'resolve', done: t('事件已关闭') })}><CircleCheck />{t('关闭')}</Button>
           )}
           <DropdownMenu>
@@ -336,7 +358,9 @@ export function DetailPage() {
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
               {canFix && d.repushable && <DropdownMenuItem onSelect={() => setConfirmRefix(true)}><Play />{task ? t('让 AI 从头重新做') : t('从头重新修复')}</DropdownMenuItem>}
-              {canSkip && !pending && <DropdownMenuItem onSelect={() => act.mutate({ action: 'skip', done: t('已跳过') })}><SkipForward />{t('跳过')}</DropdownMenuItem>}
+              {canSkip && (!pending || ticket) && <DropdownMenuItem onSelect={() => act.mutate({ action: 'skip', done: t('已跳过') })}><SkipForward />{ticket ? t('跳过，不回复') : t('跳过')}</DropdownMenuItem>}
+              {canClose && ticket && <DropdownMenuItem onSelect={() => act.mutate({ action: 'resolve', done: t('事件已关闭') })}><CircleCheck />{t('标为已解决，不回复')}</DropdownMenuItem>}
+              {ticket?.url && inc.pr_url && <DropdownMenuItem asChild><a href={ticket.url} target="_blank" rel="noreferrer"><ExternalLink />{t('查看工单')}</a></DropdownMenuItem>}
               {inc.issue_url && inc.pr_url && <DropdownMenuItem asChild><a href={inc.issue_url} target="_blank" rel="noreferrer"><ExternalLink />{t('查看 Issue')}</a></DropdownMenuItem>}
               {!task && <DropdownMenuItem onSelect={() => setTab('postmortem')}><FileText />{t('生成复盘')}</DropdownMenuItem>}
               <DropdownMenuItem onSelect={async () => { if (await copyText(inc.id)) toast.success(t('已复制事件 ID')) }}><Copy />{t('复制事件 ID')}</DropdownMenuItem>
@@ -354,6 +378,11 @@ export function DetailPage() {
               onAnswer={answer => act.mutate({ action: 'answer', body: { answer }, done: t('已提交，AI 继续修复') })} />
           )}
 
+          {ticket && (
+            <ReplyCard inc={inc} ticket={ticket} busy={act.isPending} onResend={() => act.mutate({ action: 'resend', done: t('正在重新发送') })}
+              onPress={(button, text) => act.mutate({ action: 'button', body: { button, text }, done: t('正在回复「{name}」', { name: ticket.buttons.find(b => b.id === button)?.name ?? button }) })} />
+          )}
+
           <PipelineCard stages={pipeline.stages} running={pipeline.running} summary={summary} />
 
           <Tabs value={tab} onValueChange={v => setTab(v as DetailTab)}>
@@ -361,12 +390,12 @@ export function DetailPage() {
               <TabsTrigger value="overview">{t('概览')}</TabsTrigger>
               <TabsTrigger value="changes">{t('代码改动')}{files > 0 && <TabCount>{files}</TabCount>}</TabsTrigger>
               <TabsTrigger value="logs">{t('运行日志')}{latestRun && !latestRun.finished_at && latestRun.status === 'running' && <span className="size-1.5 rounded-full bg-accent text-accent motion-safe:animate-pulse-ring" aria-label={t('运行中')} />}</TabsTrigger>
-              {!task && <TabsTrigger value="events">{t('原始报错')}<TabCount>{inc.event_count}</TabCount></TabsTrigger>}
+              {!task && <TabsTrigger value="events">{ticket ? t('收到的数据') : t('原始报错')}<TabCount>{inc.event_count}</TabCount></TabsTrigger>}
               {!task && <TabsTrigger value="postmortem">{t('复盘')}</TabsTrigger>}
             </TabsList>
 
             <TabsContent value="overview" className="mt-5">
-              <Overview d={d} run={latestRun} fresh={fresh} onTab={setTab} />
+              <Overview d={current} run={latestRun} fresh={fresh} onTab={setTab} />
             </TabsContent>
             <TabsContent value="changes" className="mt-5 flex flex-col gap-4">
               <RunPicker runs={d.runs} value={run?.id ?? ''} onChange={setRun} />
@@ -379,7 +408,7 @@ export function DetailPage() {
                 triage={triage.lines.length || triage.live ? { lines: triage.lines, live: triage.live } : null} />
             </TabsContent>
             <TabsContent value="events" className="mt-5">
-              <EventsTab events={d.events} total={inc.event_count} />
+              <EventsTab events={d.events} total={inc.event_count} ticket={!!ticket} />
             </TabsContent>
             <TabsContent value="postmortem" className="mt-5">
               <PostmortemTab incidentId={inc.id} version={inc.updated_at} />
@@ -388,8 +417,8 @@ export function DetailPage() {
         </div>
 
         <aside className="flex min-w-0 flex-col gap-4" aria-label={t('事件信息')}>
-          <DetailsCard inc={inc} repo={repo} />
-          <SampleCard events={d.events} />
+          <DetailsCard inc={inc} repo={repo} ticket={ticket} />
+          {!ticket && <SampleCard events={d.events} />}
           <ActivityCard audit={d.audit} />
         </aside>
       </div>
@@ -404,7 +433,8 @@ export function DetailPage() {
       <ConfirmDialog
         open={confirmDelete} onOpenChange={setConfirmDelete} danger
         title={t('删除这个事件？')}
-        description={task ? t('需求的运行记录和日志都会删掉，不能恢复。已经开出的 PR 和推送的分支不受影响。') : t('事件的原始报错、运行记录和日志都会删掉，不能恢复。同样的报错再来时会重新建一个事件。')}
+        description={task ? t('需求的运行记录和日志都会删掉，不能恢复。已经开出的 PR 和推送的分支不受影响。')
+          : ticket ? t('工单内容、运行记录、日志和回调记录都会删掉，不能恢复，没送达的回调也不会再发。同一张工单再发来时会重新建一个事件。') : t('事件的原始报错、运行记录和日志都会删掉，不能恢复。同样的报错再来时会重新建一个事件。')}
         confirmText={t('删除')}
         onConfirm={() => act.mutate({ action: 'delete', done: t('事件已删除') }, { onSuccess: () => void navigate({ to: '/incidents' }) })}
       />

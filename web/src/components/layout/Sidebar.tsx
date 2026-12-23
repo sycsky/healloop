@@ -1,13 +1,12 @@
 import type { ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import { GitBranch, Inbox, LayoutDashboard, LogOut, Plug, Settings2 } from 'lucide-react'
-import { post } from '@/api'
 import { useHealth, useStats, useUpgrade } from '@/lib/queries'
 import { cn } from '@/lib/utils'
 import { t } from '@/i18n'
 import type { SettingsSection } from '@/features/settings/SettingsPage'
 import { Logo } from './Logo'
-import { PrefsMenu } from './PrefsMenu'
+import { logout, PrefsMenu } from './PrefsMenu'
 
 function NavItem({ to, icon, children, badge, exact }: { to: string; icon: ReactNode; children: ReactNode; badge?: ReactNode; exact?: boolean }) {
   return (
@@ -44,12 +43,12 @@ function StatusRow({ ok, label, value, to, section }: { ok: 'ok' | 'warn' | 'bad
   )
 }
 
-export function Sidebar({ className }: { className?: string }) {
+// 只在电脑上显示；手机上用底部导航栏（见 MobileNav）
+export function Sidebar() {
   const { data: health } = useHealth()
   const { data: stats } = useStats()
   const { data: upgrade } = useUpgrade()
-  const sc = stats?.statusCounts ?? {}
-  const attention = (sc.escalated ?? 0) + (sc.waiting ?? 0) + (sc.failed ?? 0)
+  const attention = stats?.attention ?? 0
 
   const engine = health?.engine
   const engineName = engine?.name === 'claude' ? 'Claude Code' : 'OpenCode'
@@ -59,13 +58,8 @@ export function Sidebar({ className }: { className?: string }) {
       : (engine.running ? ['ok', t('运行中')] : ['muted', t('首次修复时启动')])
   const decision = { engine: t('编码引擎'), llm: 'LLM', jev: 'Jev' }[health?.decisionProvider ?? 'engine']
 
-  const logout = async () => {
-    await post('/api/logout').catch(() => {})
-    window.dispatchEvent(new Event('ad-unauthorized'))
-  }
-
   return (
-    <aside className={cn('w-[232px] shrink-0 flex-col gap-5 border-r border-surface-3 bg-sidebar px-3 py-4 md:sticky md:top-0 md:h-screen md:overflow-y-auto', className)}>
+    <aside className="sticky top-0 hidden h-screen w-[232px] shrink-0 flex-col gap-5 overflow-y-auto border-r border-surface-3 bg-sidebar px-3 py-4 md:flex">
       <Link to="/" className="flex items-center gap-2.5 px-2 py-1 text-fg no-underline">
         <Logo />
         <div>

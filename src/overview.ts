@@ -1,4 +1,4 @@
-import { costToday, db, getQuestion, getSetting, INCIDENT_GROUPS, queryIncidents, type IncidentListItem } from './db.js'
+import { clicksForTicket, costToday, countAttention, db, getQuestion, getSetting, queryIncidents, ticketForIncident, type IncidentListItem } from './db.js'
 import { ACTIVE_STATUSES, SELFTEST_REPO_ID } from './types.js'
 import type { Incident } from './types.js'
 
@@ -55,8 +55,11 @@ const median = (xs: number[]): number | null => {
   return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2
 }
 
-// 事件停下来的原因：等人回答的给出问题，其余取最近一条状态说明
+// 事件停下来的原因：等人回答的给出问题，工单等人点按钮的给出按钮情况，其余取最近一条状态说明
 function reasonOf(inc: Incident): string {
+  const ticket = ticketForIncident(inc.id)
+  if (ticket?.state === 'undelivered') return `回调没有送达：${clicksForTicket(ticket.id)[0]?.error ?? ''}`.slice(0, 200)
+  if (ticket?.state === 'confirm' || ticket?.state === 'choose') return (ticket.pick?.why ?? '').slice(0, 200)
   if (inc.status === 'waiting') {
     const q = getQuestion(inc.id)
     if (q && q.answer == null) return `AI 在问：${q.question}`
@@ -107,11 +110,11 @@ export function buildOverview(days: number, tzMinutes: number): Overview {
     }
   }
 
-  // 花费：修复运行 + 编码引擎分诊 + 学习规范，和预算统计的口径一致（自检也真实花钱，计入）
+  // 花费：修复运行 + 编码引擎分诊 + 学习规范 + 给工单选按钮，和预算统计的口径一致（自检也真实花钱，计入）
   const costs = [
     ...db.prepare('SELECT started_at AS at, cost FROM runs WHERE started_at >= ?').all(new Date(prevStart).toISOString()),
     ...db.prepare(`SELECT created_at AS at, COALESCE(json_extract(detail, '$.cost'), 0) AS cost FROM audit
-      WHERE kind IN ('triage_log', 'learn') AND created_at >= ?`).all(new Date(prevStart).toISOString())
+      WHERE kind IN ('triage_log', 'learn', 'ticket_ask') AND created_at >= ?`).all(new Date(prevStart).toISOString())
   ] as { at: string; cost: number }[]
   for (const c of costs) (Date.parse(c.at) >= start ? cur : prev).cost += Number(c.cost) || 0
 
@@ -148,7 +151,7 @@ export function buildOverview(days: number, tzMinutes: number): Overview {
     // 预算按 costToday（UTC 日）卡，这里和它保持一致
     today: { cost: costToday(), budget: Number(getSetting('daily_cost_budget')) || 0 },
     attention,
-    attentionTotal: count(INCIDENT_GROUPS.attention),
+    attentionTotal: countAttention(),
     waiting: count(`status = 'waiting'`),
     active,
     running: activeItems.filter(i => (ACTIVE_STATUSES as string[]).includes(i.status)).length,

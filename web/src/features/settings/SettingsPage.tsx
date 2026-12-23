@@ -2,14 +2,15 @@ import { useEffect, useMemo, useRef, useState, type ComponentType, type ReactNod
 import { Link, useNavigate, useSearch, type SearchSchemaInput } from '@tanstack/react-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { Bell, Cpu, Gauge, GitBranch, Info, Languages, RotateCw, Scale, Sparkles, Workflow } from 'lucide-react'
+import { Bell, ChevronRight, Cpu, Gauge, GitBranch, Info, Languages, RotateCw, Scale, Sparkles, Workflow } from 'lucide-react'
 import { put } from '@/api'
 import { Button } from '@/components/ui/button'
 import { Card, Skeleton } from '@/components/ui/card'
+import { Chip } from '@/components/ui/chip'
 import { SaveBar } from '@/components/ui/form'
 import { t, tr } from '@/i18n'
-import { useSettings } from '@/lib/queries'
-import { cn, errorText } from '@/lib/utils'
+import { useHealth, useSettings, useUpgrade } from '@/lib/queries'
+import { centerInRow, cn, errorText } from '@/lib/utils'
 import { SettingsCtx, validate, type SettingsForm } from './fields'
 import { AboutSection, AssistantSection, DecisionSection, EngineSection, GitSection, LanguageSection, LimitsSection, NotifySection, PipelineSection } from './sections'
 
@@ -70,14 +71,54 @@ export const SECTIONS: SectionMeta[] = [
 
 export type SettingsSection = 'engine' | 'decision' | 'pipeline' | 'limits' | 'assistant' | 'git' | 'notify' | 'language' | 'about'
 const KEYS = SECTIONS.map(s => s.key) as SettingsSection[]
-export const SETTINGS_DEFAULTS = { section: 'engine' as SettingsSection }
-export const validateSettingsSearch = (s: Partial<{ section: SettingsSection }> & SearchSchemaInput): { section: SettingsSection } =>
-  ({ section: KEYS.includes(s.section as SettingsSection) ? s.section as SettingsSection : 'engine' })
+// 没写分节：电脑上显示第一节，手机上显示分节列表
+export const validateSettingsSearch = (s: { section?: SettingsSection } & SearchSchemaInput): { section?: SettingsSection } =>
+  KEYS.includes(s.section as SettingsSection) ? { section: s.section } : {}
 
 const sectionOf = (k: string) => SECTIONS.find(s => s.keys.includes(k))?.key as SettingsSection | undefined
 
+const LIST: SettingsSection[][] = [['engine', 'decision', 'pipeline', 'limits', 'assistant'], ['git', 'notify'], ['language', 'about']]
+
+// 手机上的分节列表：先看全有什么，点进去再改。现在用的是什么、哪里没配好，在右边直接标出来
+function SectionList({ dirtyKeys }: { dirtyKeys: string[] }) {
+  const health = useHealth().data
+  const upgrade = useUpgrade().data
+  const e = health?.engine
+  const value: Partial<Record<SettingsSection, ReactNode>> = {
+    engine: e && (e.name !== 'claude' ? 'OpenCode' : !e.running ? <Chip tone="bad">{t('未检测到')}</Chip> : e.needsLogin ? <Chip tone="warn">{t('需要登录')}</Chip> : 'Claude Code'),
+    decision: health && (health.llmConfigured ? { engine: t('编码引擎'), llm: 'LLM', jev: 'Jev' }[health.decisionProvider] : <Chip tone="warn">{t('未配置')}</Chip>),
+    about: upgrade?.available ? <Chip tone="accent">{t('可升级 v{v}', { v: upgrade.latest })}</Chip> : health && `v${health.version}`
+  }
+  return (
+    <nav aria-label={t('设置分节')} className="flex flex-col gap-4 md:hidden">
+      {LIST.map(keys => (
+        <Card key={keys[0]} className="overflow-hidden">
+          <ul className="m-0 list-none divide-y divide-surface-3 p-0">
+            {keys.map(k => SECTIONS.find(s => s.key === k)!).map(s => (
+              <li key={s.key}>
+                <Link to="." search={{ section: s.key as SettingsSection }} className="flex items-center gap-3 py-3 pr-3 pl-4 text-fg no-underline active:bg-surface-2">
+                  <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-surface-2 text-fg-2 [&_svg]:size-[18px]">{s.icon}</span>
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-center gap-1.5 text-sm font-medium">
+                      {s.label}{s.keys.some(k => dirtyKeys.includes(k)) && <span className="size-1.5 rounded-full bg-accent" aria-label={t('有未保存的修改')} />}
+                    </span>
+                    <span className="mt-0.5 block truncate text-xs text-fg-3">{s.description}</span>
+                  </span>
+                  <span className="shrink-0 text-xs text-fg-3">{value[s.key as SettingsSection]}</span>
+                  <ChevronRight className="size-4 shrink-0 text-fg-3" aria-hidden />
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      ))}
+    </nav>
+  )
+}
+
 export function SettingsPage() {
-  const { section } = useSearch({ from: '/settings' })
+  const { section: picked } = useSearch({ from: '/settings' })
+  const section = picked ?? 'engine'
   const navigate = useNavigate()
   const qc = useQueryClient()
   const q = useSettings()
@@ -96,19 +137,9 @@ export function SettingsPage() {
   const errors = useMemo(() => form ? validate(form) : {}, [form])
   const [saveError, setSaveError] = useState('')
 
-  // 窄屏上分节导航横向滚动：把当前分节滚到中间，只动横向，不带着页面上下跳。
-  // 放到下一帧：路由的滚动恢复会在渲染后把滚过的元素恢复成上一页的位置，要在它之后再滚
+  // 内容区窄（平板、助手抽屉停靠）时分节导航横向滚动，把当前分节滚到中间
   const navRef = useRef<HTMLElement>(null)
-  useEffect(() => {
-    const frame = requestAnimationFrame(() => {
-      const nav = navRef.current
-      const link = nav?.querySelector<HTMLElement>('[data-current]')
-      if (!nav || !link || nav.scrollWidth <= nav.clientWidth) return
-      const n = nav.getBoundingClientRect(), l = link.getBoundingClientRect()
-      nav.scrollLeft += l.left - n.left - (n.width - l.width) / 2
-    })
-    return () => cancelAnimationFrame(frame)
-  }, [section])
+  useEffect(() => centerInRow(navRef.current, '[data-current]'), [section])
 
   const go = (s: SettingsSection) => navigate({ to: '.', search: { section: s }, replace: true })
 
@@ -166,12 +197,13 @@ export function SettingsPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <div>
+      {!picked && <SectionList dirtyKeys={dirtyKeys} />}
+      <div className="max-md:hidden">
         <h1 className="m-0 text-2xl font-semibold tracking-tight">{t('设置')}</h1>
         <p className="mt-1 mb-0 text-[13px] text-fg-3">{tr('全局设置，对所有仓库生效。仓库自己的配置在「{link}」里。', { link: <Link to="/repos" className="text-accent-fg">{t('仓库')}</Link> })}</p>
       </div>
       <div className="grid grid-cols-1 gap-6 @3xl:grid-cols-[200px_minmax(0,1fr)] @3xl:gap-10">
-        <nav ref={navRef} aria-label={t('设置分节')} className="-mx-4 overflow-x-auto px-4 @3xl:mx-0 @3xl:overflow-visible @3xl:px-0">
+        <nav ref={navRef} aria-label={t('设置分节')} className="-mx-4 overflow-x-auto px-4 max-md:hidden @3xl:mx-0 @3xl:overflow-visible @3xl:px-0">
           <ul className="m-0 flex list-none gap-1 p-0 @3xl:sticky @3xl:top-20 @3xl:flex-col">
             {SECTIONS.map(s => {
               const changed = s.keys.some(k => dirtyKeys.includes(k))
@@ -179,7 +211,7 @@ export function SettingsPage() {
               return (
                 <li key={s.key}>
                   <Link to="." search={{ section: s.key as SettingsSection }} replace
-                    // 按查询参数严格比对，否则默认分节（链接里被省略）会被当成一直在当前页；手输 ?section=engine 时由下面的 aria-current 兜底
+                    // 按查询参数严格比对，否则每一节都会被当成在当前页；地址里没写分节时由 aria-current 标出第一节
                     activeOptions={{ exact: true }} aria-current={active ? 'page' : undefined} data-current={active || undefined}
                     className={cn('flex h-9 items-center gap-2.5 whitespace-nowrap rounded-lg px-3 text-[13px] no-underline transition-colors [&_svg]:size-4 [&_svg]:shrink-0',
                       active ? 'bg-surface-2 font-medium text-fg' : 'text-fg-2 hover:bg-surface hover:text-fg')}>
@@ -193,15 +225,17 @@ export function SettingsPage() {
           </ul>
         </nav>
         <div className="flex min-w-0 max-w-3xl flex-col gap-4">
-          <div>
-            <h2 className="m-0 text-lg font-semibold">{meta.title}</h2>
-            <p className="mt-1 mb-0 text-[13px] text-fg-3">{meta.description}</p>
+          <div className={cn('flex flex-col gap-4', !picked && 'max-md:hidden')}>
+            <div>
+              <h2 className="m-0 text-lg font-semibold">{meta.title}</h2>
+              <p className="mt-1 mb-0 text-[13px] text-fg-3">{meta.description}</p>
+            </div>
+            {ctx ? (
+              <SettingsCtx.Provider value={ctx}><Section /></SettingsCtx.Provider>
+            ) : (
+              <><Skeleton className="h-40 rounded-xl" /><Skeleton className="h-64 rounded-xl" /></>
+            )}
           </div>
-          {ctx ? (
-            <SettingsCtx.Provider value={ctx}><Section /></SettingsCtx.Provider>
-          ) : (
-            <><Skeleton className="h-40 rounded-xl" /><Skeleton className="h-64 rounded-xl" /></>
-          )}
           <SaveBar dirty={dirty} saving={save.isPending} error={saveError} onSave={() => void onSave()}
             onReset={() => { setForm(base); setSaveError('') }} />
         </div>

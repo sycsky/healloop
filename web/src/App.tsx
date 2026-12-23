@@ -26,7 +26,7 @@ export default function App() {
   return (
     <QueryClientProvider client={queryClient}>
       {authed === null && (
-        <div className="flex min-h-screen items-center justify-center" aria-busy>
+        <div className="flex min-h-dvh items-center justify-center" aria-busy>
           <Logo className="size-9 rounded-xl motion-safe:animate-pulse" />
         </div>
       )}

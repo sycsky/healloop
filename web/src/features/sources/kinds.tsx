@@ -1,11 +1,11 @@
 import type { ReactNode } from 'react'
-import { BellRing, Braces, Bug, CircleDot, Waypoints, type LucideIcon } from 'lucide-react'
+import { BellRing, Braces, Bug, CircleDot, Ticket, Waypoints, type LucideIcon } from 'lucide-react'
 import type { SourceKind } from '@/api'
 import { CodeBlock } from '@/components/ui/form'
 import { Code } from '@/components/ui/card'
 import { t, tr } from '@/i18n'
 
-export const KIND_ORDER: SourceKind[] = ['sentry', 'alertmanager', 'otlp', 'github', 'generic']
+export const KIND_ORDER: SourceKind[] = ['sentry', 'alertmanager', 'otlp', 'github', 'ticket', 'generic']
 
 export const KINDS: Record<SourceKind, {
   label: string; description: string; icon: LucideIcon; defaultName: string
@@ -44,6 +44,14 @@ export const KINDS: Record<SourceKind, {
       settingsHint: t('GitHub Webhook 页面的 Secret 要和这里一致。 改了之后，发送方也要一起改。'), random: true, preset: true
     }
   },
+  ticket: {
+    label: t('工单 / 自定义事件'), icon: Ticket, defaultName: t('工单@@source'),
+    description: t('业务系统把工单这类要处理的事项发过来，AI 处理完从你配的按钮里点一个，带上说明回调通知对方。'),
+    secret: {
+      label: t('签名密钥'), hint: t('两边用同一个：发工单的请求要带 X-Signature 签名，healloop 回调时也用它签名。下一步的说明里会再给出。'),
+      settingsHint: t('两边用同一个：发工单的请求要带 X-Signature 签名，healloop 回调时也用它签名。改了之后，对方也要一起改。'), random: true, preset: true
+    }
+  },
   generic: {
     label: t('自定义 JSON'), icon: Braces, defaultName: t('自定义'),
     description: t('你的服务或日志管道直接 POST JSON。字段名不一样时可以映射。'),
@@ -54,9 +62,12 @@ export const KINDS: Record<SourceKind, {
   }
 }
 
+export const repoLabel = (kind: SourceKind) => kind === 'github' ? t('Issue 交给哪个仓库') : kind === 'ticket' ? t('工单交给哪个仓库') : t('报错交给哪个仓库')
+
 // GitHub Issues 不看服务名，按 Issue 所在仓库的地址去对仓库
 export const repoChoice = (kind: SourceKind, bound: boolean) => kind === 'github'
   ? { auto: t('按 Issue 所在仓库匹配'), hint: bound ? t('这个日志源的 Issue 都进这个仓库。') : t('按 Issue 所在仓库的地址，去对 healloop 里地址相同的仓库。') }
+  : kind === 'ticket' ? { auto: t('按服务名匹配仓库'), hint: bound ? t('这个日志源的工单都进这个仓库，不看服务名。') : t('按工单里的 service 匹配仓库绑定的服务；没带或对不上的转给你处理。') }
   : { auto: t('按服务名匹配仓库'), hint: bound ? t('这个日志源的报错都进这个仓库，不看服务名。') : t('按日志里的服务名匹配仓库绑定的服务。') }
 
 export const randomHex = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('')
@@ -92,8 +103,13 @@ function Note({ children }: { children: ReactNode }) {
 // warning 级别：分诊直接跳过，不调模型、不会去修代码
 const genericBody = JSON.stringify({ service: 'healloop-test', level: 'warning', message: t('healloop 接入测试：这是一条测试报错') })
 
-export function curlExample(url: string, secret: string) {
-  return `BODY='${genericBody}'
+// 没有仓库绑定 healloop-test 这个服务时，测试工单会停在「待人工」，不调模型
+const ticketBody = JSON.stringify({
+  id: 'healloop-test-1', title: t('healloop 接入测试'), content: t('这是一张测试工单，不用处理'), service: 'healloop-test'
+})
+
+export function curlExample(url: string, secret: string, body = genericBody) {
+  return `BODY='${body}'
 
 curl -X POST ${url} \\
   -H 'content-type: application/json' \\${secret ? `
@@ -153,6 +169,7 @@ export function Guide({ kind, url, secret, secretSlot }: { kind: SourceKind; url
     )
   }
   if (kind === 'github') return <GithubGuide url={url} secret={secret} />
+  if (kind === 'ticket') return <TicketGuide url={url} secret={secret} />
   if (kind === 'otlp') {
     return (
       <div className="flex flex-col gap-5">
@@ -223,8 +240,46 @@ function GithubGuide({ url, secret }: { url: string; secret: string }) {
   )
 }
 
-// 等第一条报错时：怎么自己触发一条测试报错
-export function TestHint({ kind, url, secret }: { kind: SourceKind; url: string; secret: string }) {
+const ticketExample = () => JSON.stringify({
+  id: 'T-1024', title: t('结算页报错'), content: t('用户的原话，写得越具体越好'), service: 'order-service',
+  url: 'https://crm.example.com/tickets/T-1024'
+}, null, 2)
+
+const callbackExample = () => JSON.stringify({
+  delivery_id: 'cb_8f2c…', event_id: 'T-1024', action: 'fixed', by: 'ai',
+  text: t('没用优惠券的订单结算时会报错，已经修好，发布后生效。'),
+  incident_id: 'inc_…', at: '2026-01-02T03:04:05.000Z',
+  evidence: { merged: true, pr_url: 'https://github.com/acme/shop/pull/87' }
+}, null, 2)
+
+function TicketGuide({ url, secret }: { url: string; secret: string }) {
+  return (
+    <div className="flex flex-col gap-5">
+      <Steps>
+        <Step title={t('有新工单、或者用户补充了内容时，业务系统把它 POST 到接入地址。')}>
+          <CodeBlock code={url} label={t('接入地址')} />
+          <CodeBlock code={ticketExample()} label={t('工单示例')} />
+          <Note>{tr('{id} 必填，title 和 content 至少有一个。同一个 id 再发来、内容变了，就重新处理。{actions} 可选，填按钮标识的数组，限定这张工单能点哪些。其他字段原样给 AI 参考。可以一次 POST 一个数组（最多 100 张）。', { id: <Code>id</Code>, actions: <Code>actions</Code> })}</Note>
+          {secret && <Note>{tr('请求头要带 {header}，密钥是：', { header: <Code>X-Signature: sha256=HMAC-SHA256({t('密钥')}, {t('请求体')})</Code> })}</Note>}
+          {secret && <CodeBlock code={secret} label={t('签名密钥')} />}
+        </Step>
+        <Step title={t('准备一个接口接收回调，把它的地址填到「设置」的回调地址。点了按钮后会收到：')}>
+          <CodeBlock code={callbackExample()} label={t('回调示例')} />
+          {secret && <Note>{t('回调带同样算法的 X-Signature，先验签再处理。')}</Note>}
+          <Note>
+            {tr('10 秒内返回 2xx 就算收到。连不上、超时或返回 5xx 会自动重试，前后约两小时；其他 4xx 不重试，直接通知你。同一次回调可能收到不止一次，用 {id} 去重。', { id: <Code>delivery_id</Code> })}
+          </Note>
+        </Step>
+        <Step title={tr('按 {action} 改工单状态，{text} 是写给提单人的说明。', { action: <Code>action</Code>, text: <Code>text</Code> })}>
+          <Note>{t('改动合并不等于已经上线。「已修复」建议先对应到「已修复，待发布」这样的状态。')}</Note>
+        </Step>
+      </Steps>
+    </div>
+  )
+}
+
+// 等第一条报错时：怎么自己触发一条测试报错。bound：日志源绑定了仓库
+export function TestHint({ kind, url, secret, bound }: { kind: SourceKind; url: string; secret: string; bound?: boolean }) {
   if (kind === 'sentry') return <Note>{t('在 Sentry 的告警规则页面点「Send Test Notification」，或者让项目抛一个新异常。')}</Note>
   if (kind === 'alertmanager') {
     return (
@@ -238,6 +293,16 @@ export function TestHint({ kind, url, secret }: { kind: SourceKind; url: string;
   }
   if (kind === 'otlp') return <Note>{t('让接了 Collector 的服务打一条 ERROR 级别的日志。Collector 会攒一批再发，通常要等几秒。')}</Note>
   if (kind === 'github') return <Note>{t('保存 Webhook 后 GitHub 会先发一个 ping，这里会显示「连通正常」。再新建一个 Issue（设了触发标签就打上它）试试；也可以在 Webhook 页面的 Recent Deliveries 里点 Redeliver 重发。')}</Note>
+  if (kind === 'ticket') {
+    return (
+      <div className="flex flex-col gap-2">
+        <Note>{bound
+          ? t('在终端里运行这条命令发一张测试工单。这个日志源绑定了仓库，AI 会真的分诊，花一点费用，处理完可能会直接回调。')
+          : t('在终端里运行这条命令发一张测试工单。它对不上任何仓库，会停在「待人工」，不花钱；到事件页点一个按钮，就能验证回调。')}</Note>
+        <CodeBlock label={t('测试命令@@request')} code={curlExample(url, secret, ticketBody)} />
+      </div>
+    )
+  }
   return (
     <div className="flex flex-col gap-2">
       <Note>{t('在终端里运行这条命令。它是 warning 级别，会建一个事件但不会触发修复，看完可以删掉。')}</Note>

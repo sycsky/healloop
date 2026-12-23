@@ -10,7 +10,7 @@ import { Field, Input, TagInput } from '@/components/ui/form'
 import { useRepoMutation, useRepos } from '@/lib/queries'
 import { POLICY_LABEL } from '@/lib/status'
 import { relativeTime } from '@/lib/time'
-import { errorText } from '@/lib/utils'
+import { cn, errorText } from '@/lib/utils'
 import { t, tr } from '@/i18n'
 import { detectForge, displayUrl, FORGE_LABEL, forgeOf, isGithubCom, nameFromUrl, TOKEN_HINT } from './repo'
 
@@ -26,7 +26,7 @@ function RepoRow({ r }: { r: RepoView }) {
   return (
     <li>
       <Link to="/repos/$id" params={{ id: r.id }}
-        className="group grid grid-cols-1 gap-x-6 gap-y-2.5 px-5 py-4 text-fg no-underline transition-colors hover:bg-surface-2/60 @2xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,1fr)_auto] @2xl:items-center">
+        className="group grid grid-cols-1 gap-x-6 gap-y-2.5 px-5 py-4 text-fg no-underline transition-colors hover:bg-surface-2/60 max-md:gap-y-1 max-md:px-4 max-md:py-3.5 @2xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,1fr)_auto] @2xl:items-center">
         <div className="flex min-w-0 items-start gap-3">
           <span className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg border border-line bg-surface-2 text-fg-2"><FolderGit2 className="size-4" /></span>
           <div className="min-w-0">
@@ -40,7 +40,8 @@ function RepoRow({ r }: { r: RepoView }) {
           </div>
         </div>
 
-        <div className="min-w-0 text-xs">
+        {/* 手机上只留要紧的：绑了哪些服务、测试命令是什么点进去看，没配测试命令要提醒 */}
+        <div className="min-w-0 text-xs max-md:hidden">
           <div className="mb-1 text-fg-3">{t('服务@@list')}</div>
           <div className="flex flex-wrap gap-1">
             {r.services.length === 0 && <span className="text-fg-3">{t('没有绑定')}</span>}
@@ -49,21 +50,21 @@ function RepoRow({ r }: { r: RepoView }) {
           </div>
         </div>
 
-        <div className="min-w-0 text-xs">
-          <div className="mb-1 text-fg-3">{t('测试命令')}</div>
+        <div className={cn('min-w-0 text-xs max-md:order-last max-md:pl-11', r.test_cmd && 'max-md:hidden')}>
+          <div className="mb-1 text-fg-3 max-md:hidden">{t('测试命令')}</div>
           {r.test_cmd
             ? <div className="truncate font-mono text-fg-2">{r.test_cmd}</div>
             : <div className="flex items-center gap-1 text-warn"><AlertTriangle className="size-3.5" />{t('没有测试命令')}</div>}
         </div>
 
-        <div className="flex items-center gap-4 text-xs text-fg-3 @2xl:justify-end">
-          <div className="@2xl:text-right">
+        <div className="flex items-center gap-4 text-xs text-fg-3 max-md:pl-11 @2xl:justify-end">
+          <div className="max-md:flex max-md:flex-wrap max-md:gap-x-3 @2xl:text-right">
             <div>{tr('{n} 个事件 · 修复 {m}', {
               n: <span className="font-medium text-fg tabular-nums">{r.stats.incidents_30d}</span>,
               m: <span className="text-fg tabular-nums">{r.stats.fixed_30d}</span>,
               count: r.stats.incidents_30d
             })}</div>
-            <div className="mt-0.5">{r.stats.attention > 0
+            <div className="md:mt-0.5">{r.stats.attention > 0
               ? <span className="text-warn">{t('{n} 个要处理', { n: r.stats.attention })}</span>
               : r.stats.last_incident_at ? t('最近 {time}@@incident', { time: relativeTime(r.stats.last_incident_at) }) : t('近 30 天没有')}</div>
           </div>
@@ -132,12 +133,14 @@ export function ReposPage() {
   const repos = useRepos()
   const [adding, setAdding] = useState(false)
   return (
-    <div className="flex flex-col gap-5">
-      <div className="flex flex-wrap items-end gap-4">
-        <div className="min-w-60 flex-1">
+    <div className="flex flex-col gap-5 max-md:gap-3">
+      {/* 手机上标题在顶栏，这里只留总数和按钮；空列表自己带说明和按钮 */}
+      <div className={cn('flex flex-wrap items-end gap-4 max-md:items-center', !repos.data?.length && 'max-md:hidden')}>
+        <div className="min-w-60 flex-1 max-md:hidden">
           <h1 className="m-0 text-2xl font-semibold tracking-tight">{t('仓库')}</h1>
           <p className="mt-1 mb-0 text-fg-2">{t('报错按服务名匹配到仓库，AI 在这里拉代码、修复、跑验证命令，再按提交策略开 PR。')}</p>
         </div>
+        <span className="flex-1 text-[13px] text-fg-3 md:hidden">{t('共 {n} 个仓库', { n: repos.data?.length ?? 0 })}</span>
         <Button variant="primary" onClick={() => setAdding(true)}><Plus />{t('添加仓库')}</Button>
       </div>
 

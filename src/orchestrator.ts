@@ -4,7 +4,7 @@ import picomatch from 'picomatch'
 import {
   audit, auditForIncident, bumpRepoFailure, claimByStatus, eventsForIncident, getIncident, getRepo,
   getSetting, insertIncident, insertRun, listIncidents, listRepos, runsForIncident, updateIncident, updateRun,
-  deleteQuestion, getQuestion, saveQuestion
+  deleteQuestion, getQuestion, pushedDirectly, saveQuestion, ticketForIncident
 } from './db.js'
 import { clearRunLog, emitIncident, runLog, runLogBuffer } from './bus.js'
 import * as git from './git.js'
@@ -12,7 +12,8 @@ import { currentEngine, engineLabel, runFix, skillsDir } from './engine.js'
 import { runVerify } from './verify.js'
 import { upgrading } from './upgrade.js'
 import { closingRef, FORGE_LABEL, forgeOf, openPullRequest, prNoun, repoToken } from './forge.js'
-import { ISSUE_CAUTION, storedIssue } from './sources.js'
+import { ISSUE_CAUTION, storedIssue, ticketText } from './sources.js'
+import { chooseButton, holdTicket, onTicketMerged, pressTicket, releaseTicket, ticketButtons, ticketContent, type Choice } from './tickets.js'
 import { triage, matchRepo } from './triage.js'
 import { materializeSkills } from './skills.js'
 import { execShell, now as ts, scanSecrets, tail, uid } from './util.js'
@@ -23,7 +24,7 @@ import { attackLabel, attackSection, blockAttack, runAttack, stripAttackTags, ty
 import { rulesBlock } from './learn.js'
 import { L } from './i18n.js'
 import { ACTIVE_STATUSES, DIRECT_PUSH_NOTE, SELFTEST_REPO_ID } from './types.js'
-import type { EngineName, Incident, IncidentStatus, Repo, Run } from './types.js'
+import type { EngineName, EventRow, Incident, IncidentStatus, Repo, Run } from './types.js'
 
 let active = 0
 let triaging = 0
@@ -91,9 +92,11 @@ async function tick(): Promise<void> {
   }
 }
 
-function setStatus(id: string, status: IncidentStatus, note?: string): void {
+// hold：工单留给人确认或选择的按钮，要在通知发出之前记下
+function setStatus(id: string, status: IncidentStatus, note?: string, hold?: Choice | null): void {
   updateIncident(id, { status, updated_at: ts() })
   audit(id, `status_${status}`, note ? { note } : {})
+  if (hold) holdTicket(id, hold)
   const fresh = getIncident(id)
   if (fresh) emitIncident(fresh)
 }
@@ -124,6 +127,7 @@ function buildPrompt(inc: Incident, repo: Repo, engine: EngineName, canAsk: bool
   const events = eventsForIncident(inc.id, 3)
   const e = events[0]
   const issue = inc.issue_url && e ? storedIssue(e.payload) : null
+  const ticket = ticketContent(inc)
   const d = inc.decision
   const rules = rulesBlock(repo)
   const skills = repo.skills?.length ? repo.skills.map(s => `- ${s.name}: ${s.description}`).join('\n') : ''
@@ -137,6 +141,10 @@ function buildPrompt(inc: Incident, repo: Repo, engine: EngineName, canAsk: bool
         `标题: ${issue.title}`,
         issue.labels.length ? `标签: ${issue.labels.join(', ')}` : '',
         `正文:\n${issue.body || '（没有正文）'}`
+      ] : ticket ? [
+        '你是自动运维修复 Agent，请修复下面这张用户工单反映的代码缺陷。',
+        '',
+        ticketText(ticket)
       ] : [
         '你是自动运维修复 Agent，请修复以下线上错误对应的代码缺陷。',
         '',
@@ -168,6 +176,10 @@ function buildPrompt(inc: Incident, repo: Repo, engine: EngineName, canAsk: bool
         `Title: ${issue.title}`,
         issue.labels.length ? `Labels: ${issue.labels.join(', ')}` : '',
         `Description:\n${issue.body || '(no description)'}`
+      ] : ticket ? [
+        'You are an automated operations fixing agent. Fix the code defect reported in the user ticket below.',
+        '',
+        ticketText(ticket)
       ] : [
         'You are an automated operations fixing agent. Fix the code defect behind the production error below.',
         '',
@@ -243,6 +255,12 @@ const promptFor = (inc: Incident, repo: Repo, engine: EngineName, canAsk: boolea
 // 审查和对抗测试拿来对照的需求原文
 const taskOf = (inc: Incident) => inc.kind === 'task' ? { title: inc.title, description: inc.description } : undefined
 
+// 审查和对抗测试拿来对照的问题原文。工单是外部用户写的，用带提醒的那份
+function problemOf(inc: Incident, e: EventRow | undefined): { error: string; payload: string } {
+  const ticket = ticketContent(inc)
+  return ticket ? { error: ticketText(ticket), payload: '' } : { error: e?.message ?? inc.title, payload: e?.payload ?? '' }
+}
+
 function checkGuardrails(diff: string, files: string[], repo: Repo, limitLines = true): void {
   const maxLines = Number(getSetting('max_diff_lines')) || 400
   if (limitLines && diff.split('\n').length > maxLines) {
@@ -276,7 +294,7 @@ async function reviewChange(inc: Incident, repo: Repo, engine: EngineName, wt: s
       effort: getSetting('review_effort').trim() || getSetting('fix_effort').trim() || undefined,
       timeoutSec: Number(getSetting('fix_timeout_sec')) || 1800,
       title: `review ${inc.service} ${inc.id.slice(-8)}`,
-      prompt: reviewPrompt({ error: e?.message ?? inc.title, payload: e?.payload ?? '', task: taskOf(inc), diff, testCmd: repo.test_cmd, repro, attack, rules: rulesBlock(repo) })
+      prompt: reviewPrompt({ ...problemOf(inc, e), task: taskOf(inc), diff, testCmd: repo.test_cmd, repro, attack, rules: rulesBlock(repo) })
     })
     run.cost += r.cost
     run.tokens += r.tokens
@@ -300,7 +318,7 @@ async function attackChange(ctx: {
   const { inc, repo, engine, wt, run } = ctx
   const e = eventsForIncident(inc.id, 1)[0]
   return runAttack({
-    wt, diff: ctx.diff, error: e?.message ?? inc.title, payload: e?.payload ?? '', task: taskOf(inc), testCmd: repo.test_cmd,
+    wt, diff: ctx.diff, ...problemOf(inc, e), task: taskOf(inc), testCmd: repo.test_cmd,
     repro: ctx.repro, rules: rulesBlock(repo), denyPaths: repo.deny_paths, timeoutSec: ctx.timeoutSec, log: ctx.log,
     attacker: async prompt => {
       const r = await runFix(engine, {
@@ -342,7 +360,20 @@ export async function checkRepro(inc: Incident, wt: string, decl: Declaration | 
   }
   const e = eventsForIncident(inc.id, 1)[0]
   const issue = inc.issue_url && e ? storedIssue(e.payload) : null
-  const sig = issue ? issueSignature(issue.body) : signatureOf(e?.message ?? inc.title, e?.payload ?? '')
+  const ticket = ticketContent(inc)
+  // 工单和 Issue 都是人写的，从正文里找贴出来的异常
+  const pasted = issue ? issue.body : ticket ? `${ticket.title}\n${ticket.content}` : null
+  const from = issue ? L({ zh: ' Issue 里贴的', en: 'the issue describes' }) : ticket ? L({ zh: '工单里贴的', en: 'the ticket describes' }) : L({ zh: '线上', en: 'production does' })
+  const sig = pasted != null ? issueSignature(pasted) : signatureOf(e?.message ?? inc.title, e?.payload ?? '')
+  if (ticket && !sig.type && !sig.core) {
+    // 用户提的工单多半不会贴异常，返修多少次也核对不了，不再追问
+    return {
+      ...base, status: 'not_reproduced', final: true, reason: L({
+        zh: '工单里没有贴出异常类型或错误信息，无法核对测试复现的是不是同一个问题',
+        en: 'The ticket doesn’t include an exception type or error message, so there’s no way to check the test reproduces the same problem'
+      })
+    }
+  }
   if (!sig.type && !sig.core) {
     return {
       ...base, status: 'not_reproduced', reason: issue ? L({
@@ -366,15 +397,15 @@ export async function checkRepro(inc: Incident, wt: string, decl: Declaration | 
   if (miss.length) {
     return {
       ...base, status: 'not_reproduced', output: tail(output, 6000), reason: L({
-        zh: `修复前测试失败了，但失败方式和${issue ? ' Issue 里贴的' : '线上'}不一致：输出里没有${miss.join('、')}`,
-        en: `The test fails before the fix, but not the way ${issue ? 'the issue describes' : 'production does'}: the output is missing ${miss.join(', ')}`
+        zh: `修复前测试失败了，但失败方式和${from}不一致：输出里没有${miss.join('、')}`,
+        en: `The test fails before the fix, but not the way ${from}: the output is missing ${miss.join(', ')}`
       })
     }
   }
   return {
     ...base, status: 'reproduced', output: tail(output, 6000), reason: L({
-      zh: `修复前失败，${describeSignature(sig)}与${issue ? ' Issue 里贴的' : '线上'}一致；修复后通过`,
-      en: `Fails before the fix the same way ${issue ? 'the issue describes' : 'production does'} (${describeSignature(sig)}); passes after the fix`
+      zh: `修复前失败，${describeSignature(sig)}与${from}一致；修复后通过`,
+      en: `Fails before the fix the same way ${from} (${describeSignature(sig)}); passes after the fix`
     })
   }
 }
@@ -388,6 +419,7 @@ function prBody(o: { inc: Incident; repo: Repo; label: string; sessionId: string
 
 function prText(o: { inc: Incident; label: string; sessionId: string; repro: Repro | null; attack: Attack | null; verdict: Verdict | null; tested: boolean }): string {
   const { inc, label, repro, attack, verdict } = o
+  const ticket = ticketForIncident(inc.id)
   const issues = verdict ? verdict.issues.map(i => `\n- ${i}`).join('') : ''
   if (inc.kind === 'task') {
     return L({
@@ -416,8 +448,7 @@ function prText(o: { inc: Incident; label: string; sessionId: string; repro: Rep
       `自动运维修复 incident \`${inc.id}\``,
       '',
       `- 服务: ${inc.service}`,
-      `- 错误: ${inc.title}`,
-      `- 累计事件: ${inc.event_count}`,
+      ...(ticket ? [`- 工单: ${ticket.external_id} ${inc.title}`] : [`- 错误: ${inc.title}`, `- 累计事件: ${inc.event_count}`]),
       inc.decision?.hypothesis ? `- 根因假设: ${inc.decision.hypothesis}` : '',
       `- ${label} 会话: ${o.sessionId}`,
       repro ? `\n## 复现：${reproLabel(repro)}\n${repro.reason}${repro.command ? `\n\n复现命令：\`${repro.command}\`` : ''}${repro.files?.length ? `\n测试文件：${repro.files.map(f => `\`${f}\``).join('、')}` : ''}` : '',
@@ -430,8 +461,7 @@ function prText(o: { inc: Incident; label: string; sessionId: string; repro: Rep
       `Automated fix for incident \`${inc.id}\``,
       '',
       `- Service: ${inc.service}`,
-      `- Error: ${inc.title}`,
-      `- Events so far: ${inc.event_count}`,
+      ...(ticket ? [`- Ticket: ${ticket.external_id} ${inc.title}`] : [`- Error: ${inc.title}`, `- Events so far: ${inc.event_count}`]),
       inc.decision?.hypothesis ? `- Suspected root cause: ${inc.decision.hypothesis}` : '',
       `- ${label} session: ${o.sessionId}`,
       repro ? `\n## Reproduction: ${reproLabel(repro)}\n${repro.reason}${repro.command ? `\n\nReproduction command: \`${repro.command}\`` : ''}${repro.files?.length ? `\nTest files: ${repro.files.map(f => `\`${f}\``).join(', ')}` : ''}` : '',
@@ -634,7 +664,7 @@ async function processFix(inc: Incident): Promise<void> {
           updateRun(run.id, { repro: JSON.stringify(repro) })
           log(`[repro] ${reproLabel(repro)}${L({ zh: '：', en: ': ' })}${repro.reason}`)
           // 核实不成立就让 AI 修正一次；它判断复现不了（skipped）就不再追问
-          if (repro.status === 'not_reproduced' && !reproReworked) {
+          if (repro.status === 'not_reproduced' && !repro.final && !reproReworked) {
             reproReworked = true
             setStatus(inc.id, 'fixing')
             result = await callEngine(declared
@@ -734,13 +764,15 @@ async function processFix(inc: Incident): Promise<void> {
     if (e instanceof NoChange) {
       log(L({ zh: `[fix] ${label} 判断无需修改代码：${e.message}`, en: `[fix] ${label} decided the code doesn’t need changing: ${e.message}` }))
       updateRun(run.id, { status: 'no_change' })
+      // 工单：和分诊「要修」的判断矛盾，AI 先选好按钮、写好说明，等人确认
+      const hold = ticketForIncident(inc.id) ? await chooseButton(inc, { kind: 'no_change', why: e.message }) : null
       setStatus(inc.id, 'escalated', isTask ? L({
         zh: `AI 判断这个需求不用改代码，请确认后关闭。依据：${e.message}`,
         en: `The AI decided this requirement needs no code change. Check, then close it. Evidence: ${e.message}`
       }) : L({
         zh: `AI 判断无需修改代码，请确认后关闭事件。依据：${e.message}`,
         en: `The AI decided the code doesn’t need changing. Check, then close the incident. Evidence: ${e.message}`
-      }))
+      }), hold)
       succeeded = true // 现场没有改动，可以清掉
       return
     }
@@ -798,6 +830,7 @@ async function deliver(d: Delivery): Promise<void> {
       log(L({ zh: `[push] 已直接推送到 ${repo.default_branch}`, en: `[push] Pushed directly to ${repo.default_branch}` }))
       updateIncident(inc.id, { pr_url: '', updated_at: ts() })
       setStatus(inc.id, 'pushed', DIRECT_PUSH_NOTE)
+      onTicketMerged(inc.id)
       return
     }
     downgrade(pushed)
@@ -1089,13 +1122,15 @@ export function createTask(repoId: string, title: string, description: string): 
 
 export function manualFix(id: string): boolean {
   const inc = getIncident(id)
-  // 等审批的 Issue 先批准（进分诊）或跳过，不直接修
+  // 等审批的先批准或跳过，不直接修
   if (!inc || ['pending', 'received', 'triaging', 'queued', 'preparing', 'fixing', 'verifying', 'reviewing', 'committing', 'waiting'].includes(inc.status)) return false
   if (!inc.repo_id) {
     const repo = matchRepo(inc.service, listRepos())
     if (!repo) return false
     updateIncident(id, { repo_id: repo.id, updated_at: ts() })
   }
+  // 工单：要重新修复，之前选的按钮和没送达的回调都不算数了
+  releaseTicket(id, true)
   updateIncident(id, { status: 'queued', updated_at: ts() })
   audit(id, 'manual_fix')
   const fresh = getIncident(id)
@@ -1103,18 +1138,39 @@ export function manualFix(id: string): boolean {
   return true
 }
 
-// 来自 GitHub Issue、等着审批的事件：批准后进入分诊，和报错走同一套流程
+// 等着审批的事件。GitHub Issue 批准后才分诊；工单已经分诊过、判断要改代码，批准后直接开始修
 export function approveIncident(id: string): boolean {
   const inc = getIncident(id)
   if (!inc || inc.status !== 'pending') return false
-  setStatus(id, 'received', L({ zh: '人工批准', en: 'Approved by a human' }))
+  setStatus(id, ticketForIncident(id) ? 'queued' : 'received', L({ zh: '人工批准', en: 'Approved by a human' }))
   return true
+}
+
+// 人在事件页点工单按钮，或者确认 AI 选好的：回调通知业务系统，事件到这里处理完。返回错误信息，null 表示成功。
+// 「合并后才能点」只管 AI：人可能是在 healloop 之外修好的
+export function pressButton(id: string, buttonId: string, text: string): string | null {
+  const inc = getIncident(id)
+  const ticket = ticketForIncident(id)
+  if (!inc || !ticket) return '这个事件不是工单'
+  if ([...ACTIVE_STATUSES, 'triaging'].includes(inc.status)) return '正在处理中，等处理完再点'
+  const button = ticketButtons(ticket).find(b => b.id === buttonId)
+  if (!button) return '没有这个按钮'
+  if (scanSecrets(text).length) return '说明里疑似带有密钥，请去掉后再发'
+  abandonQuestion(inc)
+  pressTicket(id, button.id, text.trim(), 'human')
+  // 代码已经合并的保持原状态；其余按点的按钮了结
+  const settled = inc.status === 'resolved' || (inc.status === 'pushed' && pushedDirectly(id))
+  const target: IncidentStatus = button.merged ? 'resolved' : 'skipped'
+  if (settled || inc.status === target) emitIncident(getIncident(id)!)
+  else setStatus(id, target, L({ zh: `人工点了「${button.name}」`, en: `A human pressed “${button.name}”` }))
+  return null
 }
 
 export function skipIncident(id: string): boolean {
   const inc = getIncident(id)
   if (!inc || [...ACTIVE_STATUSES, 'triaging'].includes(inc.status)) return false
   abandonQuestion(inc)
+  releaseTicket(id)
   setStatus(id, 'skipped', L({ zh: '人工跳过', en: 'Skipped by a human' }))
   return true
 }
@@ -1123,6 +1179,7 @@ export function resolveIncident(id: string): boolean {
   const inc = getIncident(id)
   if (!inc || [...ACTIVE_STATUSES, 'triaging'].includes(inc.status)) return false
   abandonQuestion(inc)
+  releaseTicket(id)
   setStatus(id, 'resolved', L({ zh: '人工关闭', en: 'Closed by a human' }))
   return true
 }

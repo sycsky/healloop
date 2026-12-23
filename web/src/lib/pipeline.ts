@@ -32,7 +32,7 @@ const STAGE_OF: Record<string, RunStage> = {
 const PAUSES = new Set(['status_waiting', 'status_queued'])
 const ENDS = new Set(['status_pr_opened', 'status_pushed', 'status_failed', 'status_escalated', 'status_resolved', 'status_skipped'])
 const TRIAGE_OUTCOME: Record<string, string> = {
-  triage_queued: t('建议修复'), triage_escalated: t('转人工@@outcome'), triage_skipped: t('跳过@@outcome'), triage_notified: t('仅通知')
+  triage_queued: t('建议修复'), triage_pending: t('建议修复'), triage_escalated: t('转人工@@outcome'), triage_skipped: t('跳过@@outcome'), triage_notified: t('仅通知')
 }
 const BUSY = new Set(['preparing', 'fixing', 'verifying', 'reviewing', 'committing'])
 
@@ -53,12 +53,21 @@ export function isDirectPush(audit: AuditRow[]): boolean {
   return /主分支|直接推送/.test(parseJson<{ note?: string }>(pushed?.detail)?.note ?? '')
 }
 
-export function buildPipeline(inc: Incident, audit: AuditRow[], runs: Run[]): Pipeline {
+// 同一张工单再次发来算新的一轮，之前的结论、改动都不算数了，只看这一轮的记录和运行
+export function currentRound(audit: AuditRow[], runs: Run[]): { audit: AuditRow[]; runs: Run[] } {
+  const from = audit.map(a => a.kind).lastIndexOf('ticket_round')
+  if (from < 0) return { audit, runs }
+  const since = at(audit[from].created_at)
+  return { audit: audit.slice(from), runs: runs.filter(r => at(r.started_at) >= since) }
+}
+
+export function buildPipeline(inc: Incident, fullAudit: AuditRow[], allRuns: Run[]): Pipeline {
   const make = (key: StageKey, state: StageState, ms = 0, note = '', since?: number): Stage =>
     ({ key, label: LABEL[key], state, ms, note, since })
   const stages: Stage[] = []
 
-  const received = audit.find(a => a.kind === 'received')
+  const received = fullAudit.find(a => a.kind === 'received')
+  const { audit, runs } = currentRound(fullAudit, allRuns)
   const source = parseJson<{ source?: string }>(received?.detail)?.source
   stages.push(make('receive', 'done', 0, source ? t('来自 {source}', { source }) : inc.kind === 'task' ? t('新建需求') : clock(inc.created_at)))
 
@@ -82,8 +91,10 @@ export function buildPipeline(inc: Incident, audit: AuditRow[], runs: Run[]): Pi
   const run = runs[0]
   if (!run) {
     if (inc.status === 'escalated' && triage.state === 'done') triage.state = 'stopped'
+    // 工单分诊完、要改代码的，停在修复前等审批
+    const approval = inc.status === 'pending' && outcome?.kind === 'triage_pending'
     for (const k of RUN_STAGES) {
-      stages.push(k === 'fix' && inc.status === 'queued' ? make(k, 'queued', 0, t('排队中')) : make(k, inc.status === 'queued' || inc.status === 'pending' ? 'pending' : 'skipped'))
+      stages.push(k === 'fix' && approval ? make(k, 'paused', 0, t('等你审批@@stage')) : k === 'fix' && inc.status === 'queued' ? make(k, 'queued', 0, t('排队中')) : make(k, inc.status === 'queued' || inc.status === 'pending' ? 'pending' : 'skipped'))
     }
     return { stages, running: stages.some(s => s.state === 'active') }
   }

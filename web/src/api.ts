@@ -23,7 +23,7 @@ export interface RepoRule {
   incident_id: string; pr_url: string; created_at: string
 }
 
-export type SourceKind = 'generic' | 'sentry' | 'alertmanager' | 'otlp' | 'github'
+export type SourceKind = 'generic' | 'sentry' | 'alertmanager' | 'otlp' | 'github' | 'ticket'
 
 export interface Source {
   id: string; name: string; kind: SourceKind; token: string; secret: string
@@ -38,9 +38,37 @@ export interface SourceView extends Source {
 }
 export interface SourceEvent {
   id: string; incident_id: string; service: string; level: string; message: string; received_at: string
-  incident_title: string | null; incident_status: string | null
+  incident_title: string | null; incident_status: string | null; ticket_state: TicketState | null
 }
 export interface SourceDetail extends SourceView { events: SourceEvent[] }
+
+// 工单日志源上配的按钮：处理到头时 AI 从里面选一个，回调通知业务系统
+export interface TicketButton { id: string; name: string; hint: string; merged: boolean; confirm: boolean }
+
+// picking：AI 正在选；choose：AI 没选出来，等人选；confirm：AI 选好了，等人确认；undelivered：回调没送达
+export type TicketState = '' | 'picking' | 'choose' | 'confirm' | 'undelivered'
+
+// 点下的一次按钮，也是发给业务系统的一次回调
+export interface TicketClick {
+  id: string; button: string; name: string; text: string; actor: 'ai' | 'human'
+  status: 'sending' | 'delivered' | 'failed' | 'canceled'
+  attempts: number; next_at: string; error: string; created_at: string; delivered_at: string | null
+  // 这一轮点的；工单重新发来之后，之前的只作记录
+  current: boolean
+}
+
+export interface TicketView {
+  external_id: string; url: string; title: string; content: string
+  // 业务系统带来的其他字段，JSON 文本
+  extra: string
+  round: number; state: TicketState
+  pick: { button: string; text: string; why: string } | null
+  // 这张工单能点的按钮；日志源删掉后为空
+  buttons: TicketButton[]
+  merged: boolean
+  source: { id: string; name: string; callback: boolean } | null
+  clicks: TicketClick[]
+}
 
 export interface Decision {
   action: string; confidence: number; severity: string
@@ -72,6 +100,7 @@ export interface AuditRow { id: string; kind: string; detail: string; created_at
 
 export interface Stats {
   statusCounts: Record<string, number>
+  attention: number
   eventsToday: number
   costToday: number
   recent: Incident[]
@@ -105,6 +134,8 @@ export interface IncidentListItem extends Incident {
   run: { status: string; repro: string; attack: string; review: '' | 'pass' | 'fail' | 'error' } | null
   stage: string
   direct: boolean
+  // 来自工单日志源的：工单号、要不要人来点按钮、这一轮点过的按钮名
+  ticket: { external_id: string; state: TicketState; clicked: string; delivered: boolean } | null
 }
 
 export interface IncidentPage {
@@ -145,6 +176,7 @@ export interface IncidentDetail {
   audit: AuditRow[]
   live: Record<string, string[]>
   question: Question | null
+  ticket: TicketView | null
 }
 
 export interface ClaudeAuth {

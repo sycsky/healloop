@@ -188,13 +188,15 @@ If the log source has a secret, send the header `X-Signature: sha256=<HMAC-SHA25
 
 | | Supported |
 |---|---|
-| **Where errors come from** | Sentry · Prometheus Alertmanager / Grafana alerts · OpenTelemetry Collector · GitHub Issues · custom JSON (batching, field mapping, HMAC signatures) |
+| **Where errors come from** | Sentry · Prometheus Alertmanager / Grafana alerts · OpenTelemetry Collector · GitHub Issues · tickets / custom events · custom JSON (batching, field mapping, HMAC signatures) |
 | **Who writes the fix** | Claude Code · OpenCode (reuse the local login, or a separate API key) |
 | **Who triages** | Any OpenAI-compatible model · the Jev decision model (without one, everything is escalated to a human) |
 | **Where PRs go** | GitHub (incl. Enterprise) · GitLab (incl. self-managed) · Gitea / Forgejo |
 | **Where messages go** | Feishu (Lark) · DingTalk · WeCom · Slack · Discord (approve and answer the AI's questions right in the card) |
 
 GitHub Issues work as an error source too: accept only issues with a trigger label, require human approval first, or limit the issue types. Progress is written back into a single status comment, and the issue is closed once the fix lands. Setup for each platform is in [Monitoring integrations](docs/guide.en.md#monitoring-integrations).
+
+It can take tickets from your business system too. Set up buttons such as "Fixed", "Not a bug" and "Needs info"; when the AI is done, it presses one and writes an explanation, and healloop calls your system back so that it can update the ticket. See [Tickets / custom events](docs/guide.en.md#tickets--custom-events).
 
 ## More than bug fixes
 
@@ -319,7 +321,7 @@ Detailed configuration, rules and edge cases are in the **[full manual](docs/gui
 
 | To learn about | Read |
 |---|---|
-| Connecting Sentry / Alertmanager / OTLP / GitHub Issues | [Monitoring integrations](docs/guide.en.md#monitoring-integrations) · [GitHub Issues](docs/guide.en.md#github-issues) |
+| Connecting Sentry / Alertmanager / OTLP / GitHub Issues / tickets | [Monitoring integrations](docs/guide.en.md#monitoring-integrations) · [GitHub Issues](docs/guide.en.md#github-issues) · [Tickets / custom events](docs/guide.en.md#tickets--custom-events) |
 | How repeated errors are merged, closing incidents when PRs merge | [How repeated errors are merged](docs/guide.en.md#how-repeated-errors-are-merged) · [Closing incidents when a PR is merged](docs/guide.en.md#closing-incidents-when-a-pr-is-merged) |
 | How reproduction is judged, adversarial test limits, AI review, push policies | [Fix pipeline](docs/guide.en.md#fix-pipeline) |
 | Chat notification setup, approving and answering in messages | [Notifications and collaboration](docs/guide.en.md#notifications-and-collaboration) |

@@ -14,6 +14,9 @@ export function parseJson<T>(text: string | null | undefined): T | null {
   try { return JSON.parse(text) as T } catch { return null }
 }
 
+// 手指操作的屏幕：不自动聚焦输入框，免得一进来就弹键盘、收起底栏
+export const isTouch = () => window.matchMedia('(pointer: coarse)').matches
+
 export const shortId = (id: string) => id.slice(-8).toUpperCase()
 
 // GitHub /pull/12、GitLab /merge_requests/12、Gitea /pulls/12 末尾的编号
@@ -34,4 +37,16 @@ export async function copyText(text: string): Promise<boolean> {
   } catch {
     return false
   }
+}
+
+// 横向滚动的一排（标签页、设置分节）放不下时，把当前那个滚到中间。只动横向，不带着页面上下跳。
+// 放到下一帧：路由的滚动恢复会在渲染后把滚过的元素恢复成上一页的位置，要在它之后再滚。返回取消函数
+export function centerInRow(row: HTMLElement | null, selector: string): () => void {
+  const frame = requestAnimationFrame(() => {
+    const el = row?.querySelector<HTMLElement>(selector)
+    if (!row || !el || row.scrollWidth <= row.clientWidth) return
+    const a = row.getBoundingClientRect(), b = el.getBoundingClientRect()
+    row.scrollLeft += b.left - a.left - (a.width - b.width) / 2
+  })
+  return () => cancelAnimationFrame(frame)
 }

@@ -8,7 +8,7 @@ import { ConfirmDialog, DropdownMenu, DropdownMenuContent, DropdownMenuItem, Dro
 import { t } from '@/i18n'
 import { useChatSession, useChatSessions, useHealth, useRepos } from '@/lib/queries'
 import { relativeTime } from '@/lib/time'
-import { errorText } from '@/lib/utils'
+import { errorText, isTouch } from '@/lib/utils'
 import { MessageList } from './Messages'
 import { usePageContext, type PageContext } from './pageContext'
 
@@ -43,7 +43,7 @@ function EngineWarning() {
   )
 }
 
-// 右侧抽屉：顶栏「问 AI」或 ⌘K 打开。回复在服务端后台生成，收起抽屉、刷新页面都不会中断
+// 右侧抽屉：顶栏「问 AI」或 ⌘K 打开；手机上是底部导航栏的一项，占满导航栏以上的整个屏幕。回复在服务端后台生成，收起抽屉、刷新页面都不会中断
 export function AssistantPanel({ open, onClose, draft }: { open: boolean; onClose: () => void; draft: { text: string; n: number } | null }) {
   const qc = useQueryClient()
   const [activeId, setActiveId] = useState<string | null>(() => localStorage.getItem(ACTIVE_KEY))
@@ -134,8 +134,8 @@ export function AssistantPanel({ open, onClose, draft }: { open: boolean; onClos
     const el = bodyRef.current
     if (el && follow.current) el.scrollTop = el.scrollHeight
   }, [messages, send.isPending, open])
-  // 打开时、从别处带着草稿打开时，把焦点放到输入框
-  useEffect(() => { if (open) inputRef.current?.focus() }, [open])
+  // 打开时、从别处带着草稿打开时，把焦点放到输入框。触屏上直接打开不抢焦点：一弹键盘，建议的问题就看不到了
+  useEffect(() => { if (open && !isTouch()) inputRef.current?.focus() }, [open])
   useEffect(() => {
     if (!draft) return
     setInput(draft.text)
@@ -169,12 +169,12 @@ export function AssistantPanel({ open, onClose, draft }: { open: boolean; onClos
 
   return (
     <aside ref={asideRef} aria-label={t('AI 助手')}
-      className="fixed inset-y-0 right-0 z-40 flex w-full flex-col border-l border-line-strong bg-surface shadow-2xl shadow-shade animate-in slide-in-from-right duration-200 motion-reduce:animate-none sm:w-[420px] lg:shadow-none"
+      className="fixed inset-x-0 top-0 bottom-(--tabbar) z-40 flex animate-in flex-col bg-surface pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] duration-200 transition-none motion-reduce:animate-none max-md:fade-in md:left-auto md:w-[420px] md:border-l md:border-line-strong md:shadow-2xl md:shadow-shade md:slide-in-from-right lg:shadow-none"
       onKeyDown={e => {
         // 只处理抽屉自己里面的 Esc：菜单、对话框是挂在别处的，它们自己关
         if (e.key === 'Escape' && asideRef.current?.contains(e.target as Node)) { e.stopPropagation(); onClose() }
       }}>
-      <div className="flex h-[60px] shrink-0 items-center gap-1 border-b border-surface-3 pr-2 pl-4">
+      <div className="flex h-14 shrink-0 items-center gap-1 border-b border-surface-3 pr-2 pl-4 md:h-[60px]">
         <Sparkles className="mr-1 size-4 shrink-0 text-accent-fg" aria-hidden />
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
@@ -205,7 +205,7 @@ export function AssistantPanel({ open, onClose, draft }: { open: boolean; onClos
 
       <EngineWarning />
 
-      <div ref={bodyRef} className="min-h-0 flex-1 overflow-y-auto px-4 py-4"
+      <div ref={bodyRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4"
         onScroll={e => { const el = e.currentTarget; follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60 }}>
         {shown.length === 0 ? (
           <div className="flex flex-col gap-4 pt-6">
@@ -238,7 +238,7 @@ export function AssistantPanel({ open, onClose, draft }: { open: boolean; onClos
                 <span className="inline-flex h-6 max-w-full items-center gap-1.5 rounded-md bg-surface-2 pr-1 pl-2 text-xs text-fg-2">
                   <Link2 className="size-3 shrink-0" /><span className="truncate">{t('附带{label}', { label: ctx.label })}</span>
                   <button type="button" onClick={() => setDetached(d => [...d, ctx.key])} aria-label={t('不附带{label}', { label: ctx.label })}
-                    className="grid size-4 shrink-0 place-items-center rounded text-fg-3 hover:bg-surface-3 hover:text-fg"><X className="size-3" /></button>
+                    className="relative grid size-4 shrink-0 place-items-center rounded text-fg-3 after:absolute after:-inset-2.5 hover:bg-surface-3 hover:text-fg"><X className="size-3" /></button>
                 </span>
               ) : (
                 <button type="button" onClick={() => setDetached(d => d.filter(k => k !== ctx.key))}
@@ -248,12 +248,12 @@ export function AssistantPanel({ open, onClose, draft }: { open: boolean; onClos
               )}
             </div>
           )}
-          <textarea ref={inputRef} rows={1} value={input} aria-label={t('消息')}
+          <textarea ref={inputRef} rows={1} value={input} aria-label={t('消息')} enterKeyHint="send"
             placeholder={busy ? t('等这条回复完再发…') : t('问点什么，或让 AI 帮你做')}
             onChange={e => setInput(e.target.value)} onKeyDown={onKeyDown}
             className="block max-h-[200px] w-full resize-none bg-transparent px-3 pt-2.5 pb-1 text-[13px] leading-relaxed text-fg outline-none placeholder:text-fg-3" />
           <div className="flex items-center gap-2 px-2 pb-2">
-            <span className="flex-1 pl-1 text-[11px] text-fg-3">{t('Enter 发送 · Shift+Enter 换行')}</span>
+            <span className="flex-1 pl-1 text-[11px] text-fg-3"><span className="max-md:hidden">{t('Enter 发送 · Shift+Enter 换行')}</span></span>
             {running ? (
               <Button size="sm" onClick={() => void stop()} aria-label={t('停止回复')}><Square className="size-3 fill-current" />{t('停止')}</Button>
             ) : (

@@ -188,13 +188,15 @@ curl -X POST http://127.0.0.1:8787/api/webhook/<token> \
 
 | 类别 | 支持 |
 |---|---|
-| **报错从哪来** | Sentry · Prometheus Alertmanager / Grafana 告警 · OpenTelemetry Collector · GitHub Issues · 自定义 JSON（批量、字段映射、HMAC 验签） |
+| **报错从哪来** | Sentry · Prometheus Alertmanager / Grafana 告警 · OpenTelemetry Collector · GitHub Issues · 工单 / 自定义事件 · 自定义 JSON（批量、字段映射、HMAC 验签） |
 | **谁来修** | Claude Code · OpenCode（复用本机登录，或用独立的 API Key） |
 | **谁来分诊** | 任意 OpenAI 兼容接口的模型 · Jev 决策模型（不配置时全部转人工） |
 | **PR 开到哪** | GitHub（含 Enterprise）· GitLab（含自建）· Gitea / Forgejo |
 | **消息发到哪** | 飞书 · 钉钉 · 企业微信 · Slack · Discord（卡片里直接审批、回答 AI 的提问） |
 
 GitHub Issue 也能直接当报错源：可以只认带触发标签的 Issue、先经人工审批、限定类型；进展原地写回一条状态评论，修好后自动关闭 Issue。各平台怎么接见[对接监控平台](docs/guide.md#对接监控平台)。
+
+业务系统的工单也能交给它。你配好「已修复」「不是 Bug」「退回补充」这样的按钮，AI 处理完点一个、写好说明，healloop 自动回调业务系统去改工单状态。怎么对接见[工单 / 自定义事件](docs/guide.md#工单--自定义事件)。
 
 ## 不止修 Bug
 
@@ -319,7 +321,7 @@ healloop 本身是 MIT 协议，免费。花费来自你自己的模型调用：
 
 | 想了解 | 去哪里看 |
 |---|---|
-| Sentry / Alertmanager / OTLP / GitHub Issues 怎么接 | [对接监控平台](docs/guide.md#对接监控平台) · [GitHub Issues](docs/guide.md#github-issues) |
+| Sentry / Alertmanager / OTLP / GitHub Issues / 工单怎么接 | [对接监控平台](docs/guide.md#对接监控平台) · [GitHub Issues](docs/guide.md#github-issues) · [工单 / 自定义事件](docs/guide.md#工单--自定义事件) |
 | 相同报错如何合并、PR 合并后怎么自动关闭事件 | [重复报错怎么合并](docs/guide.md#重复报错怎么合并) · [PR 合并后自动关闭事件](docs/guide.md#pr-合并后自动关闭事件) |
 | 复现怎么判定、对抗测试的边界、AI 审查、提交策略 | [修复流水线](docs/guide.md#修复流水线) |
 | 群通知配置、在消息里审批和回答 | [通知与协作](docs/guide.md#通知与协作) |

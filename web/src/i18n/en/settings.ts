@@ -226,11 +226,11 @@ export default {
     'Used for github.com repositories that have no token of their own. Tokens for GitLab, Gitea and GitHub Enterprise are set per repository under "Repositories".',
   '需要 Contents 和 Pull requests 的读写权限。': 'Needs read and write access to Contents and Pull requests.',
   '合并 Webhook': 'Merge webhook',
-  'PR / 合并请求合并后自动关闭事件，也用来从你的修改里学习。GitHub、GitLab、Gitea 共用一个地址。':
-    'Closes incidents when their PR or merge request is merged, and lets healloop learn from your edits. GitHub, GitLab and Gitea share one URL.',
+  'PR / 合并请求合并后自动关闭事件、回复工单，也用来从你的修改里学习。GitHub、GitLab、Gitea 共用一个地址。':
+    'Closes incidents and answers tickets when their PR or merge request is merged, and lets healloop learn from your edits. GitHub, GitLab and Gitea share one URL.',
   'Webhook 地址': 'Webhook URL',
   '密钥': 'Secret',
-  '留空则不校验': 'Leave empty to skip verification',
+  '必填，留空时这个 Webhook 不工作': 'Required. Without it, this webhook doesn’t work',
   '随机生成': 'Generate',
   '仓库 Settings → Webhooks，Content type 选 application/json，Secret 填上面的密钥，事件选 Pull requests。':
     'In the repository, open Settings → Webhooks. Set Content type to application/json, put the secret above in Secret, and choose Pull requests events.',
@@ -303,6 +303,6 @@ export default {
   '你的界面是{ui}，AI 和通知写的内容是{content}。要统一的话，在这里或下面改其中一个。':
     'Your interface is in {ui}, but AI-written text and notifications are in {content}. To match them, change one of them here.',
   '界面语言': 'Interface language',
-  '只影响这个浏览器。左下角的菜单里也能切换，切换后页面会刷新。':
-    'Applies only to this browser. You can also switch it from the menu at the bottom left. The page reloads when you switch.',
+  '只影响这个浏览器，切换后页面会刷新。':
+    'Applies only to this browser. The page reloads when you switch.',
 } satisfies Record<string, Entry>

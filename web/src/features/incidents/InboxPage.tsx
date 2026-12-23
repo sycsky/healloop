@@ -1,6 +1,6 @@
 import { useEffect, useState, type MouseEvent } from 'react'
 import { Link, useNavigate, useSearch, type SearchSchemaInput } from '@tanstack/react-router'
-import { ChevronLeft, ChevronRight, Plus, RotateCw, Search, X } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Plus, RotateCw, Search, SlidersHorizontal, X } from 'lucide-react'
 import { SELFTEST_REPO_ID, type IncidentGroup, type IncidentListItem } from '@/api'
 import { PAGE_SIZE, useIncidentPage, useRepos } from '@/lib/queries'
 import { useStreamStatus } from '@/lib/live'
@@ -10,7 +10,7 @@ import { dateTime, relativeTime } from '@/lib/time'
 import { cn, compactNumber, errorText, prNumber } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Card, Skeleton } from '@/components/ui/card'
-import { Chip, StatusChip, Tag } from '@/components/ui/chip'
+import { Chip, RowStatus, Tag } from '@/components/ui/chip'
 import { Select } from '@/components/ui/menu'
 import { TabCount, Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { NewTaskDialog } from './NewTaskDialog'
@@ -60,7 +60,20 @@ function Progress({ inc }: { inc: IncidentListItem }) {
   )
 }
 
-function Row({ inc, repoName, now }: { inc: IncidentListItem; repoName: string; now: number }) {
+// 来源标记
+function KindChips({ inc, className }: { inc: IncidentListItem; className?: string }) {
+  const cls = cn('h-5 font-sans', className)
+  return <>
+    {inc.repo_id === SELFTEST_REPO_ID && <Chip className={cls}>{t('自检')}</Chip>}
+    {inc.kind === 'task' && <Chip tone="accent" className={cls}>{t('需求')}</Chip>}
+    {inc.issue_url && <Chip className={cls}>Issue</Chip>}
+    {inc.ticket && <Chip className={cls}>{t('工单')}</Chip>}
+  </>
+}
+
+interface RowProps { inc: IncidentListItem; repoName: string; now: number }
+
+function Row({ inc, repoName, now }: RowProps) {
   const navigate = useNavigate()
   const open = (e: MouseEvent) => {
     if ((e.target as HTMLElement).closest('a, button')) return
@@ -70,16 +83,14 @@ function Row({ inc, repoName, now }: { inc: IncidentListItem; repoName: string; 
   const prNum = prNumber(inc.pr_url)
   return (
     <tr onClick={open} className="group cursor-pointer [&>td]:border-b [&>td]:border-surface-3 [&>td]:px-4 [&>td]:py-3 [&>td]:align-middle hover:[&>td]:bg-surface-2/60 last:[&>td]:border-b-0">
-      <td><StatusChip status={inc.status} direct={inc.direct} /></td>
+      <td><RowStatus status={inc.status} direct={inc.direct} ticket={inc.ticket} /></td>
       <td>
         <div className="flex min-w-0 flex-col gap-0.5">
           <Link to="/incidents/$id" params={{ id: inc.id }} className="truncate font-mono text-[13px] font-medium text-fg no-underline hover:underline">
-            {inc.repo_id === SELFTEST_REPO_ID && <Chip className="mr-2 h-5 align-[1px] font-sans">{t('自检')}</Chip>}
-            {inc.kind === 'task' && <Chip tone="accent" className="mr-2 h-5 align-[1px] font-sans">{t('需求')}</Chip>}
-            {inc.issue_url && <Chip className="mr-2 h-5 align-[1px] font-sans">Issue</Chip>}
+            <KindChips inc={inc} className="mr-2 align-[1px]" />
             {inc.title}
           </Link>
-          <span className="truncate text-xs text-fg-3">{inc.service}{repoName ? ` · ${repoName}` : ''}</span>
+          <span className="truncate text-xs text-fg-3">{[inc.ticket?.external_id, inc.service, repoName].filter(Boolean).join(' · ')}</span>
         </div>
       </td>
       <td><Progress inc={inc} /></td>
@@ -88,7 +99,7 @@ function Row({ inc, repoName, now }: { inc: IncidentListItem; repoName: string; 
           {verdicts.length ? verdicts.map(v => <Tag key={v.label} tone={v.tone}>{v.label}</Tag>) : <span className="text-fg-3">—</span>}
         </div>
       </td>
-      <td className="hidden @4xl:table-cell text-right font-mono text-[13px]">{inc.kind === 'task' || inc.issue_url ? <span className="text-fg-3">—</span> : compactNumber(inc.event_count)}</td>
+      <td className="hidden @4xl:table-cell text-right font-mono text-[13px]">{inc.kind === 'task' || inc.issue_url || inc.ticket ? <span className="text-fg-3">—</span> : compactNumber(inc.event_count)}</td>
       <td className="hidden @4xl:table-cell">
         {inc.pr_url
           ? <a href={inc.pr_url} target="_blank" rel="noreferrer" className="font-mono text-[13px] text-accent-fg no-underline hover:underline">{prNum ? `#${prNum}` : 'PR'}</a>
@@ -99,11 +110,31 @@ function Row({ inc, repoName, now }: { inc: IncidentListItem; repoName: string; 
   )
 }
 
+// 窄屏上一行分三层：状态和时间、标题（最多两行）、从哪来。不用横着滑
+function ListRow({ inc, repoName, now }: RowProps) {
+  const pr = inc.pr_url && (prNumber(inc.pr_url) ? `PR #${prNumber(inc.pr_url)}` : 'PR')
+  return (
+    <li>
+      <Link to="/incidents/$id" params={{ id: inc.id }} className="flex flex-col gap-1.5 px-4 py-3 text-fg no-underline active:bg-surface-2">
+        <span className="flex items-center gap-1.5">
+          <RowStatus status={inc.status} direct={inc.direct} ticket={inc.ticket} />
+          <KindChips inc={inc} className="h-[22px]" />
+          <span className="ml-auto shrink-0 text-xs text-fg-3">{relativeTime(inc.updated_at, now)}</span>
+        </span>
+        <span className="line-clamp-2 text-sm leading-snug font-medium [overflow-wrap:anywhere]">{inc.title}</span>
+        <span className="truncate text-xs text-fg-3">{[inc.ticket?.external_id, inc.service, repoName === inc.service ? '' : repoName, pr].filter(Boolean).join(' · ')}</span>
+      </Link>
+    </li>
+  )
+}
+
 export function InboxPage() {
   const search = useSearch({ from: '/incidents' })
   const navigate = useNavigate({ from: '/incidents' })
   const [q, setQ] = useState(search.q)
   const [newTask, setNewTask] = useState(false)
+  // 手机上筛选项默认收起，已经在筛选时展开，不然看不出列表为什么变少
+  const [showFilters, setShowFilters] = useState(!!(search.service || search.repo))
   const debouncedQ = useDebounced(q.trim(), 250)
   const now = useNow(30_000)
   const { data: repos } = useRepos()
@@ -116,7 +147,8 @@ export function InboxPage() {
   useEffect(() => { if (search.q !== q.trim()) setQ(search.q) }, [search.q])
 
   const set = (patch: Partial<InboxSearch>) => navigate({ to: '.', search: s => ({ ...s, page: 1, ...patch }) })
-  const filtered = !!(search.q || search.service || search.repo)
+  const scoped = !!(search.service || search.repo)
+  const filtered = !!search.q || scoped
   const repoName = (id: string | null) => !id ? '' : id === SELFTEST_REPO_ID ? t('链路自检') : repos?.find(r => r.id === id)?.name ?? ''
   const data = page.data
   const counts = data?.counts
@@ -125,7 +157,7 @@ export function InboxPage() {
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-end gap-4">
+      <div className="flex flex-wrap items-end gap-4 max-md:hidden">
         <div className="min-w-60 flex-1">
           <h1 className="m-0 text-2xl font-semibold tracking-tight">{t('事件')}</h1>
           <p className="mt-1 mb-0 text-fg-2">{t('相同的报错自动合并成一个事件；AI 处理中的事件实时更新，不用刷新。')}</p>
@@ -135,7 +167,7 @@ export function InboxPage() {
       </div>
       <NewTaskDialog open={newTask} onOpenChange={setNewTask} repoId={search.repo} />
 
-      <Tabs value={search.tab} onValueChange={v => set({ tab: v as IncidentGroup })}>
+      <Tabs value={search.tab} onValueChange={v => set({ tab: v as IncidentGroup })} className="max-md:-mt-3">
         <TabsList aria-label={t('事件分组')}>
           {GROUPS.map(g => (
             <TabsTrigger key={g.key} value={g.key}>
@@ -145,26 +177,32 @@ export function InboxPage() {
           ))}
         </TabsList>
 
-        <div className="mt-4 flex flex-wrap items-center gap-2">
-          <label className="relative block min-w-56 flex-1 sm:max-w-sm">
+        <div className="mt-4 flex flex-wrap items-center gap-2 max-md:mt-3">
+          <label className="relative block min-w-0 flex-1 md:max-w-sm md:min-w-56">
             <Search className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-fg-3" aria-hidden />
             <input
               type="search" value={q} onChange={e => setQ(e.target.value)} aria-label={t('搜索事件')} placeholder={t('搜索标题、服务、指纹或事件 ID')}
-              className="h-9 w-full rounded-lg border border-line bg-surface pr-3 pl-8 text-[13px] outline-none placeholder:text-fg-3 focus:border-accent focus:ring-3 focus:ring-accent/25" />
+              className="h-9 w-full rounded-lg border border-line bg-surface pr-3 pl-8 text-[13px] outline-none placeholder:text-fg-3 focus:border-accent focus:ring-3 focus:ring-accent/25 max-md:h-10" />
           </label>
-          <Select label={t('服务')} value={search.service} onChange={v => set({ service: v })}
-            options={(data?.services ?? []).map(s => ({ value: s, label: s }))} />
-          <Select label={t('仓库@@one')} value={search.repo} onChange={v => set({ repo: v })}
-            options={[...(repos ?? []).map(r => ({ value: r.id, label: r.name })), { value: SELFTEST_REPO_ID, label: t('链路自检') }]} />
-          {filtered && (
-            <Button variant="ghost" size="sm" onClick={() => { setQ(''); set({ q: '', service: '', repo: '' }) }}>
-              <X />{t('清除筛选')}
-            </Button>
-          )}
-          {page.isFetching && !page.isPending && <span className="text-xs text-fg-3">{t('更新中…')}</span>}
+          <Button size="icon" className="relative md:hidden" aria-label={t('筛选')} aria-expanded={showFilters} onClick={() => setShowFilters(o => !o)}>
+            <SlidersHorizontal />{scoped && <span className="absolute -top-1 -right-1 size-2.5 rounded-full bg-accent ring-2 ring-bg" />}
+          </Button>
+          <Button size="icon" variant="primary" className="md:hidden" aria-label={t('新建需求')} onClick={() => setNewTask(true)}><Plus /></Button>
+          <div className={cn('flex flex-wrap items-center gap-2 max-md:w-full', !showFilters && 'max-md:hidden')}>
+            <Select label={t('服务')} value={search.service} onChange={v => set({ service: v })} className="max-md:min-w-0 max-md:flex-1"
+              options={(data?.services ?? []).map(s => ({ value: s, label: s }))} />
+            <Select label={t('仓库@@one')} value={search.repo} onChange={v => set({ repo: v })} className="max-md:min-w-0 max-md:flex-1"
+              options={[...(repos ?? []).map(r => ({ value: r.id, label: r.name })), { value: SELFTEST_REPO_ID, label: t('链路自检') }]} />
+            {filtered && (
+              <Button variant="ghost" size="sm" onClick={() => { setQ(''); set({ q: '', service: '', repo: '' }) }}>
+                <X />{t('清除筛选')}
+              </Button>
+            )}
+          </div>
+          {page.isFetching && !page.isPending && <span className="text-xs text-fg-3 max-md:hidden">{t('更新中…')}</span>}
         </div>
 
-        <TabsContent value={search.tab} className="mt-4">
+        <TabsContent value={search.tab} className="mt-4 max-md:mt-3">
           {page.isError ? (
             <Card className="flex flex-col items-center gap-3 px-6 py-12 text-center">
               <div className="text-fg-2">{t('事件列表加载失败：{error}', { error: errorText(page.error) })}</div>
@@ -172,8 +210,14 @@ export function InboxPage() {
             </Card>
           ) : (
             <Card className="overflow-x-auto">
-              {/* 内容区窄（手机、助手抽屉停靠）时收起核实、报错数、PR 三列，留下状态、问题、进度、更新 */}
-              <table className="w-full min-w-[700px] table-fixed border-separate border-spacing-0 @4xl:min-w-[960px]">
+              <ul className="m-0 list-none divide-y divide-surface-3 p-0 @2xl:hidden">
+                {page.isPending && Array.from({ length: 6 }, (_, i) => (
+                  <li key={i} className="px-4 py-3.5"><Skeleton className="h-5 w-16" /><Skeleton className="mt-2.5 h-4 w-4/5" /><Skeleton className="mt-2.5 h-3 w-2/5" /></li>
+                ))}
+                {data?.items.map(inc => <ListRow key={inc.id} inc={inc} repoName={repoName(inc.repo_id)} now={now} />)}
+              </ul>
+              {/* 内容区不够宽（平板、助手抽屉停靠）时收起核实、报错数、PR 三列，留下状态、问题、进度、更新；再窄就换成上面的列表 */}
+              <table className="hidden w-full min-w-[700px] table-fixed border-separate border-spacing-0 @2xl:table @4xl:min-w-[960px]">
                 <colgroup>
                   <col className={COL.status} /><col /><col className="w-[160px]" /><col className="hidden w-[190px] @4xl:table-column" />
                   <col className="hidden w-[76px] @4xl:table-column" /><col className="hidden w-[72px] @4xl:table-column" /><col className={COL.updated} />

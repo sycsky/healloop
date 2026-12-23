@@ -258,16 +258,17 @@ export function RepoDetailPage() {
 
   return (
     <div className="flex flex-col gap-5">
-      <div className="flex flex-wrap items-start gap-4">
+      <div className="flex flex-wrap items-start gap-4 max-md:gap-3">
         <span className="grid size-10 shrink-0 place-items-center rounded-xl border border-line bg-surface-2 text-fg-2"><FolderGit2 className="size-5" /></span>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2.5">
-            <h1 className="m-0 min-w-0 truncate text-2xl font-semibold tracking-tight">{repo.name}</h1>
+            <h1 className="m-0 min-w-0 truncate text-2xl font-semibold tracking-tight max-md:text-xl">{repo.name}</h1>
             <RepoStatus repo={repo} />
           </div>
-          <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-2 text-[13px] text-fg-3">
-            {forge && <span>{FORGE_LABEL[forge]}</span>}
-            {forge && <span aria-hidden>·</span>}
+          {/* 手机上只留地址和分支，不折行；平台在下面的配置里有 */}
+          <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-2 text-[13px] text-fg-3 max-md:flex-nowrap">
+            {forge && <span className="max-md:hidden">{FORGE_LABEL[forge]}</span>}
+            {forge && <span aria-hidden className="max-md:hidden">·</span>}
             <span className="min-w-0 truncate font-mono text-xs">{displayUrl(repo.url)}</span>
             <span aria-hidden>·</span>
             <span className="font-mono text-xs">{repo.default_branch}</span>
@@ -296,7 +297,7 @@ export function RepoDetailPage() {
         <Stat label={t('开出修复')} value={repo.stats.fixed_30d}
           extra={repo.stats.incidents_30d ? `${Math.round(repo.stats.fixed_30d / repo.stats.incidents_30d * 100)}%` : undefined} />
         <Stat label={t('要你处理')} value={repo.stats.attention > 0
-          ? <Link to="/incidents" search={{ repo: repo.id, tab: 'attention' }} className="text-warn no-underline hover:underline">{repo.stats.attention}</Link>
+          ? <Link to="/incidents" search={{ repo: repo.id, tab: 'attention' }} className="text-warn no-underline hover:underline max-md:-mx-3 max-md:-my-2 max-md:px-3 max-md:py-2">{repo.stats.attention}</Link>
           : 0} />
         <Stat label={t('最近一次报错')} value={<span className="text-[15px]">{repo.stats.last_incident_at ? relativeTime(repo.stats.last_incident_at) : '—'}</span>} />
       </Card>

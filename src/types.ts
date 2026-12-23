@@ -10,7 +10,7 @@ export type EngineName = 'opencode' | 'claude'
 
 export type ForgeKind = 'github' | 'gitlab' | 'gitea'
 
-// pending：来自 GitHub Issue、要人先批准才进入流程
+// pending：等人批准。GitHub Issue 是分诊之前批准，工单是分诊判断要改代码之后、动手之前批准
 export type IncidentStatus =
   | 'pending' | 'received' | 'triaging' | 'queued' | 'skipped' | 'escalated' | 'notified'
   | 'preparing' | 'fixing' | 'verifying' | 'reviewing' | 'committing' | 'waiting'
@@ -46,8 +46,9 @@ export interface Repo {
   created_at: string
 }
 
-// generic：自定义 JSON；github：GitHub Issues 的 webhook；其余为监控平台的原生 webhook 格式
-export type SourceKind = 'generic' | 'sentry' | 'alertmanager' | 'otlp' | 'github'
+// generic：自定义 JSON；github：GitHub Issues 的 webhook；ticket：业务系统发来的工单等事项，处理完回调通知对方；
+// 其余为监控平台的原生 webhook 格式
+export type SourceKind = 'generic' | 'sentry' | 'alertmanager' | 'otlp' | 'github' | 'ticket'
 
 // GitHub Issue 的类型：缺陷、功能需求、其他（文档、提问、重构等）
 export type IssueType = 'bug' | 'feature' | 'other'
@@ -70,7 +71,7 @@ export interface Source {
   kind: SourceKind
   token: string
   secret: string
-  // 字段映射；github 类型存的是 Issue 选项（见 sources.ts 的 issueOptions）
+  // 字段映射；github 类型存的是 Issue 选项，ticket 类型存的是回调地址和按钮（见 sources.ts 的 issueOptions、ticketOptions）
   mapping: Record<string, string>
   repo_id: string | null
   enabled: number
@@ -86,6 +87,9 @@ export interface Decision {
   reason: string
   // 来自 GitHub Issue 的事件：AI 判断的 Issue 类型
   issue_type?: IssueType
+  // 工单：不用改代码或信息不足时，AI 选的按钮（none 表示都不合适）和写给提单人的说明
+  button?: string
+  reply?: string
 }
 
 // error：线上报错进来的；task：人或 AI 助手提的需求，跳过分诊直接排队，做完总是开 PR
@@ -110,6 +114,62 @@ export interface Incident {
   issue_url: string
   created_at: string
   updated_at: string
+}
+
+// 工单日志源上配置的按钮：处理到头时 AI 从里面选一个，选的结果回调给业务系统
+export interface TicketButton {
+  // 回调里的 action
+  id: string
+  name: string
+  // 写给 AI 的说明：什么情况选它、回复里写什么
+  hint: string
+  // 改动合并到主分支之后 AI 才能点
+  merged: boolean
+  // AI 选好之后，要人确认才发出去
+  confirm: boolean
+}
+
+// picking：改动已合并，AI 正在选按钮；choose：AI 没有选出来，等人点；confirm：AI 选好了，等人确认；
+// undelivered：点过了，但回调一直没送达。空串表示现在不需要人管
+export type TicketState = '' | 'picking' | 'choose' | 'confirm' | 'undelivered'
+
+export interface Ticket {
+  id: string
+  source_id: string
+  // 业务系统里的工单号，和日志源一起确定一张工单
+  external_id: string
+  incident_id: string
+  url: string
+  // 业务系统限定这张工单能点的按钮 id；空数组表示不限
+  actions: string[]
+  // 同一张工单重新处理一次算一轮，round_at 是这一轮开始的时间
+  round: number
+  round_at: string
+  state: TicketState
+  // AI 选好等确认的按钮和说明；没选出来时 button 为空。why 是为什么要人来看
+  pick: { button: string; text: string; why: string } | null
+  created_at: string
+  updated_at: string
+}
+
+// 点下的一次按钮，也是要发给业务系统的一次回调。
+// sending：等着发或在重试；delivered：对方返回了 2xx；failed：不再重试；canceled：没送达之前又有了新的结果
+export interface TicketClick {
+  // 也是回调里的 delivery_id，对方用它去重
+  id: string
+  ticket_id: string
+  button: string
+  name: string
+  text: string
+  actor: 'ai' | 'human'
+  // 发出去的请求体，重试时原样发送
+  body: string
+  status: 'sending' | 'delivered' | 'failed' | 'canceled'
+  attempts: number
+  next_at: string
+  error: string
+  created_at: string
+  delivered_at: string | null
 }
 
 export interface Run {

@@ -1,4 +1,4 @@
-import type { IncidentGroup } from '../api.js'
+import type { IncidentGroup, TicketState } from '../api.js'
 import { t } from '@/i18n'
 
 export type Tone = 'accent' | 'ok' | 'warn' | 'bad' | 'muted'
@@ -28,6 +28,13 @@ export const STATUS: Record<string, StatusMeta> = {
 export function statusMeta(status: string, direct = false): StatusMeta {
   if (status === 'pushed' && direct) return { label: t('已推主分支'), tone: 'ok' }
   return STATUS[status] ?? { label: status, tone: 'muted' }
+}
+
+// 工单要人来点按钮、确认，或者回调没送达。改动可能已经合并、事件已经了结，所以和事件状态分开看
+export const TICKET_TODO: Partial<Record<TicketState, StatusMeta & { cta: string }>> = {
+  confirm: { label: t('等你确认回复'), tone: 'warn', cta: t('去确认') },
+  choose: { label: t('等你选回复'), tone: 'warn', cta: t('去选择') },
+  undelivered: { label: t('回调没送达'), tone: 'bad', cta: t('看原因') }
 }
 
 export const ACTIVE = ['received', 'triaging', 'queued', 'preparing', 'fixing', 'verifying', 'reviewing', 'committing']

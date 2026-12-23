@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { cn } from '@/lib/utils'
-import { statusMeta, TONE_CLASS, type Tone } from '@/lib/status'
+import type { TicketState } from '@/api'
+import { statusMeta, TICKET_TODO, TONE_CLASS, type Tone } from '@/lib/status'
 
 // 状态胶囊：底色淡、文字亮，可带一个圆点；进行中的状态圆点会呼吸
 export function Chip({ tone = 'muted', dot, live, className, children }: {
@@ -17,6 +18,12 @@ export function Chip({ tone = 'muted', dot, live, className, children }: {
 export function StatusChip({ status, direct, className }: { status: string; direct?: boolean; className?: string }) {
   const m = statusMeta(status, direct)
   return <Chip tone={m.tone} dot live={m.live} className={className}>{m.label}</Chip>
+}
+
+// 列表里的状态：工单等人点按钮、回调没送达时，这件事比事件状态更该先看到
+export function RowStatus({ status, direct, ticket }: { status: string; direct?: boolean; ticket: { state: TicketState } | null }) {
+  const todo = ticket ? TICKET_TODO[ticket.state] : undefined
+  return todo ? <Chip tone={todo.tone} dot>{todo.label}</Chip> : <StatusChip status={status} direct={direct} />
 }
 
 // 描边小标签，用于列表里的核实结论

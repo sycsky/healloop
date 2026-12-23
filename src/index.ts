@@ -9,6 +9,7 @@ import { startOrchestrator } from './orchestrator.js'
 import { createApp } from './api.js'
 import { initNotify } from './notify.js'
 import { initIssueSync } from './issues.js'
+import { initTickets } from './tickets.js'
 import { recoverChats } from './chat.js'
 
 // 升级时用它确认新版本能正常加载，必须在任何副作用之前返回
@@ -27,6 +28,7 @@ initEngines(cfg, dir, `http://127.0.0.1:${cfg.port}`)
 const app = createApp(cfg)
 initNotify(cfg)
 initIssueSync()
+initTickets()
 recoverChats()
 serve({ fetch: app.fetch, hostname: cfg.host, port: cfg.port }, info => {
   console.log(`[healloop] 已启动: http://${info.address}:${info.port}`)

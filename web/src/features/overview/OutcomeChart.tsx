@@ -19,6 +19,8 @@ type Key = typeof OUTCOMES[number]['key']
 
 const total = (d: DayOutcomes) => OUTCOMES.reduce((n, o) => n + d[o.key], 0)
 
+export const createdToday = (series: DayOutcomes[]) => series.length ? total(series[series.length - 1]) : 0
+
 // 纵轴取整到 1 / 2 / 5 × 10ⁿ 的刻度，最多 4 格
 function niceMax(max: number): { top: number; step: number } {
   if (max <= 0) return { top: 4, step: 1 }

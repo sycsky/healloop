@@ -6,7 +6,7 @@ import { cn } from '@/lib/utils'
 import { Button } from './button'
 
 const popover = 'z-50 min-w-44 overflow-hidden rounded-xl border border-line-strong bg-surface-2 p-1 text-[13px] text-fg shadow-2xl shadow-shade data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 data-[state=closed]:animate-out data-[state=closed]:fade-out-0'
-const item = 'flex cursor-pointer select-none items-center gap-2 rounded-md px-2.5 py-1.5 outline-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[highlighted]:bg-surface-3 [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-fg-2'
+const item = 'flex cursor-pointer select-none items-center gap-2 rounded-md px-2.5 py-1.5 max-md:py-2.5 outline-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[highlighted]:bg-surface-3 [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-fg-2'
 
 // 下拉菜单
 export const DropdownMenu = Menu.Root
@@ -68,7 +68,7 @@ export function Select({ label, value, onChange, options, className }: {
     <SelectPrimitive.Root value={value || ALL} onValueChange={v => onChange(v === ALL ? '' : v)}>
       <SelectPrimitive.Trigger
         aria-label={label}
-        className={cn('inline-flex h-9 max-w-64 items-center gap-1.5 rounded-lg border border-line bg-surface px-3 text-[13px] text-fg-2 outline-none hover:border-line-strong data-[state=open]:border-line-strong', className)}>
+        className={cn('inline-flex h-9 max-md:h-10 max-w-64 items-center gap-1.5 rounded-lg border border-line bg-surface px-3 text-[13px] text-fg-2 outline-none hover:border-line-strong data-[state=open]:border-line-strong', className)}>
         <span>{label}</span>
         <span className="truncate text-fg"><SelectPrimitive.Value>{current?.label ?? t('全部')}</SelectPrimitive.Value></span>
         <ChevronDown className="size-3.5 shrink-0" aria-hidden />

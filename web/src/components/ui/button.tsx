@@ -14,10 +14,11 @@ const buttonVariants = cva(
         danger: 'border-line-strong bg-surface-2 text-bad hover:border-bad/40 hover:bg-bad/10'
       },
       size: {
-        sm: 'h-8 px-2.5',
-        md: 'h-9 px-3.5',
-        icon: 'size-9',
-        'icon-sm': 'size-8'
+        // 手机上都高一档，好点
+        sm: 'h-8 px-2.5 max-md:h-9',
+        md: 'h-9 px-3.5 max-md:h-10',
+        icon: 'size-9 max-md:size-10',
+        'icon-sm': 'size-8 max-md:size-9'
       }
     },
     defaultVariants: { variant: 'secondary', size: 'md' }

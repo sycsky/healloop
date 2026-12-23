@@ -81,7 +81,7 @@ export function SkillsTab({ repo }: { repo: RepoView }) {
       <div className="flex flex-wrap items-center gap-3">
         <p className="m-0 min-w-60 flex-1 text-[13px] text-fg-2">
           {t('给 AI 的专用工具。修复时它能调用这些脚本查日志、查数据，找原因更准。')}{' '}
-          {tr('也可以点右上角{ask}，让它帮你写一个。', { ask: <span className="inline-flex items-center gap-0.5 px-1 text-fg"><Sparkles className="size-3.5" />{t('问 AI')}</span> })}
+          {tr('也可以点{ask}，让它帮你写一个。', { ask: <span className="inline-flex items-center gap-0.5 px-1 text-fg"><Sparkles className="size-3.5" />{t('问 AI')}</span> })}
         </p>
         <Button variant="primary" onClick={() => setEditing({ skill: { name: '', description: '', doc: '', script: '' }, isNew: true })}><Plus />{t('添加技能')}</Button>
       </div>
