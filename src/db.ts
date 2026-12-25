@@ -357,12 +357,14 @@ const DIRECT_NOTE_SQL = `COALESCE((SELECT json_extract(a.detail, '$.note') FROM 
   WHERE a.incident_id = incidents.id AND a.kind = 'status_pushed' ORDER BY a.created_at DESC LIMIT 1), '')`
 // 工单的按钮等人点、等人确认，或者回调没送达：代码可能已经合并、事件已经了结，但还要人来看
 const TICKET_TODO = `EXISTS (SELECT 1 FROM tickets t WHERE t.incident_id = incidents.id AND t.state IN ('choose', 'confirm', 'undelivered'))`
+// 和别的事件重复、还没回复提单人的工单：事件是跳过，但不算完成
+const TICKET_LINKED = `EXISTS (SELECT 1 FROM tickets t WHERE t.incident_id = incidents.id AND t.state = 'linked')`
 export const INCIDENT_GROUPS: Record<string, string> = {
   attention: `(status IN ('pending', 'escalated', 'waiting', 'failed') OR ${TICKET_TODO})`,
-  active: `status IN ('received', 'triaging', 'queued', 'preparing', 'fixing', 'verifying', 'reviewing', 'committing')`,
+  active: `(status IN ('received', 'triaging', 'queued', 'preparing', 'fixing', 'verifying', 'reviewing', 'committing') OR ${TICKET_LINKED})`,
   // 推到分支等合并的算待合并，直接推到主分支的算已完成
   review: `(status = 'pr_opened' OR (status = 'pushed' AND ${DIRECT_NOTE_SQL} <> :direct))`,
-  done: `((status IN ('resolved', 'skipped', 'notified') OR (status = 'pushed' AND ${DIRECT_NOTE_SQL} = :direct)) AND NOT ${TICKET_TODO})`
+  done: `((status IN ('resolved', 'skipped', 'notified') OR (status = 'pushed' AND ${DIRECT_NOTE_SQL} = :direct)) AND NOT ${TICKET_TODO} AND NOT ${TICKET_LINKED})`
 }
 
 // 仓库列表和详情页用：近 30 天的报错事件数、其中开出修复的数（需求不算），和现在要人处理的数
@@ -509,13 +511,27 @@ export function pushedDirectly(incidentId: string): boolean {
   return !!row && JSON.parse(row.detail).note === DIRECT_PUSH_NOTE
 }
 
+// 还没了结：在处理、等人处理，或者改动在等合并（推到分支的算没处理完，直接推到主分支的算了结）
+export const isOpen = (inc: Incident): boolean =>
+  inc.status === 'pending' || OPEN_STATUSES.has(inc.status) || (inc.status === 'pushed' && !pushedDirectly(inc.id))
+
+// 因为和别的事件重复才被排除的，返回最初的那个事件；其余返回它自己。
+// 中间的事件被删掉时停在删掉之前的那个，互相指着的停在绕回来之前
+export function originalOf(inc: Incident): Incident {
+  const seen = new Set([inc.id])
+  for (let cur = inc; ;) {
+    const next = cur.status === 'skipped' && cur.decision?.duplicate_of ? getIncident(cur.decision.duplicate_of) : null
+    if (!next) return cur
+    if (seen.has(next.id)) return inc
+    seen.add(next.id)
+    cur = next
+  }
+}
+
 // 返回应当合并进去的事件。windowSec 只用于已经了结的事件：超过窗口再出现视为复发
 export function findDuplicateIncident(fp: string, windowSec: number): Incident | null {
-  const rows = db.prepare('SELECT * FROM incidents WHERE fingerprint = ? ORDER BY created_at DESC LIMIT 20').all(fp) as any[]
-  return rows.map(rowToIncident).find(inc => {
-    if (OPEN_STATUSES.has(inc.status)) return true
-    // 推到分支等待合并的算没处理完；直接推到主分支的算了结
-    if (inc.status === 'pushed' && !pushedDirectly(inc.id)) return true
+  const absorbs = (inc: Incident): boolean => {
+    if (isOpen(inc)) return true
     if (inc.status === 'failed' || inc.status === 'notified') {
       // 从进入该状态起算，持续的报错不会把期限一直往后推
       const row = db.prepare('SELECT MAX(created_at) AS at FROM audit WHERE incident_id = ? AND kind IN (?, ?)')
@@ -523,7 +539,23 @@ export function findDuplicateIncident(fp: string, windowSec: number): Incident |
       return Date.now() - new Date(row.at ?? inc.updated_at).getTime() < HOLD_MS
     }
     return Date.now() - new Date(inc.updated_at).getTime() < windowSec * 1000
+  }
+  const rows = db.prepare('SELECT * FROM incidents WHERE fingerprint = ? ORDER BY created_at DESC LIMIT 20').all(fp) as any[]
+  return rows.map(rowToIncident).find(inc => {
+    if (absorbs(inc)) return true
+    // 因为重复被排除的：原来的事件没了结之前，同样的报错都并进来，不用每次再让 AI 判断一遍
+    const root = originalOf(inc)
+    return root.id !== inc.id && isOpen(root)
   }) ?? null
+}
+
+// 同一个仓库里其他的事件，最近有动静的在前：没了结的全要，了结的只要这个时间之后还有动静的。
+// 仓库是分诊时才定下来的，刚进来、还没分诊的按服务名对
+export function relatedIncidents(inc: Incident, repoId: string, since: string): Incident[] {
+  return (db.prepare(`SELECT * FROM incidents WHERE id <> :id AND (repo_id = :repo OR (repo_id IS NULL AND service = :service))
+      AND (updated_at >= :since OR status NOT IN ('resolved', 'skipped', 'notified', 'failed'))
+      ORDER BY updated_at DESC LIMIT 500`)
+    .all({ id: inc.id, repo: repoId, service: inc.service, since }) as any[]).map(rowToIncident)
 }
 
 // 同一个 Issue 只对应一个事件：重新打开、再打触发标签时复用它

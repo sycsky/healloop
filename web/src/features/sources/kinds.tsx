@@ -249,7 +249,7 @@ const callbackExample = () => JSON.stringify({
   delivery_id: 'cb_8f2c…', event_id: 'T-1024', action: 'fixed', by: 'ai',
   text: t('没用优惠券的订单结算时会报错，已经修好，发布后生效。'),
   incident_id: 'inc_…', at: '2026-01-02T03:04:05.000Z',
-  evidence: { merged: true, pr_url: 'https://github.com/acme/shop/pull/87' }
+  evidence: { merged: true, pr_url: 'https://github.com/acme/shop/pull/87', commit: '3f2a…' }
 }, null, 2)
 
 function TicketGuide({ url, secret }: { url: string; secret: string }) {

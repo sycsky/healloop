@@ -594,12 +594,12 @@ export function createApp(cfg: AppConfig): Hono {
     const raw = await c.req.text()
     const merged = mergedFromWebhook(secret, raw, n => c.req.header(n))
     if (merged === null) return c.json({ error: 'bad signature' }, 401)
-    const { url, head } = merged
+    const { url, head, commit } = merged
     if (url) {
       const inc = findIncidentByPrUrl(url)
       if (inc && inc.status !== 'resolved') {
         updateIncident(inc.id, { status: 'resolved', updated_at: now() })
-        audit(inc.id, 'pr_merged', { url, head })
+        audit(inc.id, 'pr_merged', { url, head, commit })
         const fresh = getIncident(inc.id)
         if (fresh) emitIncident(fresh)
         // 平台等的是这个响应，给工单选按钮、学习都放到后台

@@ -18,6 +18,7 @@ export const TICKET_DEFAULTS: TicketOptions = {
   callbackUrl: '', approval: true,
   buttons: [
     { id: 'fixed', name: t('已修复'), hint: t('问题已经通过改代码解决时选。说明修了什么、对用户有什么影响'), merged: true, confirm: false },
+    { id: 'already_fixed', name: t('已修好，待发布'), hint: t('工单说的问题确实存在过，但最新代码里已经修好、只差发布时选。要能指出是哪段代码修好的；功能本来就是这样设计的不算'), merged: false, confirm: false },
     { id: 'not_bug', name: t('不是 Bug'), hint: t('功能符合预期、不用改代码时选。说明原因，并告诉用户正确的用法'), merged: false, confirm: true },
     { id: 'need_info', name: t('退回补充'), hint: t('信息不足、没法判断时选。列出还需要用户补充什么'), merged: false, confirm: false }
   ]

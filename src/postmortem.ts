@@ -95,6 +95,7 @@ function describe(kind: string, d: Record<string, any>, inc: Incident, l: Lang):
   }
   if (kind === 'triage_start') return en ? 'Triage started' : '开始分诊'
   if (['triage_restarted', 'ticket_updated', 'ticket_round'].includes(kind)) return note
+  if (kind === 'duplicate_found') return en ? `Another report of the same problem was excluded: ${oneLine(String(d.title ?? ''))}` : `又收到同一个问题的反馈，已排除：${oneLine(String(d.title ?? ''))}`
   if (kind === 'ticket_hold') {
     if (!d.name) return en ? `The AI left the reply to a human: ${note}` : `AI 没有选出按钮，等人选择：${note}`
     return en ? `The AI chose “${d.name}”, waiting for a human to confirm: ${note}` : `AI 选了「${d.name}」，等人确认：${note}`

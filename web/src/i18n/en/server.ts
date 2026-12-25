@@ -27,6 +27,11 @@ export default {
   '上一条还在回复中，请等待或先停止': 'The previous reply is still running. Wait for it or stop it first.',
   '服务重启，对话中断': 'The server restarted and the conversation was interrupted',
 
+  // 重新分诊的原因（src/triage.ts、src/tickets.ts）
+  '分诊期间工单内容有更新，重新分诊': 'The ticket changed during triage',
+  '分诊期间，和它重复的事件有了变化，重新分诊': 'The incident it duplicates changed during triage',
+  '和它重复的事件有结果了，重新分诊': 'The incident it duplicates has a result',
+
   // Claude Code 网页登录（src/claude.ts）
   '读不到 Claude Code 的登录状态：请确认已安装 claude，且版本支持 claude auth 命令（可先升级 Claude Code）':
     'Can’t read the Claude Code sign-in status. Check that claude is installed and its version supports the claude auth command (try upgrading Claude Code).',

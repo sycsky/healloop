@@ -155,8 +155,9 @@ export async function openPullRequest(f: Forge, token: string, opts: { title: st
 }
 
 // 合并 webhook：返回已合并的 PR / 合并请求网页地址；验签失败返回 null，其他事件返回空串
-// 签名不对返回 null；不是合并事件时 url 为空；head 是合并时 PR 分支的最新提交
-export function mergedFromWebhook(secret: string, raw: string, header: (n: string) => string | undefined): { url: string; head: string } | null {
+// 签名不对返回 null；不是合并事件时 url 为空；head 是合并时 PR 分支的最新提交；
+// commit 是合并后主分支上的提交，压缩合并、变基合并时和 head 不同，平台没给时为空
+export function mergedFromWebhook(secret: string, raw: string, header: (n: string) => string | undefined): { url: string; head: string; commit: string } | null {
   const hex = (h: string | undefined) => !!h && safeEqual(h.trim().replace(/^sha256=/, ''), hmacHex(secret, raw))
   let kind: ForgeKind
   if (header('x-gitlab-event') || header('x-gitlab-token')) {
@@ -170,18 +171,19 @@ export function mergedFromWebhook(secret: string, raw: string, header: (n: strin
     if (!sig?.startsWith('sha256=') || !hex(sig)) return null
     kind = 'github'
   }
-  const none = { url: '', head: '' }
+  const none = { url: '', head: '', commit: '' }
   let p: any
   try { p = JSON.parse(raw) } catch { return none }
   const sha = (v: unknown) => typeof v === 'string' && /^[0-9a-f]{40,64}$/i.test(v) ? v : ''
   if (kind === 'gitlab') {
     const a = p?.object_attributes
     return p?.object_kind === 'merge_request' && (a?.action === 'merge' || a?.state === 'merged') && a?.url
-      ? { url: String(a.url), head: sha(a.last_commit?.id) }
+      // 快进合并没有合并提交，主分支上就是压缩后的提交，或者分支原来的最新提交
+      ? { url: String(a.url), head: sha(a.last_commit?.id), commit: sha(a.merge_commit_sha) || sha(a.squash_commit_sha) || sha(a.last_commit?.id) }
       : none
   }
   const pr = p?.pull_request
-  return p?.action === 'closed' && pr?.merged && pr.html_url ? { url: String(pr.html_url), head: sha(pr.head?.sha) } : none
+  return p?.action === 'closed' && pr?.merged && pr.html_url ? { url: String(pr.html_url), head: sha(pr.head?.sha), commit: sha(pr.merge_commit_sha) } : none
 }
 
 // 合并后分支可能被删，学习时按 PR 编号拉取最终版本

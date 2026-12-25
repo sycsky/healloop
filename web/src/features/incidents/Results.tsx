@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react'
-import { ChevronDown, ChevronRight, FlaskConical, ScanSearch, ShieldCheck, Swords } from 'lucide-react'
+import { Link } from '@tanstack/react-router'
+import { ArrowRight, ChevronDown, ChevronRight, FlaskConical, ScanSearch, ShieldCheck, Swords } from 'lucide-react'
 import type { Decision, Run } from '@/api'
 import { ATTACK_LABEL, DECISION_LABEL, REPRO_LABEL, REVIEW_LABEL, type Tone } from '@/lib/status'
 import { cn, parseJson } from '@/lib/utils'
@@ -194,6 +195,9 @@ export function DecisionCard({ decision, triageLog, triageLive, triageCost }: {
       </div>
       {decision?.hypothesis && <p className="m-0 text-sm leading-relaxed [overflow-wrap:anywhere]"><span className="text-fg-3">{t('根因假设　')}</span>{decision.hypothesis}</p>}
       {decision?.reason && <p className="m-0 text-[13px] leading-relaxed text-fg-2 [overflow-wrap:anywhere]"><span className="text-fg-3">{t('判断理由　')}</span>{decision.reason}</p>}
+      {decision?.duplicate_of && (
+        <Link to="/incidents/$id" params={{ id: decision.duplicate_of }} className="inline-flex items-center gap-1 self-start text-[13px] text-accent-fg">{t('查看重复的那个事件')}<ArrowRight className="size-3.5" /></Link>
+      )}
       <Files label={t('疑似文件')} files={decision?.suspected_files} />
       {triageLog.length > 0 && (
         <Disclosure label={<>{t('读代码的过程')}{triageCost != null && <span className="ml-1.5 font-mono text-xs text-fg-3">${triageCost.toFixed(4)}</span>}</>} defaultOpen={triageLive}>

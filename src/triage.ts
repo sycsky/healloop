@@ -1,5 +1,5 @@
 import {
-  audit, costToday, countRunsToday, getIncident, getSetting, getSource, listRepos,
+  audit, costToday, countRunsToday, getIncident, getSetting, getSource, isOpen, listRepos, originalOf, setTicketState,
   updateIncident, eventsForIncident, ticketForIncident
 } from './db.js'
 import { emitIncident } from './bus.js'
@@ -12,7 +12,8 @@ import * as git from './git.js'
 import { now, tail } from './util.js'
 import { L } from './i18n.js'
 import { ISSUE_CAUTION, ISSUE_DEFAULTS, ISSUE_TYPE_LABEL, issueDescription, issueOptions, storedIssue, storedTicket, ticketText, type StoredIssue, type StoredTicket } from './sources.js'
-import { buttonList, chooseButton, holdTicket, needsApproval, pressTicket, REPLY_RULES, replyOf, ticketButtons, type Choice } from './tickets.js'
+import { duplicateRules, earlierEvents, earlierText, standingOf, type Earlier } from './earlier.js'
+import { buttonList, chooseButton, holdTicket, needsApproval, noteCodeChecked, pressTicket, REPLY_RULES, replyOf, ticketButtons, type Choice } from './tickets.js'
 import { SELFTEST_REPO_ID } from './types.js'
 import type { Decision, EventRow, Incident, IssueType, Repo, Ticket, TicketButton } from './types.js'
 
@@ -33,7 +34,13 @@ export function decisionConfigured(): boolean {
 // 分诊过程的实时日志键，前端按这个键展示
 export const triageLogId = (incidentId: string) => `triage_${incidentId}`
 
-function decidePrompt(inc: Incident, repo: Repo, events: EventRow[], commits: string): string {
+// 编码引擎的提示词里和重复有关的部分：之前的事件、怎么判断、结论里多出来的字段
+const duplicateSection = (about: 'error' | 'issue' | 'ticket', earlier: string) => earlier ? ['', earlier, '', duplicateRules(about, true)] : []
+const DUPLICATE_FIELD = (earlier: string) => earlier
+  ? L({ zh: '"duplicate_of": "重复的那个事件的编号或 none", ', en: '"duplicate_of": "ID of the event it duplicates, or none", ' }) : ''
+
+// earlier：之前的事件，空串表示没有，就不提重复的事
+function decidePrompt(inc: Incident, repo: Repo, events: EventRow[], commits: string, earlier: string): string {
   return L({
     zh: [
       '你是自动运维系统的分诊员。下面是一条线上错误，当前目录是对应仓库默认分支的最新代码。',
@@ -43,6 +50,7 @@ function decidePrompt(inc: Incident, repo: Repo, events: EventRow[], commits: st
       `最近 ${events.length} 条日志（新到旧）:`,
       ...events.map(e => `[${e.level}] ${tail(e.message, 1500)}\n${tail(e.payload, 2000)}`),
       commits ? `\n## 默认分支 ${repo.default_branch} 最近的提交\n${commits}` : '',
+      ...duplicateSection('error', earlier),
       '',
       '## 怎么判断',
       '先按堆栈、错误信息在代码里找到出错位置，看清楚出错的原因，再归类：',
@@ -52,7 +60,7 @@ function decidePrompt(inc: Incident, repo: Repo, events: EventRow[], commits: st
       '',
       '只读代码，禁止修改、创建、删除任何文件，禁止执行任何命令。',
       '回复末尾必须按以下格式给出结论（confidence 为 0 到 1，低于 0.6 会被当作 escalate）：',
-      '<decision>{"action": "fix 或 skip 或 escalate", "confidence": 0.0, "severity": "P0|P1|P2|P3", "suspected_files": ["出错代码的相对路径"], "hypothesis": "根因：哪段代码在什么情况下出错", "reason": "为什么这样归类，写给没看代码的人"}</decision>'
+      `<decision>{${DUPLICATE_FIELD(earlier)}"action": "fix 或 skip 或 escalate", "confidence": 0.0, "severity": "P0|P1|P2|P3", "suspected_files": ["出错代码的相对路径"], "hypothesis": "根因：哪段代码在什么情况下出错", "reason": "为什么这样归类，写给没看代码的人"}</decision>`
     ],
     en: [
       'You are the triage agent of an automated operations system. Below is a production error. The current directory holds the latest code on the default branch of the matching repository.',
@@ -62,6 +70,7 @@ function decidePrompt(inc: Incident, repo: Repo, events: EventRow[], commits: st
       events.length === 1 ? 'Latest log entry:' : `Latest ${events.length} log entries (newest first):`,
       ...events.map(e => `[${e.level}] ${tail(e.message, 1500)}\n${tail(e.payload, 2000)}`),
       commits ? `\n## Recent commits on the default branch ${repo.default_branch}\n${commits}` : '',
+      ...duplicateSection('error', earlier),
       '',
       '## How to decide',
       'First use the stack trace and error message to find where the error happens in the code and understand why, then classify it:',
@@ -72,13 +81,13 @@ function decidePrompt(inc: Incident, repo: Repo, events: EventRow[], commits: st
       'Only read code. Don’t modify, create or delete any file, and don’t run any command.',
       'Write hypothesis and reason in English.',
       'End your reply with your conclusion in this format (confidence is 0 to 1; below 0.6 counts as escalate):',
-      '<decision>{"action": "fix or skip or escalate", "confidence": 0.0, "severity": "P0|P1|P2|P3", "suspected_files": ["relative path of the faulty code"], "hypothesis": "Root cause: which code fails under what conditions", "reason": "Why you classified it this way, written for someone who hasn’t read the code"}</decision>'
+      `<decision>{${DUPLICATE_FIELD(earlier)}"action": "fix or skip or escalate", "confidence": 0.0, "severity": "P0|P1|P2|P3", "suspected_files": ["relative path of the faulty code"], "hypothesis": "Root cause: which code fails under what conditions", "reason": "Why you classified it this way, written for someone who hasn’t read the code"}</decision>`
     ]
   }).filter(Boolean).join('\n')
 }
 
 // GitHub Issue：先分类型，再判断是否适合交给 AI。和报错一样要读代码
-function decideIssuePrompt(issue: StoredIssue, repo: Repo, commits: string): string {
+function decideIssuePrompt(issue: StoredIssue, repo: Repo, commits: string, earlier: string): string {
   return L({
     zh: [
       `你是自动运维系统的分诊员。下面是用户在 GitHub 上给仓库 ${repo.name} 提的一个 Issue，当前目录是这个仓库默认分支的最新代码。`,
@@ -90,6 +99,7 @@ function decideIssuePrompt(issue: StoredIssue, repo: Repo, commits: string): str
       issue.labels.length ? `标签: ${issue.labels.join(', ')}` : '',
       `正文:\n${issue.body || '（没有正文）'}`,
       commits ? `\n## 默认分支 ${repo.default_branch} 最近的提交\n${commits}` : '',
+      ...duplicateSection('issue', earlier),
       '',
       '## 先判断类型 issue_type',
       '- bug：现有功能出错、和预期行为不符',
@@ -103,7 +113,7 @@ function decideIssuePrompt(issue: StoredIssue, repo: Repo, commits: string): str
       '',
       '只读代码，禁止修改、创建、删除任何文件，禁止执行任何命令。',
       '回复末尾必须按以下格式给出结论（confidence 为 0 到 1，低于 0.6 会被当作 escalate）：',
-      '<decision>{"issue_type": "bug 或 feature 或 other", "action": "fix 或 skip 或 escalate", "confidence": 0.0, "severity": "P0|P1|P2|P3", "suspected_files": ["要改的代码的相对路径"], "hypothesis": "缺陷的根因，或者需求的实现思路", "reason": "为什么这样归类，写给没看代码的人"}</decision>'
+      `<decision>{${DUPLICATE_FIELD(earlier)}"issue_type": "bug 或 feature 或 other", "action": "fix 或 skip 或 escalate", "confidence": 0.0, "severity": "P0|P1|P2|P3", "suspected_files": ["要改的代码的相对路径"], "hypothesis": "缺陷的根因，或者需求的实现思路", "reason": "为什么这样归类，写给没看代码的人"}</decision>`
     ],
     en: [
       `You are the triage agent of an automated operations system. Below is an issue a user filed on GitHub against repository ${repo.name}. The current directory holds the latest code on its default branch.`,
@@ -115,6 +125,7 @@ function decideIssuePrompt(issue: StoredIssue, repo: Repo, commits: string): str
       issue.labels.length ? `Labels: ${issue.labels.join(', ')}` : '',
       `Description:\n${issue.body || '(no description)'}`,
       commits ? `\n## Recent commits on the default branch ${repo.default_branch}\n${commits}` : '',
+      ...duplicateSection('issue', earlier),
       '',
       '## First decide the type (issue_type)',
       '- bug: existing behavior is broken or differs from what’s expected',
@@ -129,7 +140,7 @@ function decideIssuePrompt(issue: StoredIssue, repo: Repo, commits: string): str
       'Only read code. Don’t modify, create or delete any file, and don’t run any command.',
       'Write hypothesis and reason in English.',
       'End your reply with your conclusion in this format (confidence is 0 to 1; below 0.6 counts as escalate):',
-      '<decision>{"issue_type": "bug or feature or other", "action": "fix or skip or escalate", "confidence": 0.0, "severity": "P0|P1|P2|P3", "suspected_files": ["relative path of the code to change"], "hypothesis": "The bug’s root cause, or how to implement the request", "reason": "Why you classified it this way, written for someone who hasn’t read the code"}</decision>'
+      `<decision>{${DUPLICATE_FIELD(earlier)}"issue_type": "bug or feature or other", "action": "fix or skip or escalate", "confidence": 0.0, "severity": "P0|P1|P2|P3", "suspected_files": ["relative path of the code to change"], "hypothesis": "The bug’s root cause, or how to implement the request", "reason": "Why you classified it this way, written for someone who hasn’t read the code"}</decision>`
     ]
   }).filter(Boolean).join('\n')
 }
@@ -155,7 +166,7 @@ const ticketButtonRules = (buttons: TicketButton[]) => buttons.length ? L({
 }).join('\n') : ''
 
 // 工单：和报错一样读代码判断，另外要选好回复用的按钮
-function decideTicketPrompt(ticket: StoredTicket, buttons: TicketButton[], repo: Repo, commits: string): string {
+function decideTicketPrompt(ticket: StoredTicket, buttons: TicketButton[], repo: Repo, commits: string, earlier: string): string {
   return L({
     zh: [
       `你是自动运维系统的分诊员。业务系统转来一张用户提的工单，当前目录是对应仓库 ${repo.name} 默认分支的最新代码。`,
@@ -163,8 +174,9 @@ function decideTicketPrompt(ticket: StoredTicket, buttons: TicketButton[], repo:
       '',
       ticketText(ticket),
       commits ? `\n## 默认分支 ${repo.default_branch} 最近的提交\n${commits}` : '',
+      ...duplicateSection('ticket', earlier),
       '',
-      '## 先判断怎么处理 action',
+      earlier ? '## 再判断怎么处理 action' : '## 先判断怎么处理 action',
       '- fix：确实是本仓库的代码缺陷，能定位到具体代码，改代码就能解决',
       '- skip：不需要改代码。例如功能本来就是这样设计的、用户的操作或理解有误、和本仓库无关，或者最新代码已经修复',
       '- escalate：信息不足没法判断，或者需要人来判断。例如没说清操作步骤和现象、疑似配置或数据问题、其实是新功能需求、涉及业务决策、改动影响面大，或者你没有把握',
@@ -173,7 +185,7 @@ function decideTicketPrompt(ticket: StoredTicket, buttons: TicketButton[], repo:
       '只读代码，禁止修改、创建、删除任何文件，禁止执行任何命令。',
       `confidence 是你有多大把握选对了 ${buttons.length ? 'action 和 button' : 'action'}，0 到 1，低于 0.6 会转人工。它不是你对根因的把握：工单没说清楚、确实没法判断时，选 escalate 就是很有把握的结论。`,
       '回复末尾必须按以下格式给出结论（hypothesis 和 reason 写给维护者看，不会发给提单的人）：',
-      `<decision>{"action": "fix 或 skip 或 escalate", "confidence": 0.0, "severity": "P0|P1|P2|P3", "suspected_files": ["要改的代码的相对路径"], "hypothesis": "根因：哪段代码在什么情况下出错", "reason": "为什么这样归类，写给没看代码的人"${buttons.length ? ', "button": "按钮标识或 none"' : ''}}</decision>`,
+      `<decision>{${DUPLICATE_FIELD(earlier)}"action": "fix 或 skip 或 escalate", "confidence": 0.0, "severity": "P0|P1|P2|P3", "suspected_files": ["要改的代码的相对路径"], "hypothesis": "根因：哪段代码在什么情况下出错", "reason": "为什么这样归类，写给没看代码的人"${buttons.length ? ', "button": "按钮标识或 none"' : ''}}</decision>`,
       buttons.length ? '<reply>写给提单人的说明，button 为 none 时留空</reply>' : ''
     ],
     en: [
@@ -182,8 +194,9 @@ function decideTicketPrompt(ticket: StoredTicket, buttons: TicketButton[], repo:
       '',
       ticketText(ticket),
       commits ? `\n## Recent commits on the default branch ${repo.default_branch}\n${commits}` : '',
+      ...duplicateSection('ticket', earlier),
       '',
-      '## First decide how to handle it (action)',
+      earlier ? '## Then decide how to handle it (action)' : '## First decide how to handle it (action)',
       '- fix: it really is a bug in this repository’s code; you can trace it to specific code, and a code change would solve it',
       '- skip: no code change is needed. For example the feature is designed to work that way, the user did or understood something wrong, it has nothing to do with this repository, or the latest code already fixes it',
       '- escalate: there isn’t enough information, or a human needs to decide. For example the steps or symptoms aren’t clear, a suspected config or data problem, it’s really a feature request, a business decision, a change with a large impact, or you aren’t sure',
@@ -193,7 +206,7 @@ function decideTicketPrompt(ticket: StoredTicket, buttons: TicketButton[], repo:
       `Write hypothesis${buttons.length ? ', reason and reply' : ' and reason'} in English.`,
       `confidence is how sure you are that you chose the right ${buttons.length ? 'action and button' : 'action'}, from 0 to 1; below 0.6 goes to a human. It isn’t how sure you are of the root cause: when a ticket really doesn’t say enough to decide, escalate is a choice you can be very sure of.`,
       'End your reply with your conclusion in this format (hypothesis and reason are for the maintainers and aren’t sent to the person who filed the ticket):',
-      `<decision>{"action": "fix or skip or escalate", "confidence": 0.0, "severity": "P0|P1|P2|P3", "suspected_files": ["relative path of the code to change"], "hypothesis": "Root cause: which code fails under what conditions", "reason": "Why you classified it this way, written for someone who hasn’t read the code"${buttons.length ? ', "button": "button id or none"' : ''}}</decision>`,
+      `<decision>{${DUPLICATE_FIELD(earlier)}"action": "fix or skip or escalate", "confidence": 0.0, "severity": "P0|P1|P2|P3", "suspected_files": ["relative path of the code to change"], "hypothesis": "Root cause: which code fails under what conditions", "reason": "Why you classified it this way, written for someone who hasn’t read the code"${buttons.length ? ', "button": "button id or none"' : ''}}</decision>`,
       buttons.length ? '<reply>the explanation for the person who filed the ticket; leave it empty when button is none</reply>' : ''
     ]
   }).filter(Boolean).join('\n')
@@ -210,6 +223,7 @@ async function engineDecide(inc: Incident, repo: Repo, promptFor: (commits: stri
     log(L({ zh: `[triage] 拉取 ${repo.name} 最新代码…`, en: `[triage] Fetching the latest code of ${repo.name}…` }))
     cache = await git.ensureCache(repo, repoToken(repo))
     wt = await git.createSnapshot(repo, cache, inc.id)
+    noteCodeChecked(inc.id, await git.headSha(wt))
     const commits = await git.recentCommits(cache, repo.default_branch, 15)
     log(L({ zh: `[triage] 调用 ${engineLabel(engine)} 阅读代码并判断…`, en: `[triage] ${engineLabel(engine)} is reading the code to decide…` }))
     const r = await runFix(engine, {
@@ -327,17 +341,29 @@ export async function triage(inc: Incident): Promise<void> {
     ]
   }).join('\n\n')
 
+  // Jev 的上下文只有 32k，而且每个事件是一个选项，少放一些
+  const earlier = provider === 'jev' ? earlierText(inc, earlierEvents(inc, repo.id).slice(0, 12), 8000) : earlierText(inc, earlierEvents(inc, repo.id))
   let decision: Decision
   try {
     const about = content ? 'ticket' : issue ? 'issue' : 'error'
-    decision = provider === 'engine' ? await engineDecide(inc, repo, commits => content ? decideTicketPrompt(content, buttons, repo, commits)
-      : issue ? decideIssuePrompt(issue, repo, commits) : decidePrompt(inc, repo, events, commits))
-      : provider === 'jev' ? await jevDecide(context, about) : await llmDecide(context, about)
+    const withEarlier = [context, earlier.text].filter(Boolean).join('\n\n')
+    decision = provider === 'engine' ? await engineDecide(inc, repo, commits => content ? decideTicketPrompt(content, buttons, repo, commits, earlier.text)
+      : issue ? decideIssuePrompt(issue, repo, commits, earlier.text) : decidePrompt(inc, repo, events, commits, earlier.text))
+      : provider === 'jev' ? await jevDecide(withEarlier, about, earlier.shown) : await llmDecide(withEarlier, about, earlier.shown.length > 0)
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e)
     return finish(inc, 'escalated', L({ zh: `决策模型调用失败: ${msg}`, en: `The triage model call failed: ${msg}` }))
   }
   if (ticket && restartIfChanged(inc.id, events[0]?.id)) return
+  if (decision.duplicate_of) {
+    const same = earlier.shown.find(e => decision.duplicate_of!.includes(e.inc.id))
+    // 正在处理的，认出来了就排除，哪怕 action 填得对不上；其余的 action 不是 skip，就是认出来了但还要接着处理
+    if (decision.action === 'skip' || same?.standing === 'active') {
+      const checked = checkDuplicate(inc, ticket, { ...decision, action: 'skip' }, same, !!issue)
+      if (!checked) return
+      decision = checked
+    } else decision = { ...decision, duplicate_of: undefined }
+  }
   const wanted = decision.action
   // 工单的「不用改」会直接回复给提单的人，把握不够时和「要修」一样转人工
   if (decision.confidence < 0.6 && (decision.action === 'fix' || (ticket && decision.action === 'skip'))) {
@@ -360,13 +386,53 @@ export async function triage(inc: Incident): Promise<void> {
   return finish(inc, 'escalated', decision.reason, decision)
 }
 
+// AI 认为和之前的某个事件（seen，编号对不上时为空）重复：核实之后排除当前这个，处理完了返回 null。
+// 工单对应的事件已经了结时返回结论，由调用方接着选按钮回复
+function checkDuplicate(inc: Incident, ticket: Ticket | null, decision: Decision, seen: Earlier | undefined, isIssue: boolean): Decision | null {
+  if (!seen || seen.standing === 'failed') {
+    const why = seen ? L({ zh: `AI 认为它和「${seen.inc.title}」重复，但那个没有修成，不能当作已经处理`, en: `The AI thinks it duplicates “${seen.inc.title}”, but the fix for that one failed, so it can’t count as handled` })
+      : L({ zh: 'AI 认为它和之前的事件重复，但没有说清是哪一个', en: 'The AI thinks it duplicates an earlier event but didn’t say which one' })
+    // Issue 的理由会公开，只写到这里
+    finish(inc, 'escalated', isIssue ? L({ zh: '可能和已有的问题重复，请人工确认', en: 'Possibly a duplicate of an existing problem. A human needs to confirm.' }) : `${why}${L({ zh: '，请人工确认。', en: '. A human needs to confirm. ' })}${decision.reason}`,
+      { ...decision, action: 'escalate', duplicate_of: undefined })
+    return null
+  }
+  // 分诊要几分钟，原来的事件可能已经变了：删掉了、修复失败了、反过来认作和当前这个重复；
+  // 工单怎么回复还要看它了结没有。这些都要按新情况重新判断
+  const cur = getIncident(seen.inc.id)
+  const root = cur && originalOf(cur)
+  const current = root && root.id !== inc.id ? standingOf(root) : null
+  if (!root || !current || current.standing === 'failed' || (ticket && isOpen(root) !== isOpen(seen.inc))) {
+    restart(inc.id, L({ zh: '分诊期间，和它重复的事件有了变化，重新分诊', en: 'The event it duplicates changed during triage; triaging again' }))
+    return null
+  }
+  const same = L({ zh: `和之前的「${root.title}」是同一个问题（${current.state}）。`, en: `Same problem as the earlier “${root.title}” (${current.state}). ` })
+  const checked = { ...decision, duplicate_of: root.id, reason: same + decision.reason }
+  if (decision.confidence < 0.6) {
+    finish(inc, 'escalated', L({ zh: `AI 觉得可能重复，但置信度只有 ${decision.confidence}，请人工确认。`, en: `The AI thinks it may be a duplicate, but its confidence is only ${decision.confidence}. A human needs to confirm. ` }) + checked.reason,
+      { ...checked, action: 'escalate' })
+    return null
+  }
+  audit(root.id, 'duplicate_found', { id: inc.id, title: inc.title })
+  // 原来的事件已经有结论的工单，照常选按钮回复
+  if (ticket && !isOpen(root)) return checked
+  // 还没有结论的先等着，提单的人要等到结果才有回复（见 tickets.ts 的 resumeLinked）
+  if (ticket) setTicketState(ticket.id, 'linked')
+  finish(inc, 'skipped', checked.reason, { ...checked, button: undefined, reply: undefined })
+  return null
+}
+
+function restart(id: string, note: string): void {
+  updateIncident(id, { status: 'received', updated_at: now() })
+  audit(id, 'triage_restarted', { note })
+  const fresh = getIncident(id)
+  if (fresh) emitIncident(fresh)
+}
+
 // 分诊要几分钟，这期间工单内容有更新的话，结论是按旧内容下的，重新分诊
 function restartIfChanged(id: string, eventId: string | undefined): boolean {
   if (eventsForIncident(id, 1)[0]?.id === eventId) return false
-  updateIncident(id, { status: 'received', updated_at: now() })
-  audit(id, 'triage_restarted', { note: L({ zh: '分诊期间工单内容有更新，重新分诊', en: 'The ticket changed during triage; triaging again' }) })
-  const fresh = getIncident(id)
-  if (fresh) emitIncident(fresh)
+  restart(id, L({ zh: '分诊期间工单内容有更新，重新分诊', en: 'The ticket changed during triage; triaging again' }))
   return true
 }
 

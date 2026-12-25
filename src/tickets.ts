@@ -2,7 +2,7 @@ import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import {
   audit, auditForIncident, cancelClicks, clicksForTicket, costToday, eventsForIncident, findTicket, getIncident, getRepo, getSetting,
-  getSource, getTicket, insertClick, insertEvent, insertIncident, pushedDirectly, saveTicket, setTicketState, ticketForIncident,
+  getSource, getTicket, insertClick, insertEvent, insertIncident, isOpen, originalOf, pushedDirectly, saveTicket, setTicketState, ticketForIncident,
   ticketsByState, updateClick, updateIncident
 } from './db.js'
 import { clearRunLog, emitIncident } from './bus.js'
@@ -38,7 +38,8 @@ const RUNNING: IncidentStatus[] = ['received', 'triaging', 'queued', ...ACTIVE_S
 const running = (inc: Incident, t: Ticket) =>
   RUNNING.includes(inc.status) || t.state === 'picking' || (inc.status === 'pushed' && !pushedDirectly(inc.id))
 
-// 一张工单对应一个事件，不和相似的合并：合并了就会有人永远等不到回复
+// 一张工单对应一个事件，不和相似的合并：合并了就会有人永远等不到回复。
+// 分诊的 AI 认出和之前的事件重复时，不再修一遍，但还是等那边有结果之后单独回复（见 resumeLinked）
 export function ingestTicket(source: Source, item: LogItem): IngestResult {
   const it = item.ticket!
   const at = now()
@@ -122,6 +123,29 @@ export function ticketMerged(inc: Incident, t: Ticket): boolean {
   return has('pr_merged') || (has('status_pushed') && pushedDirectly(inc.id))
 }
 
+// 工单事件：记下 AI 读代码时主分支在哪个提交，「代码已经修好、等发布」这类结论要靠它对上发布
+export function noteCodeChecked(incidentId: string, commit: string): void {
+  if (ticketForIncident(incidentId)) audit(incidentId, 'code_checked', { commit })
+}
+
+// 随回调发出去的依据。commit：这一轮的改动在主分支上的提交；
+// checked_commit：没有合并改动时，AI 下结论前读的主分支提交。人自己点的按钮不一定和 AI 看的是同一份代码，不带
+function evidenceFor(inc: Incident, t: Ticket, byAi: boolean) {
+  const rows = auditForIncident(inc.id).filter(a => a.created_at >= t.round_at)
+  const commitOf = (...kinds: string[]) => {
+    const row = rows.filter(a => kinds.includes(a.kind)).pop()
+    return row ? String((JSON.parse(row.detail) as { commit?: string }).commit ?? '') : ''
+  }
+  const merged = ticketMerged(inc, t)
+  // 开了 PR 的以平台给的合并提交为准：压缩、变基合并后，AI 原来的提交不在主分支上
+  const commit = !merged ? '' : inc.pr_url ? commitOf('pr_merged') : commitOf('rebased', 'change_summary')
+  const checked = !merged && byAi ? commitOf('code_checked') : ''
+  return {
+    merged, ...(inc.pr_url ? { pr_url: inc.pr_url } : {}), ...(commit ? { commit } : {}),
+    ...(checked ? { checked_commit: checked } : {})
+  }
+}
+
 // ---------- 处理到头，AI 选按钮 ----------
 
 export type Exit =
@@ -150,8 +174,8 @@ export const buttonList = (buttons: TicketButton[]) => buttons.map(b => L({
 
 // 写给提单人的说明怎么写，分诊和单独选按钮时共用
 export const REPLY_RULES = () => L({
-  zh: '写给提单的人看，他不懂代码：用一两段话说清结论，以及他接下来要不要做什么。不要写文件路径、代码细节、服务器和内部系统的信息、账号或密钥，也不要承诺上线时间',
-  en: 'Write it for the person who filed the ticket, who doesn’t read code: in a paragraph or two, say what the conclusion is and whether they need to do anything next. Leave out file paths, code details, information about servers or internal systems, accounts and secrets, and don’t promise a release date'
+  zh: '写给提单的人看，他不懂代码：用一两段话说清结论，以及他接下来要不要做什么。不要写文件路径、代码细节、服务器和内部系统的信息、账号或密钥，不要提到别人反馈过的内容，也不要承诺上线时间',
+  en: 'Write it for the person who filed the ticket, who doesn’t read code: in a paragraph or two, say what the conclusion is and whether they need to do anything next. Leave out file paths, code details, information about servers or internal systems, accounts and secrets, and anything other people reported, and don’t promise a release date'
 })
 
 interface Answer { button: string; confidence: number; reply: string; why: string }
@@ -299,15 +323,14 @@ export function pressTicket(incidentId: string, buttonId: string, text: string, 
   cancelClicks(t.id)
   const id = uid('cb')
   const at = now()
-  const merged = ticketMerged(inc, t)
-  const lastCommit = auditForIncident(inc.id).filter(a => (a.kind === 'rebased' || a.kind === 'change_summary') && a.created_at >= t.round_at).pop()
-  const commit = merged && !inc.pr_url && lastCommit ? String((JSON.parse(lastCommit.detail) as { commit?: string }).commit ?? '') : ''
+  // 人照着 AI 选的确认，结论还是 AI 看代码得出的
+  const byAi = actor === 'ai' || (t.state === 'confirm' && t.pick?.button === b.id)
   text = text.slice(0, REPLY_MAX)
   insertClick({
     id, ticket_id: t.id, button: b.id, name: b.name, text, actor, status: 'sending', attempts: 0, next_at: at, error: '', created_at: at, delivered_at: null,
     body: JSON.stringify({
       delivery_id: id, event_id: t.external_id, action: b.id, by: actor, text, incident_id: inc.id, at,
-      evidence: { merged, ...(inc.pr_url ? { pr_url: inc.pr_url } : {}), ...(commit ? { commit } : {}) }
+      evidence: evidenceFor(inc, t, byAi)
     })
   })
   setTicketState(t.id, '')
@@ -334,6 +357,23 @@ export function resendClick(incidentId: string): boolean {
   emit(incidentId)
   sendDueClicks()
   return true
+}
+
+// ---------- 和之前的事件重复的 ----------
+
+// 原来的事件有结果了（修好、不用改、没修成），或者被删掉了：重新分诊。
+// AI 会对着最新代码核实：已经修好的选按钮回复，没修成的接着处理
+export function resumeLinked(): void {
+  for (const t of ticketsByState('linked')) {
+    const inc = getIncident(t.incident_id)
+    const root = inc && originalOf(inc)
+    if (inc && root && root.id !== inc.id && isOpen(root)) continue
+    setTicketState(t.id, '')
+    if (inc?.status !== 'skipped') continue
+    updateIncident(inc.id, { status: 'received', updated_at: now() })
+    audit(inc.id, 'triage_restarted', { note: L({ zh: '和它重复的事件有结果了，重新分诊', en: 'The event it duplicates has a result; triaging again' }) })
+    emit(inc.id)
+  }
 }
 
 // ---------- 改动合并之后 ----------

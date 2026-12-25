@@ -270,9 +270,12 @@ export default {
   '要人确认': 'Needs confirmation',
   'AI 选好、写好说明，你确认后才回调。': 'The AI chooses and writes the explanation; it’s sent once you confirm.',
   '添加按钮': 'Add button',
+  '已修好，待发布': 'Fixed, not released',
   '不是 Bug': 'Not a bug',
   '退回补充': 'Needs info',
   '问题已经通过改代码解决时选。说明修了什么、对用户有什么影响': 'Choose this when a code change solved the problem. Say what was fixed and how it affects the user',
+  '工单说的问题确实存在过，但最新代码里已经修好、只差发布时选。要能指出是哪段代码修好的；功能本来就是这样设计的不算':
+    'Choose this when the problem in the ticket was real but the latest code already fixes it and only a release is missing. You must be able to point to the code that fixes it; a feature that works as designed doesn’t count',
   '功能符合预期、不用改代码时选。说明原因，并告诉用户正确的用法': 'Choose this when the feature works as intended and no code change is needed. Explain why, and tell the user how to use it',
   '信息不足、没法判断时选。列出还需要用户补充什么': 'Choose this when there isn’t enough information to decide. List what the user still needs to provide',
   '还没填回调地址，点了按钮也通知不到对方。': 'There’s no callback URL yet, so pressing a button can’t notify the other side.',

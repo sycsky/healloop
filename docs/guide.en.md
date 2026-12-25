@@ -80,7 +80,7 @@ POST to the log source's ingest URL with the header `X-Signature: sha256=<HMAC-S
 | `actions` | Optional button IDs that limit which buttons this ticket can use |
 | Anything else | Passed to the AI as it is |
 
-Each `id` becomes one incident, and similar tickets are never merged. When the same `id` comes in again:
+Each `id` becomes one incident, and every ticket gets its own answer. If it duplicates another incident, the problem isn't fixed twice; see [Duplicate reports from different sources](#duplicate-reports-from-different-sources). When the same `id` comes in again:
 
 - If the content changed, the ticket is handled again. So after "Needs info", just send the ticket again once the user has added what was missing.
 - If nothing changed, it's ignored. If the last result was delivered longer ago than the dedup window (300s by default), the ticket counts as reopened and is handled again.
@@ -121,17 +121,17 @@ When a button is pressed, healloop POSTs to the callback URL set in the log sour
   "text": "Checkout failed for orders without a coupon. It's fixed and takes effect with the next release.",
   "incident_id": "inc_…",
   "at": "2026-01-02T03:04:05.000Z",
-  "evidence": { "merged": true, "pr_url": "https://github.com/acme/shop/pull/87" }
+  "evidence": { "merged": true, "pr_url": "https://github.com/acme/shop/pull/87", "commit": "3f2a…" }
 }
 ```
 
 - The `X-Signature` header uses the same secret and algorithm as the tickets you send. Check it before doing anything.
 - `by` is `ai` or `human`, whoever pressed the button. `text` is the explanation for the person who filed the ticket and can be empty.
-- `evidence` backs up the result: `merged` says whether the change is in the default branch, with `pr_url` if there was a PR or `commit` for a direct push.
+- `evidence` backs up the result: `merged` says whether the change is in the default branch. If it is, `commit` is the commit on that branch (also after a squash or rebase merge), and `pr_url` is there if there was a PR. If nothing was merged and the conclusion is the AI's, `checked_commit` is the latest commit on the default branch when the AI read the code.
 - Return a 2xx within 10 seconds to confirm you got it. If the endpoint can't be reached, times out or returns a 5xx, 408, 425 or 429, healloop tries 8 times over about two hours. Any other status, redirects included, isn't retried.
 - If a callback isn't delivered, you get a chat notification. Fix the cause, then press "Send again" on the incident page.
 - The same callback can arrive more than once, so use `delivery_id` to ignore repeats. Pressing another button cancels an earlier callback that hasn't been delivered.
-- Merged doesn't mean released. Map "Fixed" to something like "Fixed, awaiting release" first.
+- Merged doesn't mean released. Map "Fixed" to something like "Fixed, awaiting release" first. After a successful release, check that it contains the change with `git merge-base --is-ancestor <commit> <released commit>` or your code host's compare API, then tell the user. "Fixed, not released" works the same way with `checked_commit`.
 
 ### How repeated errors are merged
 
@@ -144,6 +144,23 @@ Errors with the same service, message (numbers, UUIDs and long hex strings ignor
 | Resolved, skipped, pushed straight to the main branch | A new incident after the dedup window (300s by default) |
 
 An incident must be closed after its PR is merged for a recurrence to open a new one: configure the [merge webhook](#closing-incidents-when-a-pr-is-merged) or close it by hand. Close it by hand too if the PR is rejected.
+
+### Duplicate reports from different sources
+
+A user may file a ticket before the log reports the same problem. The wording differs, so the rule above can't merge them. During triage the AI also sees earlier incidents for the same repository, from every log source, and decides whether this is the same problem. It sees up to 30: unsettled ones first, then those active in the last 30 days. With Jev the limit is 12.
+
+| Earlier incident | What happens to this one |
+|---|---|
+| Being triaged or fixed, waiting for approval or an answer, PR or branch awaiting merge | Excluded |
+| Fixed and merged, judged to need no change, skipped or closed by a human | Checked against the latest code: excluded if the conclusion still holds, handled as usual if the problem is still there |
+| Needs a human, nobody fixing it | Handled as usual if this one has enough information to fix right away; otherwise excluded |
+| Fix failed | Handled as usual |
+
+- Only a coding engine can check the latest code during triage. An LLM or Jev can't see the code and goes by when the change was merged.
+- An excluded incident shows "Duplicate, excluded" and links to the original. The same error keeps merging into it until the original is settled. If the AI got it wrong, "Let AI fix it" handles it on its own.
+- When the AI isn't confident enough, the incident isn't excluded; it goes to a human.
+- An excluded ticket isn't answered right away. Once the original has a result, the AI checks again and answers with a button. If the original fix failed, the ticket is handled as usual.
+- On an excluded GitHub issue, the comment only says that it duplicates another problem, without any of that problem's content. Close the issue yourself once the original is fixed.
 
 ### Closing incidents when a PR is merged
 
@@ -172,6 +189,8 @@ A token written as `username:token` is used as-is for git (for hosts like Gitee 
 ### Triage
 
 An OpenAI-compatible model or the Jev decision model chooses fix / skip / escalate. Without one, every incident is escalated and you can start a fix by hand.
+
+Triage also looks at earlier incidents for the same repository and excludes duplicates of them; see [Duplicate reports from different sources](#duplicate-reports-from-different-sources).
 
 ### Coding engines
 

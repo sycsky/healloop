@@ -122,7 +122,12 @@ const lastDetail = (inc: Incident, kind: string): Record<string, any> | null => 
 // 系统出错、额度用完等说明里可能有服务器路径和内部信息，不往公开的 Issue 里写；太长截断，疑似带密钥的不写
 function publicReason(inc: Incident): string {
   const row = auditForIncident(inc.id).filter(a => a.kind === `triage_${inc.status}` || a.kind === `status_${inc.status}`).pop()
-  const d = row?.kind.startsWith('triage_') ? JSON.parse(row.detail) as { reason?: string; decision?: unknown } : null
+  const d = row?.kind.startsWith('triage_') ? JSON.parse(row.detail) as { reason?: string; decision?: { duplicate_of?: string } } : null
+  // 理由里有别的事件的标题，可能来自内部日志或别人的工单
+  if (d?.decision?.duplicate_of) {
+    return inc.status === 'skipped' ? L({ zh: '和另一个已经收到的问题重复。', en: 'It duplicates another problem that has already been reported.' })
+      : L({ zh: '可能和另一个已经收到的问题重复。', en: 'It may duplicate another problem that has already been reported.' })
+  }
   const r = d?.decision ? String(d.reason ?? '').replace(/\s+/g, ' ').trim() : ''
   if (!r || scanSecrets(r).length) return ''
   return r.length > 500 ? `${r.slice(0, 500)}…` : r

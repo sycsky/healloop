@@ -45,8 +45,9 @@ export interface SourceDetail extends SourceView { events: SourceEvent[] }
 // 工单日志源上配的按钮：处理到头时 AI 从里面选一个，回调通知业务系统
 export interface TicketButton { id: string; name: string; hint: string; merged: boolean; confirm: boolean }
 
-// picking：AI 正在选；choose：AI 没选出来，等人选；confirm：AI 选好了，等人确认；undelivered：回调没送达
-export type TicketState = '' | 'picking' | 'choose' | 'confirm' | 'undelivered'
+// picking：AI 正在选；choose：AI 没选出来，等人选；confirm：AI 选好了，等人确认；undelivered：回调没送达；
+// linked：和之前的事件重复，等那边有结果再回复
+export type TicketState = '' | 'picking' | 'choose' | 'confirm' | 'undelivered' | 'linked'
 
 // 点下的一次按钮，也是发给业务系统的一次回调
 export interface TicketClick {
@@ -73,6 +74,8 @@ export interface TicketView {
 export interface Decision {
   action: string; confidence: number; severity: string
   suspected_files: string[]; hypothesis: string; reason: string
+  // 和之前的哪个事件是同一个问题
+  duplicate_of?: string
 }
 
 export interface Incident {

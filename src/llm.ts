@@ -1,5 +1,6 @@
 import { getSetting } from './db.js'
 import { L } from './i18n.js'
+import { duplicateRules } from './earlier.js'
 import { ISSUE_TYPES, type Decision, type IssueType } from './types.js'
 
 export function llmConfigured(): boolean {
@@ -78,11 +79,17 @@ reply: when you choose a button, write it for the person who filed the ticket, w
 confidence is how sure you are that you chose the right action and button; below 0.6 goes to a human. It isn’t how sure you are of the root cause: when there really isn’t enough information, escalate is a choice you can be very sure of.`
 }
 
+const DUPLICATE_FIELD = () => L({
+  zh: '输出的 JSON 里再加一个字段：{"duplicate_of":"重复的那个事件的编号或 none"}',
+  en: 'Add one more field to the JSON you output: {"duplicate_of":"ID of the event it duplicates, or none"}'
+})
+
 // 判断的是什么：线上报错、GitHub Issue 还是工单
 export type DecideAbout = 'error' | 'issue' | 'ticket'
 const SYSTEMS = { error: SYSTEM, issue: ISSUE_SYSTEM, ticket: TICKET_SYSTEM }
 
-export async function llmDecide(context: string, about: DecideAbout = 'error'): Promise<Decision> {
+// earlier：context 里带了之前的事件，要判断是不是重复
+export async function llmDecide(context: string, about: DecideAbout = 'error', earlier = false): Promise<Decision> {
   const base = getSetting('llm_base_url').replace(/\/+$/, '')
   const key = getSetting('llm_api_key')
   const model = getSetting('llm_model')
@@ -90,7 +97,7 @@ export async function llmDecide(context: string, about: DecideAbout = 'error'): 
     model,
     temperature: 0,
     messages: [
-      { role: 'system', content: L(SYSTEMS[about]) },
+      { role: 'system', content: earlier ? `${L(SYSTEMS[about])}\n\n${duplicateRules(about, false)}\n${DUPLICATE_FIELD()}` : L(SYSTEMS[about]) },
       { role: 'user', content: context }
     ],
     response_format: { type: 'json_object' }
@@ -126,6 +133,7 @@ export function parseDecision(content: string): Decision {
     raw = JSON.parse(m[0])
   }
   const action = ['fix', 'skip', 'escalate'].includes(raw.action) ? raw.action : 'escalate'
+  const duplicate = typeof raw.duplicate_of === 'string' ? raw.duplicate_of.trim() : ''
   return {
     action,
     confidence: typeof raw.confidence === 'number' ? Math.max(0, Math.min(1, raw.confidence)) : 0,
@@ -135,6 +143,7 @@ export function parseDecision(content: string): Decision {
     reason: String(raw.reason ?? ''),
     ...((ISSUE_TYPES as string[]).includes(raw.issue_type) ? { issue_type: raw.issue_type as IssueType } : {}),
     ...(typeof raw.button === 'string' ? { button: raw.button.trim() || 'none' } : {}),
-    ...(typeof raw.reply === 'string' && raw.reply.trim() ? { reply: raw.reply } : {})
+    ...(typeof raw.reply === 'string' && raw.reply.trim() ? { reply: raw.reply } : {}),
+    ...(duplicate && duplicate.toLowerCase() !== 'none' ? { duplicate_of: duplicate } : {})
   }
 }

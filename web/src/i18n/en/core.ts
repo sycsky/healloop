@@ -63,6 +63,7 @@ export default {
   '分诊：代码缺陷，建议修复': 'Triage: code bug, fix suggested',
   '分诊：转人工': 'Triage: escalated',
   '分诊：跳过': 'Triage: skipped',
+  '分诊：重复，已排除': 'Triage: duplicate, excluded',
   '分诊：仅通知，不修复': 'Triage: notify only, no fix',
   '手动触发修复': 'Fix started by hand',
   '在群消息里确认修复': 'Fix approved from chat',

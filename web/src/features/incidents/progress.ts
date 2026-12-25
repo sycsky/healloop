@@ -13,6 +13,7 @@ export interface RowProgress { step: number; label: string; tone: Tone | 'done' 
 export function rowProgress(inc: IncidentListItem): RowProgress {
   const reached = STEP_OF[inc.stage] ?? 3
   if (inc.ticket?.state === 'picking') return { step: 6, label: t('AI 正在选按钮'), tone: 'accent' }
+  if (inc.ticket?.state === 'linked') return { step: 2, label: t('重复，等原事件的结果'), tone: 'accent' }
   // 工单处理完了，说明是怎么回复的、对方收到没有
   if (inc.ticket?.clicked && ['', 'undelivered'].includes(inc.ticket.state) && ['skipped', 'resolved', 'pushed'].includes(inc.status)) {
     const { clicked: name, delivered, state } = inc.ticket
@@ -38,7 +39,7 @@ export function rowProgress(inc: IncidentListItem): RowProgress {
     case 'failed': return inc.run ? { step: reached, label: t('{step}失败', { step: STEP_NAME[reached] }), tone: 'bad' } : { step: 2, label: t('失败'), tone: 'bad' }
     case 'escalated': return inc.run ? { step: reached, label: t('修复后转人工'), tone: 'warn' } : { step: 2, label: t('分诊转人工'), tone: 'warn' }
     case 'resolved': return inc.run?.status === 'success' ? { step: 6, label: t('已解决'), tone: 'muted' } : { step: inc.run ? reached : 2, label: t('已关闭'), tone: 'muted' }
-    case 'skipped': return { step: inc.run ? reached : 2, label: t('已跳过'), tone: 'muted' }
+    case 'skipped': return { step: inc.run ? reached : 2, label: inc.decision?.duplicate_of ? t('重复，已排除') : t('已跳过'), tone: 'muted' }
     case 'notified': return { step: 2, label: t('仅通知'), tone: 'muted' }
     default: return { step: 1, label: inc.status, tone: 'muted' }
   }

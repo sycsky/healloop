@@ -66,7 +66,7 @@ function stopReason(inc: Incident, audit: AuditRow[], run: Run | undefined, tick
       return ticket?.state && text === inc.decision?.reason ? null : { tone: 'warn', title: t('需要人工处理'), text: tServer(text) }
     }
     // 工单已经回复过的，看上面的回复卡
-    case 'skipped': return replied ? null : { tone: 'muted', title: ticket ? t('没有改代码') : t('已跳过'), text: tServer(last(['status_skipped', 'triage_skipped'])) }
+    case 'skipped': return replied ? null : { tone: 'muted', title: inc.decision?.duplicate_of ? t('和之前的事件重复，已排除') : ticket ? t('没有改代码') : t('已跳过'), text: tServer(last(['status_skipped', 'triage_skipped'])) }
     case 'notified': return { tone: 'muted', title: t('只发了通知，没有自动修复'), text: tServer(last(['status_notified', 'triage_notified'])) }
     default: return null
   }

@@ -13,7 +13,7 @@ import { runVerify } from './verify.js'
 import { upgrading } from './upgrade.js'
 import { closingRef, FORGE_LABEL, forgeOf, openPullRequest, prNoun, repoToken } from './forge.js'
 import { ISSUE_CAUTION, storedIssue, ticketText } from './sources.js'
-import { chooseButton, holdTicket, onTicketMerged, pressTicket, releaseTicket, ticketButtons, ticketContent, type Choice } from './tickets.js'
+import { chooseButton, holdTicket, noteCodeChecked, onTicketMerged, pressTicket, releaseTicket, resumeLinked, ticketButtons, ticketContent, type Choice } from './tickets.js'
 import { triage, matchRepo } from './triage.js'
 import { materializeSkills } from './skills.js'
 import { execShell, now as ts, scanSecrets, tail, uid } from './util.js'
@@ -76,6 +76,7 @@ async function tick(): Promise<void> {
   try {
     if (getSetting('kill_switch') === '1' || upgrading()) return
     const max = Math.max(1, Number(getSetting('max_concurrent')) || 2)
+    resumeLinked()
     // 编码引擎分诊要读代码，一次可能几分钟，和修复一样放到后台并发跑，不卡住主循环
     for (const inc of claimByStatus('received', 'triaging', Math.max(0, max - triaging))) {
       triaging++
@@ -548,6 +549,7 @@ async function processFix(inc: Incident): Promise<void> {
       const created = await git.createWorktree(repo, cache, inc.id)
       wt = created.path
       branch = created.branch
+      noteCodeChecked(inc.id, await git.headSha(wt))
       git.addExclude(cache, excludes(repo))
       materializeSkills(wt, repo, skillsDir(engine))
       updateRun(run.id, { worktree: wt })
@@ -626,6 +628,7 @@ async function processFix(inc: Incident): Promise<void> {
           log(L({ zh: `[recover] git 基线被破坏，重建 worktree 重新修复（第 ${attempt} 轮）`, en: `[recover] The git baseline is broken; recreating the worktree and fixing again (round ${attempt})` }))
           const rc = await git.createWorktree(repo, cache, inc.id)
           wt = rc.path
+          noteCodeChecked(inc.id, await git.headSha(wt))
           git.addExclude(cache, excludes(repo))
           materializeSkills(wt, repo, skillsDir(engine))
           updateRun(run.id, { worktree: wt })

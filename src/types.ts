@@ -90,6 +90,8 @@ export interface Decision {
   // 工单：不用改代码或信息不足时，AI 选的按钮（none 表示都不合适）和写给提单人的说明
   button?: string
   reply?: string
+  // 和之前的哪个事件是同一个问题。跳过时填了它，就是因为重复才排除的
+  duplicate_of?: string
 }
 
 // error：线上报错进来的；task：人或 AI 助手提的需求，跳过分诊直接排队，做完总是开 PR
@@ -130,8 +132,8 @@ export interface TicketButton {
 }
 
 // picking：改动已合并，AI 正在选按钮；choose：AI 没有选出来，等人点；confirm：AI 选好了，等人确认；
-// undelivered：点过了，但回调一直没送达。空串表示现在不需要人管
-export type TicketState = '' | 'picking' | 'choose' | 'confirm' | 'undelivered'
+// undelivered：点过了，但回调一直没送达；linked：和之前的事件是同一个问题，等那边有结果再回复。空串表示现在不需要人管
+export type TicketState = '' | 'picking' | 'choose' | 'confirm' | 'undelivered' | 'linked'
 
 export interface Ticket {
   id: string

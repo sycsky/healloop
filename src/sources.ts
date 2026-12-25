@@ -489,11 +489,13 @@ export interface TicketOptions {
 export const TICKET_BUTTONS = (): TicketButton[] => L({
   zh: [
     { id: 'fixed', name: '已修复', hint: '问题已经通过改代码解决时选。说明修了什么、对用户有什么影响', merged: true, confirm: false },
+    { id: 'already_fixed', name: '已修好，待发布', hint: '工单说的问题确实存在过，但最新代码里已经修好、只差发布时选。要能指出是哪段代码修好的；功能本来就是这样设计的不算', merged: false, confirm: false },
     { id: 'not_bug', name: '不是 Bug', hint: '功能符合预期、不用改代码时选。说明原因，并告诉用户正确的用法', merged: false, confirm: true },
     { id: 'need_info', name: '退回补充', hint: '信息不足、没法判断时选。列出还需要用户补充什么', merged: false, confirm: false }
   ],
   en: [
     { id: 'fixed', name: 'Fixed', hint: 'Choose this when a code change solved the problem. Say what was fixed and how it affects the user', merged: true, confirm: false },
+    { id: 'already_fixed', name: 'Fixed, not released', hint: 'Choose this when the problem in the ticket was real but the latest code already fixes it and only a release is missing. You must be able to point to the code that fixes it; a feature that works as designed doesn’t count', merged: false, confirm: false },
     { id: 'not_bug', name: 'Not a bug', hint: 'Choose this when the feature works as intended and no code change is needed. Explain why, and tell the user how to use it', merged: false, confirm: true },
     { id: 'need_info', name: 'Needs info', hint: 'Choose this when there isn’t enough information to decide. List what the user still needs to provide', merged: false, confirm: false }
   ]

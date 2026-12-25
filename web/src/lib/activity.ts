@@ -15,9 +15,11 @@ export interface ActivityItem {
 }
 
 interface Detail {
-  note?: string; reason?: string; source?: string; issue?: boolean; url?: string; confirmed?: boolean; decision?: { confidence?: number }
+  note?: string; reason?: string; source?: string; issue?: boolean; url?: string; confirmed?: boolean; decision?: { confidence?: number; duplicate_of?: string }
   // 工单
   ticket?: string; round?: number; name?: string; by?: 'ai' | 'human'; text?: string
+  // 重复的事件
+  id?: string; title?: string
 }
 
 // 后端按内容语言写的说明，两种都认
@@ -47,7 +49,8 @@ export function buildActivity(audit: AuditRow[]): ActivityItem[] {
       case 'issue_sync_failed': item(t('更新 GitHub Issue 失败'), 'bad', note); break
       case 'ticket_updated': item(t('工单内容有更新，不打断处理')); break
       case 'ticket_round': item(t('工单再次发来，第 {n} 轮', { n: d.round ?? 1 }), 'accent'); break
-      case 'triage_restarted': item(t('分诊期间工单有更新，重新分诊')); break
+      case 'triage_restarted': item(t('重新分诊'), 'muted', tServer(note)); break
+      case 'duplicate_found': item(t('又收到同一个问题的反馈，已排除'), 'muted', d.title, d.id ? `#/incidents/${d.id}` : undefined); break
       case 'triage_pending': item(t('分诊：要改代码，等你批准'), 'warn', d.reason); break
       case 'ticket_hold': item(d.name ? t('AI 选了「{name}」，等你确认', { name: d.name }) : t('AI 没有选出按钮，等你来选'), 'warn', tServer(note)); break
       case 'ticket_click': item(t(d.by === 'ai' ? 'AI 点了「{name}」' : '人工点了「{name}」', { name: d.name ?? '' }), 'accent', d.text); break
@@ -75,7 +78,7 @@ export function buildActivity(audit: AuditRow[]): ActivityItem[] {
         break
       }
       case 'triage_escalated': item(t('分诊：转人工'), 'warn', d.reason); break
-      case 'triage_skipped': item(t('分诊：跳过'), 'muted', d.reason); break
+      case 'triage_skipped': item(d.decision?.duplicate_of ? t('分诊：重复，已排除') : t('分诊：跳过'), 'muted', d.reason); break
       case 'triage_notified': item(t('分诊：仅通知，不修复'), 'muted', d.reason); break
       case 'manual_fix': item(t('手动触发修复'), 'accent'); break
       case 'task_created': item(t('提交了需求'), 'accent'); break
@@ -105,8 +108,8 @@ export function buildActivity(audit: AuditRow[]): ActivityItem[] {
       case 'notify_failed': item(t('通知发送失败'), 'bad', note); break
       case 'pr_merged': item(t('PR 已合并'), 'ok'); break
       case 'learn': item(t('从你的修改中总结规范'), 'muted', note); break
-      // 只用来记花费
-      case 'triage_log': case 'ticket_ask': break
+      // 只用来记花费，或者给工单回调当依据
+      case 'triage_log': case 'ticket_ask': case 'code_checked': break
       default: if (!a.kind.startsWith('status_')) item(a.kind)
     }
     prevKind = a.kind

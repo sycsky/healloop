@@ -118,6 +118,7 @@ export function ReplyCard({ inc, ticket, busy, onPress, onResend }: {
 
   const head = ((): { tone: Tone; icon: ReactNode; title: string; sub?: ReactNode; body?: ReactNode } => {
     if (state === 'picking') return { tone: 'accent', icon: <LoaderCircle className="motion-safe:animate-spin" />, title: t('改动已合并，AI 正在选按钮'), sub: t('选好后自动回调，你也可以自己点') }
+    if (state === 'linked') return { tone: 'accent', icon: <Reply />, title: t('和之前的事件重复，等那边有结果'), sub: t('有结果后 AI 会再核对一遍，然后选按钮回复，你也可以自己点') }
     if (state === 'confirm') return { tone: 'warn', icon: <Reply />, title: t('AI 选了「{name}」，等你确认', { name: pickName ?? ticket.pick?.button ?? '' }), body: ticket.pick?.why }
     if (state === 'choose') return { tone: 'warn', icon: <Reply />, title: t('等你选一个按钮回复工单'), body: ticket.pick?.why }
     if (click?.status === 'failed') {
