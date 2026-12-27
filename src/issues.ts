@@ -7,6 +7,7 @@ import { closeIssue, closingRef, commitUrl, forgeOf, parseIssueUrl, repoToken, u
 import { issueDescription, issueOptions, type IssueItem, type LogItem } from './sources.js'
 import { now, scanSecrets, uid } from './util.js'
 import { L } from './i18n.js'
+import { warn } from './term.js'
 import { ACTIVE_STATUSES, SELFTEST_REPO_ID } from './types.js'
 import type { Incident, IncidentStatus, Repo, Source } from './types.js'
 
@@ -241,7 +242,7 @@ async function syncIssue(id: string): Promise<void> {
     }
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e)
-    console.warn(`[healloop] 回写 Issue 失败 ${inc.issue_url}: ${msg}`)
+    warn(`回写 Issue 失败 ${inc.issue_url}: ${msg}`, `Updating the issue failed ${inc.issue_url}: ${msg}`)
     audit(id, 'issue_sync_failed', { note: msg.slice(0, 500) })
   }
 }
@@ -251,7 +252,7 @@ export function initIssueSync(): void {
     if (!inc.issue_url || inc.repo_id === SELFTEST_REPO_ID) return
     // 同一个事件的写回排队做，避免两次同时新建评论
     const next = (chains.get(inc.id) ?? Promise.resolve()).then(() => syncIssue(inc.id))
-      .catch(e => console.warn(`[healloop] 回写 Issue 出错: ${e instanceof Error ? e.message : e}`))
+      .catch(e => warn(`回写 Issue 出错: ${e instanceof Error ? e.message : e}`, `Issue update error: ${e instanceof Error ? e.message : e}`))
     chains.set(inc.id, next)
     void next.finally(() => { if (chains.get(inc.id) === next) chains.delete(inc.id) })
   })

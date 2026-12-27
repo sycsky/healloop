@@ -161,7 +161,9 @@ npm install -g healloop
 healloop
 ```
 
-Open http://127.0.0.1:8787 and sign in with the admin password printed in the terminal.
+The terminal prints a link. Open it in your browser to set an admin password, and you're in. If you forget the password, run `healloop --password` to set a new one.
+
+Installing on a server, or receiving errors from outside services such as Sentry? See [Access from outside](docs/guide.en.md#access-from-outside) and [Running in the background](docs/guide.en.md#running-in-the-background). Don't open the port to the internet directly.
 
 > [!TIP]
 > **Not sure which repo to connect yet? Watch it fix one first.** Pick a coding engine in Settings, then click **Run self-test** on the Overview page. healloop generates a demo project with a bug, sends a simulated production error, and runs the real pipeline: triage → fix → verify → review → push. None of your repositories are touched; it does call your model for real, which costs a little.
@@ -171,7 +173,7 @@ Open http://127.0.0.1:8787 and sign in with the admin password printed in the te
 
 ```bash
 docker run -d --name healloop -p 127.0.0.1:8787:8787 -v healloop-data:/data ghcr.io/sycsky/healloop:latest
-docker logs healloop   # shows the generated admin password on first start
+docker logs healloop   # open the link it prints to set the admin password
 ```
 
 Or use the compose file in the repo:
@@ -181,7 +183,7 @@ git clone https://github.com/sycsky/healloop.git && cd healloop
 docker compose up -d
 ```
 
-Configuration, the database, repository caches and engine logins all live in the `/data` volume. Set `HEALLOOP_PASSWORD` before the first start to choose the admin password.
+Configuration, the database, repository caches and engine logins all live in the `/data` volume. If you forget the password, run `docker exec -it healloop healloop --password`.
 
 </details>
 
@@ -300,7 +302,7 @@ Also: a ⌘K command palette · UI in English, Simplified and Traditional Chines
 - **Logs end up in prompts**: anyone who can reach a webhook can influence the AI. Give log sources an HMAC secret and keep webhook URLs private; for issue sources on public repositories, keep human approval or a trigger label on.
 - **Only connect repositories you trust**: engine configuration in the repo (such as hooks under `.claude/`) and test scripts get executed.
 - **Keep permissions tight**: scope access tokens to the repositories you want fixed, protect the default branch, and use the pull request policy.
-- **Put TLS in front of it**: it listens on localhost by default. If you expose it, put it behind a TLS reverse proxy and use a strong password.
+- **Don't open the port directly**: it listens on localhost by default. To reach it from outside, put it behind HTTPS and preferably let through only the addresses that receive errors. [Example configuration](docs/guide.en.md#access-from-outside)
 
 The full list of boundaries and caveats is in [Full manual · Security](docs/guide.en.md#security).
 
@@ -366,7 +368,7 @@ Detailed configuration, rules and edge cases are in the **[full manual](docs/gui
 | How reproduction is judged, adversarial test limits, AI review, push policies | [Fix pipeline](docs/guide.en.md#fix-pipeline) |
 | Chat notification setup, approving and answering in messages | [Notifications and collaboration](docs/guide.en.md#notifications-and-collaboration) |
 | Learning from your edits, repository skills, postmortems, the AI assistant | [Getting smarter over time](docs/guide.en.md#getting-smarter-over-time) |
-| Docker, self-test, signing in Claude Code, upgrades, environment variables | [Operations](docs/guide.en.md#operations) |
+| Admin password, running in the background, access from outside, Docker, self-test, upgrades, environment variables | [Operations](docs/guide.en.md#operations) |
 
 ## Contributing
 

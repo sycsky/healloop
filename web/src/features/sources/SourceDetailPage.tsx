@@ -8,10 +8,10 @@ import { RowStatus } from '@/components/ui/chip'
 import { CopyField, Field, FormSelect, Input, SaveBar, Switch, Textarea } from '@/components/ui/form'
 import { ConfirmDialog, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/menu'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { useRepos, useSource, useSourceMutation } from '@/lib/queries'
+import { publicBase, useRepos, useSettings, useSource, useSourceMutation } from '@/lib/queries'
 import { dateTime, relativeTime } from '@/lib/time'
-import { cn, errorText } from '@/lib/utils'
-import { t } from '@/i18n'
+import { cn, errorText, isLoopback } from '@/lib/utils'
+import { t, tr } from '@/i18n'
 import { CONN_LABEL, ConnectionStatus, connState, Stepper } from './Connection'
 import { Guide, KindIcon, KINDS, randomHex, repoChoice, repoLabel, TestHint } from './kinds'
 import { issueMapping, issueOptions, IssueOptionsFields, type IssueOptions } from './IssueOptions'
@@ -24,8 +24,6 @@ export const validateSourceSearch = (s: Partial<{ setup: boolean; tab: SourceTab
   setup: s.setup === true,
   ...(TABS.includes(s.tab as SourceTab) ? { tab: s.tab as SourceTab } : {})
 })
-
-export const webhookUrl = (s: Pick<Source, 'token' | 'kind'>) => `${location.origin}/api/webhook/${s.token}`
 
 const verifyLabel = (s: Source) => !s.secret ? t('不校验')
   : s.kind === 'alertmanager' || s.kind === 'otlp' ? t('校验 Bearer 令牌')
@@ -201,6 +199,7 @@ export function SourceDetailPage() {
   const navigate = useNavigate()
   const repos = useRepos().data
   const q = useSource(id, search.setup)
+  const appSettings = useSettings().data
   const s = q.data
   const settings = useSettingsForm(s)
   const [confirm, setConfirm] = useState<'rotate' | 'delete' | null>(null)
@@ -230,7 +229,8 @@ export function SourceDetailPage() {
     )
   }
 
-  const url = webhookUrl(s)
+  const base = publicBase(appSettings)
+  const url = `${base}/api/webhook/${s.token}`
   const state = connState(s)
   const c = CONN_LABEL[state]
   const repoLabel = s.repo_id ? repos?.find(r => r.id === s.repo_id)?.name ?? t('已删除的仓库') : t('按服务名匹配仓库')
@@ -270,6 +270,11 @@ export function SourceDetailPage() {
             <CardHeader title={t('接入地址')} extra={<span className="inline-flex items-center gap-1.5 text-xs text-fg-3"><KeyRound className="size-3.5" />{verifyLabel(s)}</span>} />
             <CopyField value={url} label={t('接入地址')} />
             <p className="m-0 text-xs text-fg-3">{t('地址里带着这个日志源专属的密钥，别贴到公开的地方。泄露了可以在「设置」里更换。')}</p>
+            {isLoopback(new URL(base).hostname) && (
+              <p className="m-0 text-xs text-warn-fg">
+                {tr('这个地址只有运行 healloop 的机器能访问。报错要从别的地方发过来，先{link}。', { link: <Link to="/settings" search={{ section: 'access' }} className="text-accent-fg">{t('配置外网访问')}</Link> })}
+              </p>
+            )}
           </Card>
 
           {search.setup ? (

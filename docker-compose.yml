@@ -1,14 +1,14 @@
-# docker compose up -d，然后 docker compose logs healloop 查看首次生成的管理密码
+# docker compose up -d，然后 docker compose logs healloop，打开里面的链接设置管理密码
 services:
   healloop:
     build: .
     # 也可以改用发布的镜像：image: ghcr.io/sycsky/healloop:latest
     restart: unless-stopped
     ports:
-      # 默认只对本机开放；对外提供服务请放在带 TLS 的反向代理之后
+      # 默认只对本机开放；从外网访问见 docs/guide.md 的「从外网访问」
       - "127.0.0.1:8787:8787"
     environment:
-      # 首次启动时的管理密码，留空则随机生成并打印在日志里
+      # 管理密码，留空时用日志里的链接设置。改了值重建容器后生效
       HEALLOOP_PASSWORD: ""
     volumes:
       - healloop-data:/data

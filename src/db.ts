@@ -1,3 +1,4 @@
+import { chmodSync, closeSync, existsSync, openSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { join } from 'node:path'
 import { now, uid } from './util.js'
@@ -154,7 +155,13 @@ export const SECRET_KEYS = new Set(['llm_api_key', 'jev_api_key', 'oc_api_key', 
   'feishu_webhook', 'feishu_secret', 'dingtalk_webhook', 'dingtalk_secret', 'wecom_webhook', 'slack_webhook', 'discord_webhook'])
 
 export function initDb(dir: string): void {
-  db = new DatabaseSync(join(dir, 'data.db'))
+  const file = join(dir, 'data.db')
+  // 里面有各种密钥，只让自己读写。-wal 和 -shm 建出来时跟着主文件的权限走
+  if (!existsSync(file)) closeSync(openSync(file, 'a', 0o600))
+  for (const f of [file, `${file}-wal`, `${file}-shm`]) {
+    try { chmodSync(f, 0o600) } catch { /* 文件还没有，或文件系统不支持 */ }
+  }
+  db = new DatabaseSync(file)
   db.exec('PRAGMA journal_mode = WAL;')
   db.exec('PRAGMA busy_timeout = 5000;')
   db.exec(SCHEMA)

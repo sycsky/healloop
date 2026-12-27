@@ -325,11 +325,112 @@ AI 开的 PR，维护者常常会改一改再合并。合并时（需要配置[�
 
 ## 运维
 
+### 命令行参数和管理密码
+
+第一次启动时，终端会打印一个链接，打开它设置管理密码，设好后链接就失效。没有链接的人设不了密码，所以不会被别人抢先。
+
+| 参数 | 说明 |
+|---|---|
+| `--host <地址>` | 监听地址，默认 `127.0.0.1`，只有本机能访问 |
+| `--port <端口>`、`-p` | 监听端口，默认 `8787` |
+| `--password [密码]` | 设置新的管理密码，至少 8 位。只写 `--password` 会提示你输入 |
+| `--version`、`--help` | 显示版本、显示说明 |
+
+**忘了密码**：在运行 healloop 的机器上，用运行它的那个用户执行 `healloop --password`。healloop 正在运行时马上生效，不用重启；没在运行时会顺便启动它。之前的登录全部退出，因为输错次数太多被锁住的也会放开。
+
+- 直接写 `healloop --password 新密码` 更快，但密码会留在命令历史里。
+- 不要把 `--password` 写进服务或 pm2 的启动命令，否则每次重启都会改回那个密码。那种场合用环境变量 `HEALLOOP_PASSWORD`：它的值变了才会生效，不会盖掉后来在网页上改的密码。
+- 登录后在「设置 → 访问与安全」里可以改密码、让其他设备退出登录。
+- 密码只保存哈希。`config.json` 和数据库只有运行 healloop 的用户能读写。
+
+### 后台常驻运行
+
+直接在终端里运行时，关掉终端 healloop 就停了。Linux 服务器上建议做成 systemd 服务，把下面的内容写进 `/etc/systemd/system/healloop.service`：
+
+```ini
+[Unit]
+Description=healloop
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=healloop
+ExecStart=/usr/bin/healloop
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+```
+
+- `User` 换成运行 healloop 的用户，编码引擎要在这个用户下登录。
+- `ExecStart` 换成 `which healloop` 打印的路径。
+- `PATH` 要包含 `node`、`git` 和 `claude` / `opencode` 所在的目录，用 `which` 查。用 nvm 装的 Node.js 不在默认路径里，容易漏。
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now healloop
+sudo journalctl -u healloop                      # 第一次启动时，设置密码的链接在这里
+sudo -H -u healloop healloop --password          # 或者直接在终端里设密码
+```
+
+### 从外网访问
+
+healloop 能在服务器上执行命令，**不要把它的端口直接开放到外网**。「设置 → 访问与安全」里有下面三种方式的完整步骤，会按你的域名和端口生成可以直接复制的配置。
+
+**只有自己用**：走 SSH 隧道，不用开放任何端口，但外部服务的报错发不进来。在自己的电脑上运行下面这条并保持开着，再打开 http://127.0.0.1:8787 。
+
+```bash
+ssh -L 8787:127.0.0.1:8787 用户名@服务器地址
+```
+
+**有域名和公网 IP**：把域名解析到服务器，放行 80 和 443 端口，[安装 Caddy](https://caddyserver.com/docs/install)，写进 `/etc/caddy/Caddyfile`，再执行 `sudo systemctl reload caddy`。Caddy 会自动申请 HTTPS 证书。
+
+```
+healloop.example.com {
+	@public path /api/webhook/* /api/git/webhook /api/github/webhook /api/act/*
+	handle @public {
+		reverse_proxy 127.0.0.1:8787
+	}
+	handle {
+		respond 404
+	}
+}
+```
+
+**没有公网 IP**：用 [Cloudflare Tunnel](https://developers.cloudflare.com/tunnel/advanced/local-management/create-local-tunnel/)，域名要托管在 Cloudflare。安装 `cloudflared` 后：
+
+```bash
+cloudflared tunnel login
+cloudflared tunnel create healloop
+cloudflared tunnel route dns healloop healloop.example.com
+```
+
+把下面的内容写进 `~/.cloudflared/config.yml`，隧道 ID 和凭据文件的路径换成上一步打印的，然后运行 `cloudflared tunnel ingress validate` 检查，`cloudflared tunnel run healloop` 启动：
+
+```yaml
+tunnel: <隧道 ID>
+credentials-file: /home/you/.cloudflared/<隧道 ID>.json
+
+ingress:
+  - hostname: healloop.example.com
+    path: ^/api/(webhook/|git/webhook$|github/webhook$|act/)
+    service: http://127.0.0.1:8787
+  - service: http_status:404
+```
+
+后两种示例**只放行外部服务要用的地址**：接收报错和工单、PR 合并通知、消息里的按钮。控制台仍然用 SSH 隧道打开，消息里的「打开事件」链接会打不开。想把控制台也公开，Caddy 只留一行 `reverse_proxy 127.0.0.1:8787`，Cloudflare 去掉 `path` 那一行，并使用强密码。
+
+最后在「设置 → 访问与安全」填上「对外地址」并保存，日志源的接入地址、合并 Webhook 和消息里的链接就会用它。
+
 ### Docker 镜像
 
 镜像自带 git、OpenCode 和 Claude Code，数据（配置、数据库、仓库缓存、引擎登录信息）都在 `/data` 卷里，启动方式见 [README](../README.zh-CN.md#一分钟跑起来)。
 
-- 首次启动前设置环境变量 `HEALLOOP_PASSWORD` 可以指定管理密码。
+- 第一次启动后，`docker logs healloop` 里有设置管理密码的链接。端口映射成别的时，把链接里的端口换成映射后的。
+- 忘了密码：`docker exec -it healloop healloop --password`，马上生效。
+- 也可以用环境变量 `HEALLOOP_PASSWORD` 指定密码。
 - Claude Code 在仪表盘上[网页登录](#在仪表盘登录-claude-code)即可；OpenCode 在设置页选「项目隔离」并填 API Key。
 - 镜像里只有 Node.js。仓库的构建、测试命令需要别的语言环境时，以它为基础再装一层，例如：
 
@@ -372,22 +473,21 @@ USER node
 
 ### 环境变量
 
-以下环境变量只在**首次启动**生成 `config.json` 时读取，之后请直接改该文件：
-
-| 变量 | 默认值 | 说明 |
-|---|---|---|
-| `HEALLOOP_HOST` | `127.0.0.1` | 监听地址 |
-| `HEALLOOP_PORT` | `8787` | 监听端口 |
-| `OPENCODE_BIN` | `opencode` | OpenCode 可执行文件 |
-| `OPENCODE_PORT` | `4096` | OpenCode 服务端口 |
-| `HEALLOOP_PASSWORD` | 随机生成 | 管理密码 |
-
-每次启动都读取：
+每次启动都读取，优先于数据目录里的 `config.json`；`--host`、`--port` 又优先于环境变量。
 
 | 变量 | 默认值 | 说明 |
 |---|---|---|
 | `HEALLOOP_HOME` | `~/.healloop` | 数据目录（配置、数据库、仓库缓存） |
+| `HEALLOOP_HOST` | `127.0.0.1` | 监听地址 |
+| `HEALLOOP_PORT` | `8787` | 监听端口 |
+| `HEALLOOP_PASSWORD` | 无 | 管理密码，值变了才会重新生效 |
+| `OPENCODE_BIN` | `opencode` | OpenCode 可执行文件 |
+| `OPENCODE_PORT` | `4096` | OpenCode 服务端口 |
 | `CLAUDE_BIN` | `claude` | Claude Code 可执行文件 |
+
+终端里的提示按系统语言（`LC_ALL`、`LC_MESSAGES`、`LANG`）显示中文或英文。
+
+从 0.1.25 及更早的版本升级：原来的密码照常能用，`config.json` 里的明文会自动换成哈希。旧版只在首次启动时读这些变量，为了不让端口突然对外开放，升级时和 `config.json` 不一样的变量继续不生效，启动时会提示；要用它，把 `config.json` 里的改成一样的。想退回旧版，先在 `config.json` 里加上 `"adminPassword": "你的密码"`。
 
 从旧名 `agent-devops` 升级：已有的 `~/.agent-devops` 目录和 `AGENT_DEVOPS_*` 变量继续有效。
 
@@ -400,7 +500,7 @@ USER node
 部署前请务必阅读。
 
 - **没有沙箱。** 编码引擎和验证命令以运行 healloop 的系统用户身份执行，能读写该用户能访问的内容，包括本机凭据和 healloop 的数据目录。
-- **登录有失败次数限制。** 同一来源 15 分钟内输错 5 次会锁定，所有来源合计 50 次会暂停登录；已登录的会话不受影响，重启服务会清零。对外开放时仍请使用强密码和 HTTPS。
+- **登录有失败次数限制。** 同一来源 15 分钟内输错 5 次会锁定，所有来源合计 50 次会暂停登录；已登录的会话不受影响，重启服务或用 `healloop --password` 换密码会清零。对外开放时仍请使用强密码和 HTTPS。
 - **日志内容会进入提示词。** 能向 Webhook 发请求的人，就能影响 AI 的行为（提示词注入）。请为日志源配置 HMAC 密钥，不要公开 Webhook 地址。
 - **GitHub Issue 谁都能提。** 公开仓库请保留人工审批或设置触发标签，批准前先读一遍 Issue 内容。
 - **工单内容是外部用户写的。** 请配置签名密钥，保留改代码前的审批，批准前先读一遍工单。AI 写的说明会随回调发给业务系统，提单的人可能看得到：分诊时 AI 只允许读仓库目录里的文件（靠引擎的权限规则，不是沙箱），说明发出前会检查有没有密钥。
@@ -410,7 +510,7 @@ USER node
 - **学到的规范会长期影响以后的修复。** 所以新规范默认待确认，请确认前读一遍。
 - **只接入你信任的仓库。** 仓库里的引擎配置（如 `.claude/` 下的 hooks）和测试脚本都会被执行。
 - 建议在独立的虚拟机或容器里用低权限账号运行（Docker 镜像默认用非 root 用户），访问令牌只授权需要修复的仓库，主分支开启保护，提交策略用「开 PR」。
-- 默认只监听本机。对外开放时请放在带 TLS 的反向代理之后。
+- 默认只监听本机。要对外开放，按[从外网访问](#从外网访问)放在 HTTPS 后面，尽量只放行接收报错的地址。
 
 ## 开发与发版
 

@@ -8,6 +8,9 @@ export function cn(...inputs: ClassValue[]): string {
 
 export const errorText = (e: unknown, fallback = t('操作失败')): string => e instanceof Error ? e.message : fallback
 
+// 只有本机能访问的地址
+export const isLoopback = (host: string): boolean => /^(localhost|127\.[\d.]+|\[?::1\]?)$/.test(host)
+
 // 解析后端存的 JSON 字段，坏数据不让页面崩
 export function parseJson<T>(text: string | null | undefined): T | null {
   if (!text) return null

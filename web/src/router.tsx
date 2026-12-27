@@ -1,4 +1,4 @@
-import { createHashHistory, createRootRoute, createRoute, createRouter, Link, stripSearchParams } from '@tanstack/react-router'
+import { createHashHistory, createRootRoute, createRoute, createRouter, Link, redirect, stripSearchParams } from '@tanstack/react-router'
 import { AppShell } from '@/components/layout/AppShell'
 import { Button } from '@/components/ui/button'
 import { t } from '@/i18n'
@@ -48,8 +48,11 @@ const sourceRoute = createRoute({
 })
 const settingsRoute = createRoute({ getParentRoute: () => rootRoute, path: '/settings', component: SettingsPage, validateSearch: validateSettingsSearch })
 
+// 设置密码的链接（见 Login.tsx）。登录后还停在这个地址时回到概览
+const setupRoute = createRoute({ getParentRoute: () => rootRoute, path: '/setup', beforeLoad: () => { throw redirect({ to: '/', replace: true }) } })
+
 const routeTree = rootRoute.addChildren([
-  indexRoute, inboxRoute, detailRoute, reposRoute, repoRoute, sourcesRoute, newSourceRoute, sourceRoute, settingsRoute
+  indexRoute, inboxRoute, detailRoute, reposRoute, repoRoute, sourcesRoute, newSourceRoute, sourceRoute, settingsRoute, setupRoute
 ])
 
 export const router = createRouter({

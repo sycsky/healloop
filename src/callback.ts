@@ -4,6 +4,7 @@ import { ticketOptions } from './sources.js'
 import { VERSION } from './config.js'
 import { hmacHex, now } from './util.js'
 import { L } from './i18n.js'
+import { warn } from './term.js'
 import type { TicketClick } from './types.js'
 
 // 把点下的按钮回调给业务系统。先落库再发，重启不丢；同一个 delivery_id 可能发到多次，由对方去重。
@@ -91,7 +92,7 @@ async function attempt(click: TicketClick): Promise<void> {
   updateClick(click.id, { status: 'failed', attempts, error: r.error })
   audit(ticket.incident_id, 'ticket_undelivered', { id: click.id, button: click.button, name: click.name, attempts, note: r.error })
   setTicketState(ticket.id, 'undelivered')
-  console.warn(`[healloop] 工单 ${ticket.external_id} 的回调没有送达: ${r.error}`)
+  warn(`工单 ${ticket.external_id} 的回调没有送达: ${r.error}`, `Callback for ticket ${ticket.external_id} was not delivered: ${r.error}`)
   emit(ticket.incident_id)
 }
 
@@ -101,7 +102,7 @@ export function sendDueClicks(): void {
     if (sending.has(click.ticket_id)) continue
     sending.add(click.ticket_id)
     void attempt(click)
-      .catch(e => console.warn(`[healloop] 工单回调出错: ${e instanceof Error ? e.message : e}`))
+      .catch(e => warn(`工单回调出错: ${e instanceof Error ? e.message : e}`, `Ticket callback error: ${e instanceof Error ? e.message : e}`))
       .finally(() => {
         sending.delete(click.ticket_id)
         // 发送期间又点了一次的，接着发新的

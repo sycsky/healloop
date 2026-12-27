@@ -23,6 +23,12 @@ export const useUpgrade = () => useQuery({ queryKey: ['upgrade'], queryFn: () =>
 // 设置：密钥字段返回 ***；保存只提交改过的键
 export const useSettings = () => useQuery({ queryKey: ['settings'], queryFn: () => get<Record<string, string>>('/api/settings'), staleTime: 60_000 })
 
+// 外部服务访问 healloop 用的地址：设置里填了对外地址就用它，否则用打开这个页面的地址
+export function publicBase(settings: Record<string, string> | undefined): string {
+  const url = (settings?.public_url ?? '').trim().replace(/\/+$/, '')
+  return /^https?:\/\//i.test(url) ? url : location.origin
+}
+
 export const useClaudeAuth = (enabled = true) =>
   useQuery({ queryKey: ['claude-auth'], queryFn: () => get<ClaudeAuthInfo>('/api/claude/auth'), enabled, staleTime: 30_000 })
 

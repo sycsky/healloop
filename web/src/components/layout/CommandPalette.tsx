@@ -65,6 +65,7 @@ const SECTION_KEYWORDS: Record<string, string[]> = {
   limits: ['settings', 'shezhi', 'budget', 'timeout', 'concurrency', '预算', '超时', '并发'],
   git: ['settings', 'shezhi', 'github', 'token', 'webhook', '令牌'],
   notify: ['settings', 'shezhi', 'feishu', 'dingtalk', 'wecom', 'slack', 'discord', '飞书', '钉钉', '企业微信'],
+  access: ['settings', 'shezhi', 'password', 'mima', 'https', 'domain', 'tunnel', 'caddy', '密码', '外网', '域名'],
   about: ['settings', 'shezhi', 'version', 'upgrade', '升级', '更新']
 }
 

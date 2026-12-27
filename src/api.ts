@@ -14,8 +14,8 @@ import {
   statusCounts, updateIncident, updateRepo, updateSource, setRepoEnv, deleteIncident,
   listChatSessions, getChatSession, createChatSession, deleteChatSession, SECRET_KEYS
 } from './db.js'
-import { authMiddleware, login, loginLockedMinutes, logout, recordLoginFailure } from './auth.js'
-import { VERSION } from './config.js'
+import { authMiddleware, changePassword, INSTANCE_ID, INTERNAL_ENV, login, loginLockedMinutes, logout, recordLoginFailure, setup, signOutOthers } from './auth.js'
+import { inContainer, VERSION } from './config.js'
 import { startUpgrade, upgradeInfo } from './upgrade.js'
 import { bus, emitIncident, runLogBuffer } from './bus.js'
 import { fingerprint, now, uid } from './util.js'
@@ -35,6 +35,7 @@ import { ACTION_PAGE, runAction } from './actions.js'
 import { executeTool, repoFromCwd, toolSchemas } from './tools.js'
 import { runSkill } from './skills.js'
 import { rememberOrigin, testNotify } from './notify.js'
+import { MIN_PASSWORD, verifyPassword } from './password.js'
 import { addRules, deleteRule, learnFromMerge, MAX_RULE_LEN, updateRule } from './learn.js'
 import { buildPostmortem } from './postmortem.js'
 import { buildOverview } from './overview.js'
@@ -81,6 +82,46 @@ export function createApp(cfg: AppConfig): Hono {
     return c.json({ ok: true })
   })
   app.post('/api/logout', c => { logout(c); return c.json({ ok: true }) })
+
+  // 登录页用：还没设过密码时显示设置密码的表单
+  app.get('/api/auth', c => c.json({ setup: !cfg.passwordHash, container: inContainer(), instance: INSTANCE_ID }))
+  app.post('/api/setup', async c => {
+    const body = await c.req.json().catch(() => ({})) as { token?: string; password?: string }
+    const wait = loginLockedMinutes(c)
+    if (wait) return c.json({ error: `尝试次数过多，请 ${wait} 分钟后再试` }, 429)
+    if (cfg.passwordHash) return c.json({ error: '已经设过管理密码了，请直接登录' }, 409)
+    const password = String(body.password ?? '')
+    if (password.length < MIN_PASSWORD) return c.json({ error: `密码至少 ${MIN_PASSWORD} 位` }, 400)
+    if (!setup(c, cfg, String(body.token ?? ''), password)) {
+      recordLoginFailure(c)
+      return c.json({ error: '设置码不对，请用终端里打印的那个' }, 403)
+    }
+    rememberOrigin(c.req.header('origin'))
+    return c.json({ ok: true })
+  })
+
+  app.get('/api/access', c => c.json({ host: cfg.host, port: cfg.port, container: inContainer() }))
+  app.post('/api/password', async c => {
+    // AI 助手的工具走同一套路由，密码只能人来改
+    if (c.env === INTERNAL_ENV) return c.json({ error: '只能由用户自己操作' }, 403)
+    const body = await c.req.json().catch(() => ({})) as { current?: string; password?: string }
+    const wait = loginLockedMinutes(c)
+    if (wait) return c.json({ error: `尝试次数过多，请 ${wait} 分钟后再试` }, 429)
+    const password = String(body.password ?? '')
+    if (password.length < MIN_PASSWORD) return c.json({ error: `密码至少 ${MIN_PASSWORD} 位` }, 400)
+    if (!verifyPassword(String(body.current ?? ''), cfg.passwordHash)) {
+      recordLoginFailure(c)
+      return c.json({ error: '当前密码不对' }, 403)
+    }
+    if (password === body.current) return c.json({ error: '新密码和现在的一样' }, 400)
+    changePassword(c, cfg, password)
+    return c.json({ ok: true })
+  })
+  app.post('/api/logout-others', c => {
+    if (c.env === INTERNAL_ENV) return c.json({ error: '只能由用户自己操作' }, 403)
+    signOutOthers(c, cfg)
+    return c.json({ ok: true })
+  })
 
   app.get('/api/health', async c => {
     return c.json({

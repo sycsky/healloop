@@ -23,6 +23,8 @@ WORKDIR /app
 COPY --from=build /app/package.json ./
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
+# 让 docker exec -it healloop healloop --password 能用
+RUN chmod +x dist/server/index.js && ln -s /app/dist/server/index.js /usr/local/bin/healloop
 
 # 配置、数据库、仓库缓存，以及引擎的登录信息（HOME 指到数据卷里）都放在 /data，重建容器不丢
 ENV HEALLOOP_HOME=/data \

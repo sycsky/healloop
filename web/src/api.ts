@@ -131,6 +131,9 @@ export interface Health {
   killSwitch: boolean
 }
 
+export interface AuthInfo { setup: boolean; container: boolean }
+export interface AccessInfo { host: string; port: number; container: boolean }
+
 export type IncidentGroup = 'attention' | 'active' | 'review' | 'done' | 'all'
 
 export interface IncidentListItem extends Incident {

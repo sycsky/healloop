@@ -1,6 +1,7 @@
 // 英文词典：按功能区拆成几个文件，这里合并。key 是界面上的中文原文。
 // 英文界面用它，其他语言没译到的句子也显示它（见 ../index.ts 的 loadLocale）；类型 MsgKey 由这里的 key 推出，
 // 所以 t('某句中文') 如果没有英文译文，类型检查就会报错。
+import access from './access'
 import assistant from './assistant'
 import common from './common'
 import core from './core'
@@ -15,6 +16,7 @@ import sources from './sources'
 export type Entry = string | ((v: Record<string, unknown>) => string)
 
 export const messages = {
+  ...access,
   ...common,
   ...core,
   ...layout,

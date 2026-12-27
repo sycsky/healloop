@@ -10,7 +10,7 @@ import { Chip } from '@/components/ui/chip'
 import { CopyField, Field, RadioCards } from '@/components/ui/form'
 import { ConfirmDialog } from '@/components/ui/menu'
 import { htmlLang, isChinese, lang, langPref, LANGS, setLang, t, tr, tServer, type Lang } from '@/i18n'
-import { useHealth, useStats, useUpgrade } from '@/lib/queries'
+import { publicBase, useHealth, useStats, useUpgrade } from '@/lib/queries'
 import { BUSY } from '@/lib/status'
 import { cn, errorText } from '@/lib/utils'
 import { randomHex } from '@/features/sources/kinds'
@@ -28,7 +28,7 @@ function Result({ ok, children }: { ok: boolean; children: ReactNode }) {
   )
 }
 
-function Note({ children, tone }: { children: ReactNode; tone?: 'warn' }) {
+export function Note({ children, tone }: { children: ReactNode; tone?: 'warn' }) {
   return (
     <div className={cn('flex gap-2.5 rounded-lg border px-3 py-2.5 text-xs leading-relaxed',
       tone === 'warn' ? 'border-warn/30 bg-warn/[0.06] text-warn-fg' : 'border-line bg-bg/50 text-fg-2')}>
@@ -322,7 +322,7 @@ export function LanguageSection() {
 
 export function GitSection() {
   const s = useSettingsForm()
-  const url = `${location.origin}/api/git/webhook`
+  const url = `${publicBase(s.base)}/api/git/webhook`
   return (
     <>
       <Block title="GitHub Token" description={t('github.com 的仓库没单独填令牌时用这个。GitLab、Gitea 和 GitHub Enterprise 的令牌在「仓库」里按仓库填。')}>
@@ -393,7 +393,6 @@ function Channel({ c }: { c: (typeof CHANNELS)[number] }) {
 }
 
 export function NotifySection() {
-  const s = useSettingsForm()
   return (
     <>
       <Note tone="warn">
@@ -401,10 +400,6 @@ export function NotifySection() {
         {t('消息里的「确认修复」和选项按钮不用登录就能点，请只把机器人放在可信的群里。')}
       </Note>
       {CHANNELS.map(c => <Channel key={c.key} c={c} />)}
-      <Block title={t('消息里的链接')}>
-        <TextField k="public_url" label={t('healloop 的访问地址')} mono placeholder={s.form.seen_url || location.origin}
-          hint={t('消息里「查看详情」的链接用这个地址。一般留空，自动用你打开这个页面的地址。')} />
-      </Block>
     </>
   )
 }

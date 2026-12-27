@@ -325,11 +325,112 @@ The assistant's healloop tools do not work in dev mode; use `npm run build && np
 
 ## Operations
 
+### Command line and admin password
+
+On first start healloop prints a link in the terminal. Open it to set the admin password; the link stops working once the password is set. Nobody can set the password without that link, so no one else can claim your instance first.
+
+| Option | Description |
+|---|---|
+| `--host <address>` | Listen address. Defaults to `127.0.0.1`, this machine only |
+| `--port <port>`, `-p` | Listen port. Defaults to `8787` |
+| `--password [value]` | Set a new admin password, at least 8 characters. Without a value, it prompts you |
+| `--version`, `--help` | Print the version or the help text |
+
+**Forgot the password?** On the machine that runs healloop, run `healloop --password` as the same user. If healloop is running, the new password takes effect right away with no restart; if it isn't, this starts it. All earlier sessions are signed out, and a lockout from too many failed attempts is lifted.
+
+- `healloop --password <new password>` is quicker, but the password stays in your shell history.
+- Don't put `--password` in a service or pm2 start command: every restart would set that password again. Use the `HEALLOOP_PASSWORD` environment variable there. It applies only when its value changes, so it won't undo a password you change later in the web UI.
+- Once signed in, change the password or sign out other devices under Settings → Access and security.
+- Only a hash of the password is stored. `config.json` and the database are readable only by the user that runs healloop.
+
+### Running in the background
+
+Started from a terminal, healloop stops when the terminal closes. On a Linux server, run it as a systemd service. Put this in `/etc/systemd/system/healloop.service`:
+
+```ini
+[Unit]
+Description=healloop
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=healloop
+ExecStart=/usr/bin/healloop
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+```
+
+- Set `User` to the user that runs healloop. The coding engine must be signed in as that user.
+- Set `ExecStart` to the path printed by `which healloop`.
+- `PATH` must include the directories of `node`, `git` and `claude` / `opencode`; find them with `which`. Node.js installed with nvm is not on the default path, which is easy to miss.
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now healloop
+sudo journalctl -u healloop                      # on first start, the link to set the password is here
+sudo -H -u healloop healloop --password          # or set the password in the terminal
+```
+
+### Access from outside
+
+healloop can run commands on the server, so **don't open its port to the internet directly**. Settings → Access and security walks through the three options below and generates configuration for your domain and port, ready to copy.
+
+**Just you**: use an SSH tunnel. No ports to open, but outside services can't send errors in. Run this on your own computer, keep it open, then open http://127.0.0.1:8787.
+
+```bash
+ssh -L 8787:127.0.0.1:8787 user@server
+```
+
+**You have a domain and a public IP**: point the domain at the server, allow ports 80 and 443, [install Caddy](https://caddyserver.com/docs/install), put this in `/etc/caddy/Caddyfile` and run `sudo systemctl reload caddy`. Caddy gets the HTTPS certificate for you.
+
+```
+healloop.example.com {
+	@public path /api/webhook/* /api/git/webhook /api/github/webhook /api/act/*
+	handle @public {
+		reverse_proxy 127.0.0.1:8787
+	}
+	handle {
+		respond 404
+	}
+}
+```
+
+**No public IP**: use [Cloudflare Tunnel](https://developers.cloudflare.com/tunnel/advanced/local-management/create-local-tunnel/). Your domain must be on Cloudflare. Install `cloudflared`, then:
+
+```bash
+cloudflared tunnel login
+cloudflared tunnel create healloop
+cloudflared tunnel route dns healloop healloop.example.com
+```
+
+Put this in `~/.cloudflared/config.yml`, using the tunnel ID and credentials file path printed in the previous step. Check it with `cloudflared tunnel ingress validate` and start it with `cloudflared tunnel run healloop`:
+
+```yaml
+tunnel: <tunnel ID>
+credentials-file: /home/you/.cloudflared/<tunnel ID>.json
+
+ingress:
+  - hostname: healloop.example.com
+    path: ^/api/(webhook/|git/webhook$|github/webhook$|act/)
+    service: http://127.0.0.1:8787
+  - service: http_status:404
+```
+
+The last two examples **only let through the addresses outside services need**: incoming errors and tickets, PR merge notices, and buttons in messages. Keep opening the console over an SSH tunnel; "Open incident" links in messages won't work. To expose the console as well, keep just `reverse_proxy 127.0.0.1:8787` in the Caddy site or drop the `path` line for Cloudflare, and use a strong password.
+
+Finally, fill in and save **Public address** under Settings → Access and security. Log source URLs, the merge webhook and links in messages will use it.
+
 ### Docker image
 
 The image includes git, OpenCode and Claude Code; everything (config, database, repository cache, engine logins) lives in the `/data` volume. See the [README](../README.md#up-and-running-in-a-minute) for how to start it.
 
-- Set `HEALLOOP_PASSWORD` before the first start to choose the admin password.
+- After the first start, `docker logs healloop` shows the link to set the admin password. If you mapped the port to a different one, change the port in the link to match.
+- Forgot the password? Run `docker exec -it healloop healloop --password`. It takes effect right away.
+- You can also set the password with the `HEALLOOP_PASSWORD` environment variable.
 - Sign in to Claude Code [from the dashboard](#signing-in-to-claude-code-from-the-dashboard); for OpenCode pick isolated mode in settings and enter an API key.
 - The image only has Node.js. If your build or test commands need another toolchain, extend it:
 
@@ -372,22 +473,21 @@ The new version must load before the switch, otherwise the old one is reinstalle
 
 ### Environment variables
 
-Read only on the **first start**, when `config.json` is generated (edit that file afterwards):
-
-| Variable | Default | Description |
-|---|---|---|
-| `HEALLOOP_HOST` | `127.0.0.1` | Listen address |
-| `HEALLOOP_PORT` | `8787` | Listen port |
-| `OPENCODE_BIN` | `opencode` | OpenCode executable |
-| `OPENCODE_PORT` | `4096` | OpenCode server port |
-| `HEALLOOP_PASSWORD` | random | Admin password |
-
-Read on every start:
+Read on every start. They take precedence over `config.json` in the data directory; `--host` and `--port` take precedence over them.
 
 | Variable | Default | Description |
 |---|---|---|
 | `HEALLOOP_HOME` | `~/.healloop` | Data directory (config, database, repo cache) |
+| `HEALLOOP_HOST` | `127.0.0.1` | Listen address |
+| `HEALLOOP_PORT` | `8787` | Listen port |
+| `HEALLOOP_PASSWORD` | none | Admin password. Applied again only when its value changes |
+| `OPENCODE_BIN` | `opencode` | OpenCode executable |
+| `OPENCODE_PORT` | `4096` | OpenCode server port |
 | `CLAUDE_BIN` | `claude` | Claude Code executable |
+
+Terminal messages are in Chinese or English depending on the system language (`LC_ALL`, `LC_MESSAGES`, `LANG`).
+
+Upgrading from 0.1.25 or earlier: your password keeps working, and the plain text in `config.json` is replaced with a hash. Older versions read these variables only on the first start. So that an upgrade never opens your port to the network by surprise, variables that differ from `config.json` at that point stay ignored, with a note at startup; to use one, set the same value in `config.json`. To go back to an older version, first add `"adminPassword": "your password"` to `config.json`.
 
 Upgrading from the old name `agent-devops`: an existing `~/.agent-devops` directory and `AGENT_DEVOPS_*` variables keep working.
 
@@ -400,7 +500,7 @@ The web UI is available in English, Simplified Chinese, Traditional Chinese, Jap
 Read this before deploying.
 
 - **There is no sandbox.** The coding engine and your verification commands run as the user that runs healloop, with access to everything that user can read, including local credentials and the healloop data directory.
-- **Failed logins are rate limited.** 5 failures from one source within 15 minutes lock it out, and 50 failures in total pause all logins; existing sessions keep working and a restart resets the counters. Still use a strong password and HTTPS when exposed.
+- **Failed logins are rate limited.** 5 failures from one source within 15 minutes lock it out, and 50 failures in total pause all logins; existing sessions keep working, and a restart or a new password set with `healloop --password` resets the counters. Still use a strong password and HTTPS when exposed.
 - **Log content goes into the prompt.** Anyone who can call your webhook can influence the agent (prompt injection). Set an HMAC secret and keep webhook URLs private.
 - **Anyone can file a GitHub issue.** On public repositories keep approval on or set a trigger label, and read each issue before approving it.
 - **Tickets are written by outside users.** Set a signing secret, keep approval before code changes on, and read each ticket before approving it. The AI's explanation goes to the business system in the callback, where the person who filed the ticket may see it. During triage the AI may only read files in the repository directory (enforced by the engine's permission rules, not a sandbox), and explanations are checked for secrets before they're sent.
@@ -410,7 +510,7 @@ Read this before deploying.
 - **Learned rules shape every later fix**, which is why new ones wait for your approval. Read them before approving.
 - **Only connect repositories you trust.** Engine settings in the repo (such as hooks under `.claude/`) and test scripts are executed.
 - Run it in a dedicated VM or container under a low-privilege account (the Docker image runs as a non-root user), scope access tokens to the repositories being fixed, protect the default branch, and use the PR policy.
-- It listens on localhost by default. Put it behind a TLS reverse proxy before exposing it.
+- It listens on localhost by default. To expose it, put it behind HTTPS as described in [Access from outside](#access-from-outside), and preferably let through only the addresses that receive errors.
 
 ## Development and releasing
 

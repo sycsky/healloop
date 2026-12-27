@@ -5,6 +5,11 @@ import type { Messages } from '../en'
 export default {
   // 登录与接口校验（src/api.ts）
   '密码错误': 'Contraseña incorrecta',
+  '已经设过管理密码了，请直接登录': 'Ya hay una contraseña de administrador. Inicia sesión.',
+  '设置码不对，请用终端里打印的那个': 'El código no es correcto. Usa el que aparece en la terminal.',
+  '当前密码不对': 'La contraseña actual no es correcta',
+  '新密码和现在的一样': 'La contraseña nueva es igual a la actual',
+  '只能由用户自己操作': 'Esto solo puede hacerlo una persona',
   '当前状态不可修复或未绑定仓库': 'Este incidente no se puede corregir en su estado actual o no tiene repositorio',
   '当前状态不可跳过': 'Este incidente no se puede omitir en su estado actual',
   '没有可以重新推送的提交，请重新修复': 'No hay ningún commit que volver a subir. Corrige el incidente de nuevo.',
@@ -153,6 +158,7 @@ export default {
 // 带变量的后端文字：按整句匹配，正则和 ../en/server.ts 一致
 export const patterns: Pattern[] = [
   [/^尝试次数过多，请 (\d+) 分钟后再试$/, (m) => `Demasiados intentos. Vuelve a intentarlo en ${m[1]} minuto${m[1] === '1' ? '' : 's'}.`],
+  [/^密码至少 (\d+) 位$/, (m) => `La contraseña debe tener al menos ${m[1]} caracteres`],
   [/^(飞书|钉钉|企业微信|Slack|Discord) 返回错误: ([\s\S]*)$/, (m) => `${CHANNEL[m[1]] ?? m[1]} devolvió un error: ${m[2]}`],
   [/^(飞书|钉钉|企业微信)返回错误: ([\s\S]*)$/, (m) => `${CHANNEL[m[1]] ?? m[1]} devolvió un error: ${m[2]}`],
   [/^Claude Code 正在使用环境变量 (\S+) 里的凭据，网页登录不会生效$/,

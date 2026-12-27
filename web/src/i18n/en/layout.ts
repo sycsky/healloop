@@ -47,8 +47,6 @@ export default {
   // 登录
   '登录失败': 'Sign-in failed',
   '登录 healloop': 'Sign in to healloop',
-  '管理密码在数据目录的 config.json 里，首次启动时也会打印在终端。':
-    'The admin password is in config.json in the data directory. It is also printed in the terminal on first start.',
   '管理密码': 'Admin password',
   '登录中…': 'Signing in…',
   '登录': 'Sign in',

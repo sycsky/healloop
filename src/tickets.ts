@@ -13,6 +13,7 @@ import { storedTicket, ticketOptions, ticketText, type LogItem, type StoredTicke
 import type { IngestResult } from './issues.js'
 import { now, redact, scanSecrets, uid } from './util.js'
 import { L } from './i18n.js'
+import { warn } from './term.js'
 import { ACTIVE_STATUSES } from './types.js'
 import type { Decision, Incident, IncidentStatus, Source, Ticket, TicketButton, TicketClick } from './types.js'
 
@@ -387,7 +388,7 @@ export function onTicketMerged(incidentId: string): void {
   if (!t) return
   setTicketState(t.id, 'picking')
   emit(incidentId)
-  queue = queue.then(() => replyMerged(incidentId)).catch(e => console.warn(`[healloop] 工单选按钮出错: ${e instanceof Error ? e.message : e}`))
+  queue = queue.then(() => replyMerged(incidentId)).catch(e => warn(`工单选按钮出错: ${e instanceof Error ? e.message : e}`, `Choosing a ticket button failed: ${e instanceof Error ? e.message : e}`))
 }
 
 async function replyMerged(incidentId: string): Promise<void> {

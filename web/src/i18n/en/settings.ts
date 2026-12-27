@@ -269,10 +269,6 @@ export default {
     'Every channel with a URL is notified about incidents that need a human, failed fixes, PRs awaiting review, pushed fixes and notify-only incidents, and when the Claude Code sign-in expires.',
   '消息里的「确认修复」和选项按钮不用登录就能点，请只把机器人放在可信的群里。':
     'Anyone who sees a message can click its "Confirm fix" and option buttons without signing in, so only add the bot to groups you trust.',
-  '消息里的链接': 'Links in messages',
-  'healloop 的访问地址': 'healloop URL',
-  '消息里「查看详情」的链接用这个地址。一般留空，自动用你打开这个页面的地址。':
-    'The "View details" links in messages use this address. Usually leave it empty to use the address you opened this page with.',
 
   // ---- 版本与升级
   '等待超时，请到服务器上看看 healloop 是不是在运行': 'Timed out waiting. Check on the server that healloop is running.',

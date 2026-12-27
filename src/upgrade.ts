@@ -3,10 +3,12 @@ import { accessSync, constants, existsSync, readFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { anyChatRunning } from './chat.js'
-import { dataDir, VERSION } from './config.js'
+import { restartArgs } from './cli.js'
+import { dataDir, inContainer, VERSION } from './config.js'
 import { listIncidents } from './db.js'
 import { stopEngines } from './engine.js'
 import { getSelftest } from './selftest.js'
+import { say, warn } from './term.js'
 import { exec, tail } from './util.js'
 import { ACTIVE_STATUSES } from './types.js'
 
@@ -74,7 +76,7 @@ export async function detectRuntime(): Promise<Runtime> {
   const no = (mode: string, reason: string, cmd = command): Runtime => ({ mode, restart: null, reason, command: cmd })
   const yes = (mode: string, restart: Restart): Runtime => ({ mode, restart, reason: '', command })
 
-  if (existsSync('/.dockerenv') || existsSync('/run/.containerenv')) {
+  if (inContainer()) {
     return no('容器', '容器里装的版本在重建后会丢失，请更新镜像', '拉取或重新构建镜像后重建容器')
   }
   if (pkgDir.includes('_npx')) return no('npx 临时运行', '请重新用 npx 启动新版本', 'npx healloop@latest')
@@ -152,7 +154,7 @@ const { openSync } = require('node:fs')
 const o = JSON.parse(process.argv[1])
 const alive = pid => { try { process.kill(pid, 0); return true } catch { return false } }
 const start = () => {
-  const log = openSync(o.log, 'a')
+  const log = openSync(o.log, 'a', 0o600)
   const child = spawn(process.execPath, o.args, { cwd: o.cwd, detached: true, windowsHide: true, stdio: ['ignore', log, log] })
   child.unref()
   return child
@@ -178,7 +180,7 @@ function restart(kind: Restart, prefix: string, previous: string): void {
   stopEngines()
   if (kind === 'respawn') {
     const options = {
-      pid: process.pid, cwd: process.cwd(), args: [...process.execArgv, ...process.argv.slice(1)],
+      pid: process.pid, cwd: process.cwd(), args: [...process.execArgv, process.argv[1], ...restartArgs(process.argv.slice(2))],
       log: join(dataDir(), 'healloop.log'),
       rollback: [npmCli() ?? 'npm', 'install', '-g', '--prefix', prefix, `healloop@${previous}`]
     }
@@ -208,7 +210,7 @@ export async function startUpgrade(): Promise<{ ok: boolean; error?: string }> {
       // 退出前先确认新版本能加载，避免装了个起不来的版本
       const { stdout } = await exec(process.execPath, [join(pkgDir, 'dist/server/index.js'), '--version'], { timeout: 30_000 })
       if (stdout.trim() !== target) throw new Error(`新版本自检输出异常: ${tail(stdout, 200)}`)
-      console.log(`[healloop] 已安装 ${target}，正在重启`)
+      say(`已安装 ${target}，正在重启`, `Installed ${target}, restarting`)
       restart(kind, prefix, VERSION)
     } catch (e: any) {
       // 优先挑出报错行，否则只能看到一截堆栈
@@ -216,7 +218,7 @@ export async function startUpgrade(): Promise<{ ok: boolean; error?: string }> {
       const errors = output.split('\n').filter(l => /^(\w*Error\b|npm (error|ERR!))/.test(l.trim()))
       const message = errors.length ? errors.slice(0, 6).join('\n').slice(0, 600) : tail(output, 600)
       await install(prefix, VERSION).catch(() => {})
-      console.warn(`[healloop] 升级到 ${target} 失败: ${message}`)
+      warn(`升级到 ${target} 失败: ${message}`, `Upgrade to ${target} failed: ${message}`)
       state = { running: false, error: `升级到 ${target} 失败，仍运行 ${VERSION}：${message}` }
     }
   })()

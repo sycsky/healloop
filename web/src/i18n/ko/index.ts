@@ -1,5 +1,6 @@
 // 韩文词典：按功能区拆成几个文件，这里合并。只在韩文界面按需加载（见 ../index.ts 的 loadLocale）
 import type { Messages } from '../en'
+import access from './access'
 import assistant from './assistant'
 import common from './common'
 import core from './core'
@@ -12,6 +13,7 @@ import settings from './settings'
 import sources from './sources'
 
 export const messages: Messages = {
+  ...access,
   ...common,
   ...core,
   ...layout,

@@ -161,7 +161,9 @@ npm install -g healloop
 healloop
 ```
 
-打开 http://127.0.0.1:8787，用终端里打印的管理密码登录。
+终端会打印一个链接，用浏览器打开它设置管理密码，就能进入控制台。忘了密码时运行 `healloop --password` 重新设置。
+
+装在服务器上，或者要接收 Sentry 等外部服务的报错？看[从外网访问](docs/guide.md#从外网访问)和[后台常驻运行](docs/guide.md#后台常驻运行)，不要直接把端口开放到外网。
 
 > [!TIP]
 > **还没想好接哪个仓库？先看它修一次。** 在设置页选好编码引擎，回到概览点「开始自检」：healloop 会生成一个带 bug 的演示项目、发一条模拟的线上报错，然后用真实流水线走完分诊 → 修复 → 验证 → 审查 → 推送。不碰你的任何仓库，只会真实调用模型、产生少量费用。
@@ -171,7 +173,7 @@ healloop
 
 ```bash
 docker run -d --name healloop -p 127.0.0.1:8787:8787 -v healloop-data:/data ghcr.io/sycsky/healloop:latest
-docker logs healloop   # 查看首次生成的管理密码
+docker logs healloop   # 打开里面的链接，设置管理密码
 ```
 
 或者用仓库里的 compose 文件：
@@ -181,7 +183,7 @@ git clone https://github.com/sycsky/healloop.git && cd healloop
 docker compose up -d
 ```
 
-配置、数据库、仓库缓存和引擎登录信息都在 `/data` 卷里。首次启动前设置 `HEALLOOP_PASSWORD` 可以指定管理密码。
+配置、数据库、仓库缓存和引擎登录信息都在 `/data` 卷里。忘了密码时运行 `docker exec -it healloop healloop --password`。
 
 </details>
 
@@ -300,7 +302,7 @@ GitHub Issue 也能直接当报错源：可以只认带触发标签的 Issue、�
 - **日志会进入提示词**：能访问 Webhook 的人就能影响 AI 的行为。请为日志源配置 HMAC 密钥，不要公开 Webhook 地址；公开仓库的 Issue 源请保留人工审批或触发标签。
 - **只接入你信任的仓库**：仓库里的引擎配置（如 `.claude/` 下的 hooks）和测试脚本都会被执行。
 - **收紧权限**：访问令牌只授权需要修复的仓库，主分支开启保护，提交策略用「开 PR」。
-- **对外暴露要加 TLS**：默认只监听本机；对外开放时放在带 TLS 的反向代理之后，并使用强密码。
+- **不要直接开放端口**：默认只监听本机；要从外网访问，放在 HTTPS 后面，尽量只放行接收报错的地址。[配置示例](docs/guide.md#从外网访问)
 
 完整的边界与注意事项见[完整手册 · 安全须知](docs/guide.md#安全须知)。
 
@@ -366,7 +368,7 @@ healloop 本身是 MIT 协议，免费。花费来自你自己的模型调用：
 | 复现怎么判定、对抗测试的边界、AI 审查、提交策略 | [修复流水线](docs/guide.md#修复流水线) |
 | 群通知配置、在消息里审批和回答 | [通知与协作](docs/guide.md#通知与协作) |
 | 从人工修改中学习、仓库技能、复盘、AI 助手 | [越用越聪明](docs/guide.md#越用越聪明) |
-| Docker、链路自检、网页登录 Claude Code、升级、环境变量 | [运维](docs/guide.md#运维) |
+| 管理密码、后台运行、外网访问、Docker、链路自检、升级、环境变量 | [运维](docs/guide.md#运维) |
 
 ## 参与开发
 

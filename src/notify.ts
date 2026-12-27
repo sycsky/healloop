@@ -11,14 +11,16 @@ import { canRepush } from './orchestrator.js'
 import { bus } from './bus.js'
 import { commitUrl, compareUrl, forgeOf, prNoun } from './forge.js'
 import { CHANNELS, configuredChannels, type Card } from './channels.js'
+import { localUrl } from './config.js'
 import { scanSecrets } from './util.js'
 import { DIRECT_PUSH_NOTE, SELFTEST_REPO_ID } from './types.js'
 import { L } from './i18n.js'
+import { warn } from './term.js'
 import type { AppConfig, Incident, IncidentStatus, Repo, RepoRule, TicketState } from './types.js'
 
 // 群机器人通知（飞书、钉钉、企业微信、Slack、Discord）：事件进入需要人处理的状态时推一张卡片
 
-let localUrl = ''
+let localBase = ''
 
 // 记住管理员实际访问用的地址（域名、反向代理等），通知里的链接用它。只能在已登录的请求上调用
 export function rememberOrigin(origin: string | undefined): void {
@@ -31,7 +33,7 @@ export function rememberOrigin(origin: string | undefined): void {
 // 手动填写的优先，其次是记住的访问地址，都没有才退回本机地址
 function linkBase(): { url: string; local: boolean } {
   const url = (getSetting('public_url').trim() || getSetting('seen_url')).replace(/\/+$/, '')
-  return url ? { url, local: false } : { url: localUrl, local: true }
+  return url ? { url, local: false } : { url: localBase, local: true }
 }
 
 const TITLES: Partial<Record<IncidentStatus, { title: { zh: string; en: string }; color: Card['color'] }>> = {
@@ -237,7 +239,7 @@ async function onIncident(inc: Incident): Promise<void> {
   })
   audit(inc.id, 'notify', { key, note })
   for (const failure of await broadcast(buildCard(inc, meta))) {
-    console.warn(`[healloop] 通知失败 ${failure}`)
+    warn(`通知失败 ${failure}`, `Notification failed: ${failure}`)
     audit(inc.id, 'notify_failed', { note: failure })
   }
 }
@@ -267,7 +269,7 @@ export async function notifyRulesLearned(repo: Repo, inc: Incident, prUrl: strin
     ]
   }
   for (const failure of await broadcast(card)) {
-    console.warn(`[healloop] 通知失败 ${failure}`)
+    warn(`通知失败 ${failure}`, `Notification failed: ${failure}`)
     audit(inc.id, 'notify_failed', { note: failure })
   }
 }
@@ -304,17 +306,16 @@ async function onClaudeAuthLost(e: { message: string; envCredential: string }): 
     ],
     buttons: [{ text: localOnly(L({ zh: '打开仪表盘', en: 'Open overview' }), base.local), url: `${base.url}/#/` }]
   }
-  for (const failure of await broadcast(card)) console.warn(`[healloop] 通知失败 ${failure}`)
+  for (const failure of await broadcast(card)) warn(`通知失败 ${failure}`, `Notification failed: ${failure}`)
 }
 
 export function initNotify(cfg: AppConfig): void {
-  const host = ['0.0.0.0', '::', ''].includes(cfg.host) ? '127.0.0.1' : cfg.host
-  localUrl = `http://${host}:${cfg.port}`
+  localBase = localUrl(cfg)
   bus.on('incident', (inc: Incident) => {
-    void onIncident(inc).catch(e => console.warn(`[healloop] 通知处理出错: ${e instanceof Error ? e.message : e}`))
+    void onIncident(inc).catch(e => warn(`通知处理出错: ${e instanceof Error ? e.message : e}`, `Notification error: ${e instanceof Error ? e.message : e}`))
   })
   bus.on('claude-auth-lost', (e: { message: string; envCredential: string }) => {
-    void onClaudeAuthLost(e).catch(err => console.warn(`[healloop] 通知处理出错: ${err instanceof Error ? err.message : err}`))
+    void onClaudeAuthLost(e).catch(err => warn(`通知处理出错: ${err instanceof Error ? err.message : err}`, `Notification error: ${err instanceof Error ? err.message : err}`))
   })
 }
 

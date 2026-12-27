@@ -1,7 +1,7 @@
 import { forwardRef, useId, useState, type InputHTMLAttributes, type KeyboardEvent, type ReactNode, type TextareaHTMLAttributes } from 'react'
 import { useBlocker } from '@tanstack/react-router'
 import { RadioGroup, Select as SelectPrimitive, Switch as SwitchPrimitive } from 'radix-ui'
-import { Check, ChevronDown, Copy, X } from 'lucide-react'
+import { Check, ChevronDown, Copy, Eye, EyeOff, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { t } from '@/i18n'
 import { cn, copyText } from '@/lib/utils'
@@ -20,6 +20,23 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaHTMLAttributes<H
   ({ className, mono, ...props }, ref) => <textarea ref={ref} className={cn(inputClass, 'min-h-20 py-2 leading-relaxed max-md:field-sizing-content max-md:max-h-[45dvh]', mono && 'font-mono text-xs', className)} {...props} />
 )
 Textarea.displayName = 'Textarea'
+
+// 登录、设置和修改管理密码用：右边的眼睛切换显示
+export function PasswordInput({ id, value, onChange, autoComplete, autoFocus }: {
+  id?: string; value: string; onChange: (v: string) => void; autoComplete: 'current-password' | 'new-password'; autoFocus?: boolean
+}) {
+  const [shown, setShown] = useState(false)
+  return (
+    <div className="relative">
+      <Input id={id} type={shown ? 'text' : 'password'} value={value} onChange={e => onChange(e.target.value)}
+        autoComplete={autoComplete} autoFocus={autoFocus} spellCheck={false} autoCapitalize="off" className="h-10 pr-10" />
+      <button type="button" onClick={() => setShown(!shown)} aria-label={shown ? t('隐藏密码') : t('显示密码')}
+        className="absolute inset-y-0 right-0 grid w-10 cursor-pointer place-items-center rounded-r-lg border-0 bg-transparent text-fg-3 outline-none hover:text-fg focus-visible:text-fg focus-visible:ring-3 focus-visible:ring-accent/40 [&_svg]:size-4">
+        {shown ? <EyeOff /> : <Eye />}
+      </button>
+    </div>
+  )
+}
 
 // 标签 + 控件 + 说明/错误。children 是函数时把生成的 id 交给控件，标签点击能聚焦
 export function Field({ label, hint, error, className, children }: {

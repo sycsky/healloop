@@ -222,7 +222,9 @@ export interface EventRow {
 export interface AppConfig {
   host: string
   port: number
-  adminPassword: string
+  // 管理密码的哈希，还没设过时为空，凭 setupToken 在网页上设
+  passwordHash: string
+  setupToken: string
   secret: string
   internalToken: string
   opencode: { bin: string; port: number; password: string }

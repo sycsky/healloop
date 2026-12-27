@@ -267,10 +267,6 @@ export default {
     'Todos los canales con URL reciben avisos de incidentes escalados, correcciones fallidas, PR por revisar, correcciones subidas e incidentes de solo notificar, y también cuando caduca la sesión de Claude Code.',
   '消息里的「确认修复」和选项按钮不用登录就能点，请只把机器人放在可信的群里。':
     'Cualquiera que vea un mensaje puede pulsar los botones para confirmar la corrección o elegir una opción sin iniciar sesión, así que añade el bot solo a grupos de confianza.',
-  '消息里的链接': 'Enlaces en los mensajes',
-  'healloop 的访问地址': 'URL de healloop',
-  '消息里「查看详情」的链接用这个地址。一般留空，自动用你打开这个页面的地址。':
-    'Los enlaces de los mensajes para ver los detalles usan esta dirección. Normalmente puedes dejarla vacía: se usa la dirección con la que abriste esta página.',
 
   // ---- 版本与升级
   '等待超时，请到服务器上看看 healloop 是不是在运行': 'Se agotó el tiempo de espera. Comprueba en el servidor que healloop esté en ejecución.',

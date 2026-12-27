@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ComponentType, type ReactNod
 import { Link, useNavigate, useSearch, type SearchSchemaInput } from '@tanstack/react-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { Bell, ChevronRight, Cpu, Gauge, GitBranch, Info, Languages, RotateCw, Scale, Sparkles, Workflow } from 'lucide-react'
+import { Bell, ChevronRight, Cpu, Gauge, GitBranch, Info, Languages, RotateCw, Scale, ShieldCheck, Sparkles, Workflow } from 'lucide-react'
 import { put } from '@/api'
 import { Button } from '@/components/ui/button'
 import { Card, Skeleton } from '@/components/ui/card'
@@ -11,6 +11,7 @@ import { SaveBar } from '@/components/ui/form'
 import { t, tr } from '@/i18n'
 import { useHealth, useSettings, useUpgrade } from '@/lib/queries'
 import { centerInRow, cn, errorText } from '@/lib/utils'
+import { AccessSection } from './AccessSection'
 import { SettingsCtx, validate, type SettingsForm } from './fields'
 import { AboutSection, AssistantSection, DecisionSection, EngineSection, GitSection, LanguageSection, LimitsSection, NotifySection, PipelineSection } from './sections'
 
@@ -59,7 +60,12 @@ export const SECTIONS: SectionMeta[] = [
   {
     key: 'notify', label: t('通知'), title: t('通知'), icon: <Bell />, component: NotifySection,
     description: t('需要你处理的事件发到哪里。'),
-    keys: ['feishu_webhook', 'feishu_secret', 'dingtalk_webhook', 'dingtalk_secret', 'wecom_webhook', 'slack_webhook', 'discord_webhook', 'public_url']
+    keys: ['feishu_webhook', 'feishu_secret', 'dingtalk_webhook', 'dingtalk_secret', 'wecom_webhook', 'slack_webhook', 'discord_webhook']
+  },
+  {
+    key: 'access', label: t('访问与安全'), title: t('访问与安全'), icon: <ShieldCheck />, component: AccessSection,
+    description: t('管理密码，以及怎么从别的地方打开 healloop、接收外部服务的报错。'),
+    keys: ['public_url']
   },
   {
     key: 'language', label: t('语言'), title: t('语言'), icon: <Languages />, component: LanguageSection,
@@ -69,7 +75,7 @@ export const SECTIONS: SectionMeta[] = [
   { key: 'about', label: t('版本'), title: t('版本与升级'), icon: <Info />, component: AboutSection, description: t('当前版本，以及在线升级。'), keys: [] }
 ]
 
-export type SettingsSection = 'engine' | 'decision' | 'pipeline' | 'limits' | 'assistant' | 'git' | 'notify' | 'language' | 'about'
+export type SettingsSection = 'engine' | 'decision' | 'pipeline' | 'limits' | 'assistant' | 'git' | 'notify' | 'access' | 'language' | 'about'
 const KEYS = SECTIONS.map(s => s.key) as SettingsSection[]
 // 没写分节：电脑上显示第一节，手机上显示分节列表
 export const validateSettingsSearch = (s: { section?: SettingsSection } & SearchSchemaInput): { section?: SettingsSection } =>
@@ -77,7 +83,7 @@ export const validateSettingsSearch = (s: { section?: SettingsSection } & Search
 
 const sectionOf = (k: string) => SECTIONS.find(s => s.keys.includes(k))?.key as SettingsSection | undefined
 
-const LIST: SettingsSection[][] = [['engine', 'decision', 'pipeline', 'limits', 'assistant'], ['git', 'notify'], ['language', 'about']]
+const LIST: SettingsSection[][] = [['engine', 'decision', 'pipeline', 'limits', 'assistant'], ['git', 'notify'], ['access', 'language', 'about']]
 
 // 手机上的分节列表：先看全有什么，点进去再改。现在用的是什么、哪里没配好，在右边直接标出来
 function SectionList({ dirtyKeys }: { dirtyKeys: string[] }) {

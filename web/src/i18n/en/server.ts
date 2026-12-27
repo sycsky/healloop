@@ -6,6 +6,11 @@ import type { Entry } from './index'
 export default {
   // 登录与接口校验（src/api.ts）
   '密码错误': 'Wrong password',
+  '已经设过管理密码了，请直接登录': 'An admin password is already set. Sign in instead.',
+  '设置码不对，请用终端里打印的那个': 'Wrong setup code. Use the one printed in the terminal.',
+  '当前密码不对': 'The current password is wrong',
+  '新密码和现在的一样': 'The new password is the same as the current one',
+  '只能由用户自己操作': 'Only a person can do this',
   '当前状态不可修复或未绑定仓库': 'This incident can’t be fixed in its current state, or it has no repository',
   '当前状态不可跳过': 'This incident can’t be skipped in its current state',
   '没有可以重新推送的提交，请重新修复': 'There’s no commit to push again. Fix it again instead.',
@@ -154,6 +159,7 @@ export default {
 // 带变量的后端文字：按整句匹配，括号里的部分原样带进英文
 export const patterns: Pattern[] = [
   [/^尝试次数过多，请 (\d+) 分钟后再试$/, (m) => `Too many attempts. Try again in ${m[1]} minute${m[1] === '1' ? '' : 's'}.`],
+  [/^密码至少 (\d+) 位$/, (m) => `Use at least ${m[1]} characters`],
   [/^(飞书|钉钉|企业微信|Slack|Discord) 返回错误: ([\s\S]*)$/, (m) => `${CHANNEL[m[1]] ?? m[1]} returned an error: ${m[2]}`],
   [/^(飞书|钉钉|企业微信)返回错误: ([\s\S]*)$/, (m) => `${CHANNEL[m[1]] ?? m[1]} returned an error: ${m[2]}`],
   [/^Claude Code 正在使用环境变量 (\S+) 里的凭据，网页登录不会生效$/,
