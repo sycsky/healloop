@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { Command, defaultFilter } from 'cmdk'
-import { ArrowRight, CornerDownLeft, FolderGit2, Inbox, Languages, LayoutDashboard, Loader2, Moon, Plug, Power, Search, Settings2, Sparkles, Sun } from 'lucide-react'
+import { ArrowRight, CornerDownLeft, FolderGit2, Inbox, Info, Languages, LayoutDashboard, Loader2, Moon, Plug, Power, Search, Settings2, Sparkles, Sun } from 'lucide-react'
 import { get, SELFTEST_REPO_ID, type IncidentGroup, type IncidentPage } from '@/api'
 import { StatusChip } from '@/components/ui/chip'
 import { useHealth, useRepos, useSources } from '@/lib/queries'
@@ -66,7 +66,7 @@ const SECTION_KEYWORDS: Record<string, string[]> = {
   git: ['settings', 'shezhi', 'github', 'token', 'webhook', '令牌'],
   notify: ['settings', 'shezhi', 'feishu', 'dingtalk', 'wecom', 'slack', 'discord', '飞书', '钉钉', '企业微信'],
   access: ['settings', 'shezhi', 'password', 'mima', 'https', 'domain', 'tunnel', 'caddy', '密码', '外网', '域名'],
-  about: ['settings', 'shezhi', 'version', 'upgrade', '升级', '更新']
+  about: ['settings', 'shezhi', 'version', 'upgrade', 'telemetry', 'privacy', '升级', '更新', '统计', '隐私']
 }
 
 // 面板内容只在打开时挂载：查询、计时都随之开始和结束
@@ -136,6 +136,7 @@ function Body({ close, onKillSwitch }: { close: () => void; onKillSwitch: () => 
               {t('设置')} <span className="text-fg-3">·</span> {s.label}
             </Item>
           ))}
+          <Item value={t('关于 healloop')} keywords={['about', 'website', 'docs', 'guanyu', '官网', '文档', '关于']} icon={<Info />} onSelect={() => go(() => navigate({ to: '/about' }))}>{t('关于 healloop')}</Item>
         </Command.Group>
 
         {typing && repos.length > 0 && (

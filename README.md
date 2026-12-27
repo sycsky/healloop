@@ -332,7 +332,7 @@ It can still fix things, but the reproduction check and adversarial tests need a
 <details>
 <summary><b>Where do my code and logs go?</b></summary>
 
-healloop is self-hosted and keeps its data on your machine (`~/.healloop` by default, configurable with `HEALLOOP_HOME`). It sends no usage data anywhere. Apart from checking for new versions with `npm view`, it only talks to services you configure: the coding engine and triage model see the relevant logs and code, your code host receives pull requests, and your team chat receives progress updates.
+healloop is self-hosted and keeps its data on your machine (`~/.healloop` by default, configurable with `HEALLOOP_HOME`). Anonymous usage statistics are off until you agree in the console. They are sent at most once a day and cover only the version, operating system, install method, self-test result and usage ranges, never code, logs, error contents or repository details, and you can [turn them off at any time](docs/guide.en.md#anonymous-usage-statistics). Apart from that, healloop checks for new versions with `npm view` and otherwise only talks to services you configure: the coding engine and triage model see the relevant logs and code, your code host receives pull requests, and your team chat receives progress updates.
 
 </details>
 

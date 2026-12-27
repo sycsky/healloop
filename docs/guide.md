@@ -471,6 +471,26 @@ USER node
 
 安装后会先确认新版本能加载，失败则装回原版本。有事件正在处理时不能升级。
 
+### 匿名使用统计
+
+默认关闭。第一次打开控制台时，概览页会问一次；你同意之前不会发送任何内容。以后在「设置 → 版本」里可以随时开关。
+
+同意后，healloop 每个 UTC 自然日最多向 `https://healloop.dev/api/v1/telemetry` 发一次，发送失败就等第二天，不影响使用。发送的全部内容：
+
+| 字段 | 内容 |
+|---|---|
+| `schema` | 格式版本，目前是 `1` |
+| `id` | 同意时随机生成的安装 ID，和机器、账号无关；关闭后删除，再次开启会换新的 |
+| `version` | healloop 版本号 |
+| `os`、`node` | 操作系统大类、Node.js 主版本号 |
+| `install` | 安装方式：`npm`、`npx`、`docker` 或 `source` |
+| `selftest` | 最近一次链路自检的结果：`passed`、`failed` 或 `never` |
+| `incidents`、`prs` | 累计事件数和 PR 数，只给区间，如 `10-99` |
+
+不含代码、日志、报错内容、仓库名、域名和主机名，服务器不保存 IP。控制台里点「看看会发什么」能看到实际内容。AI 助手不能替你开启。
+
+设置环境变量 `DO_NOT_TRACK=1` 会强制关闭，控制台也不再询问。
+
 ### 环境变量
 
 每次启动都读取，优先于数据目录里的 `config.json`；`--host`、`--port` 又优先于环境变量。
@@ -484,6 +504,7 @@ USER node
 | `OPENCODE_BIN` | `opencode` | OpenCode 可执行文件 |
 | `OPENCODE_PORT` | `4096` | OpenCode 服务端口 |
 | `CLAUDE_BIN` | `claude` | Claude Code 可执行文件 |
+| `DO_NOT_TRACK` | 无 | 设为 `1` 强制关闭[匿名使用统计](#匿名使用统计) |
 
 终端里的提示按系统语言（`LC_ALL`、`LC_MESSAGES`、`LANG`）显示中文或英文。
 

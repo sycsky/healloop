@@ -11,6 +11,7 @@ import { currentEngine, engineLabel, testEngine } from './engine.js'
 import { gitVersion } from './git.js'
 import type { Verdict } from './review.js'
 import { manualFix } from './orchestrator.js'
+import { noteSelftest } from './telemetry.js'
 import { exec, hmacHex, now, tail, uid } from './util.js'
 import { ACTIVE_STATUSES, SELFTEST_REPO_ID } from './types.js'
 import type { Incident, IncidentStatus } from './types.js'
@@ -313,6 +314,7 @@ async function run(app: Hono): Promise<void> {
   } finally {
     current!.running = false
     current!.ok = current!.steps.every(s => s.state === 'ok' || s.state === 'warn')
+    noteSelftest(current!.ok)
   }
 }
 

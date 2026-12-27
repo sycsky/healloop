@@ -11,7 +11,7 @@ import { SECTIONS } from '@/features/settings/SettingsPage'
 import { t } from '@/i18n'
 import { useShell } from './shell'
 
-export const TITLES: Record<string, string> = { '/': t('概览'), '/incidents': t('事件'), '/repos': t('仓库'), '/sources': t('日志源'), '/settings': t('设置') }
+export const TITLES: Record<string, string> = { '/': t('概览'), '/incidents': t('事件'), '/repos': t('仓库'), '/sources': t('日志源'), '/settings': t('设置'), '/about': t('关于 healloop') }
 
 // 详情页的最后一级显示名字：仓库、日志源取自详情页同一个查询的缓存，不多发请求
 function RepoCrumb({ id }: { id: string }) {

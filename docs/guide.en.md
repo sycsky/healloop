@@ -471,6 +471,26 @@ The version card at the top of the settings page detects how healloop was instal
 
 The new version must load before the switch, otherwise the old one is reinstalled. Upgrading is refused while incidents are being processed.
 
+### Anonymous usage statistics
+
+Off by default. The overview page asks once when you first open the console, and nothing is sent until you agree. You can turn it on or off at any time in Settings → Version.
+
+Once you agree, healloop sends one request to `https://healloop.dev/api/v1/telemetry` at most once per UTC day. If it fails, healloop waits until the next day; nothing else is affected. This is everything it sends:
+
+| Field | Content |
+|---|---|
+| `schema` | Format version, currently `1` |
+| `id` | A random install ID created when you agree, not tied to your machine or account. Deleted when you turn this off; turning it on again creates a new one |
+| `version` | healloop version |
+| `os`, `node` | Operating system family and Node.js major version |
+| `install` | Install method: `npm`, `npx`, `docker` or `source` |
+| `selftest` | Result of the latest self-test: `passed`, `failed` or `never` |
+| `incidents`, `prs` | Total incidents and pull requests, as a range such as `10-99` |
+
+It never includes code, logs, error contents, repository names, domains or hostnames, and the server doesn't store IP addresses. "See what would be sent" in the console shows the actual content. The AI assistant can't turn it on for you.
+
+Setting the environment variable `DO_NOT_TRACK=1` forces it off, and the console no longer asks.
+
 ### Environment variables
 
 Read on every start. They take precedence over `config.json` in the data directory; `--host` and `--port` take precedence over them.
@@ -484,6 +504,7 @@ Read on every start. They take precedence over `config.json` in the data directo
 | `OPENCODE_BIN` | `opencode` | OpenCode executable |
 | `OPENCODE_PORT` | `4096` | OpenCode server port |
 | `CLAUDE_BIN` | `claude` | Claude Code executable |
+| `DO_NOT_TRACK` | none | Set to `1` to force [anonymous usage statistics](#anonymous-usage-statistics) off |
 
 Terminal messages are in Chinese or English depending on the system language (`LC_ALL`, `LC_MESSAGES`, `LANG`).
 

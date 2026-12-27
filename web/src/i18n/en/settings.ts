@@ -45,7 +45,7 @@ export default {
   '需要你处理的事件发到哪里。': 'Where to send incidents that need you.',
   '版本': 'Version',
   '版本与升级': 'Version & upgrades',
-  '当前版本，以及在线升级。': 'The current version, and upgrading in place.',
+  '当前版本、在线升级和匿名统计。': 'The current version, upgrading in place, and anonymous statistics.',
   '保存失败': 'Save failed',
   '设置加载失败': "Couldn't load settings",
   '全局设置，对所有仓库生效。仓库自己的配置在「{link}」里。': 'Global settings that apply to every repository. Per-repository settings are under {link}.',

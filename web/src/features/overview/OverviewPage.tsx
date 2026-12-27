@@ -8,6 +8,7 @@ import { t } from '@/i18n'
 import { Button } from '@/components/ui/button'
 import { Card, Skeleton } from '@/components/ui/card'
 import { ActivePanel, AttentionPanel, RecentPanel, SystemCard } from './NowPanels'
+import { TelemetryPrompt } from '@/features/telemetry/Telemetry'
 import { Onboarding } from './Onboarding'
 import { ContentLangHint } from './ContentLangHint'
 import { createdToday, OutcomeChart, OUTCOMES } from './OutcomeChart'
@@ -98,6 +99,7 @@ export function OverviewPage() {
 
       <ContentLangHint />
       <Onboarding />
+      <TelemetryPrompt />
 
       {q.isError && !d && (
         <div className="flex items-center gap-3 rounded-xl border border-bad/35 bg-bad/[0.06] px-4 py-3 text-[13px]">

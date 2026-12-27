@@ -72,7 +72,7 @@ export const SECTIONS: SectionMeta[] = [
     description: t('AI 和通知写给你看的内容用什么语言，以及界面语言。'),
     keys: ['language']
   },
-  { key: 'about', label: t('版本'), title: t('版本与升级'), icon: <Info />, component: AboutSection, description: t('当前版本，以及在线升级。'), keys: [] }
+  { key: 'about', label: t('版本'), title: t('版本与升级'), icon: <Info />, component: AboutSection, description: t('当前版本、在线升级和匿名统计。'), keys: [] }
 ]
 
 export type SettingsSection = 'engine' | 'decision' | 'pipeline' | 'limits' | 'assistant' | 'git' | 'notify' | 'access' | 'language' | 'about'

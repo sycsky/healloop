@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
-import { GitBranch, Inbox, LayoutDashboard, LogOut, Plug, Settings2 } from 'lucide-react'
+import { GitBranch, Inbox, Info, LayoutDashboard, LogOut, Plug, Settings2 } from 'lucide-react'
 import { useHealth, useStats, useUpgrade } from '@/lib/queries'
 import { cn } from '@/lib/utils'
 import { t } from '@/i18n'
@@ -82,6 +82,7 @@ export function Sidebar() {
         </Group>
         <Group label={t('系统')}>
           <NavItem to="/settings" icon={<Settings2 />}>{t('设置')}</NavItem>
+          <NavItem to="/about" icon={<Info />}>{t('关于 healloop')}</NavItem>
         </Group>
       </nav>
 

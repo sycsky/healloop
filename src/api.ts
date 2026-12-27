@@ -40,6 +40,7 @@ import { addRules, deleteRule, learnFromMerge, MAX_RULE_LEN, updateRule } from '
 import { buildPostmortem } from './postmortem.js'
 import { buildOverview } from './overview.js'
 import { getSelftest, startSelftest } from './selftest.js'
+import { setTelemetry, telemetryInfo } from './telemetry.js'
 import { SELFTEST_REPO_ID } from './types.js'
 import type { AppConfig, EventRow, Incident, Repo, Source, SourceKind } from './types.js'
 
@@ -244,6 +245,16 @@ export function createApp(cfg: AppConfig): Hono {
   app.post('/api/upgrade', async c => {
     const r = await startUpgrade()
     return r.ok ? c.json(r) : c.json({ error: r.error }, 409)
+  })
+
+  // 匿名统计：同不同意只能由人来选，AI 助手不能代替
+  app.get('/api/telemetry', c => c.json(telemetryInfo()))
+  app.post('/api/telemetry', async c => {
+    if (c.env === INTERNAL_ENV) return c.json({ error: '只能由用户自己操作' }, 403)
+    const b = await c.req.json().catch(() => ({})) as { on?: unknown }
+    if (typeof b.on !== 'boolean') return c.json({ error: 'on 必填' }, 400)
+    setTelemetry(b.on)
+    return c.json(telemetryInfo())
   })
 
   app.get('/api/selftest', c => c.json(getSelftest()))

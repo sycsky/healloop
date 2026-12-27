@@ -3,7 +3,7 @@ import { toast } from 'sonner'
 import {
   del, get, post, put,
   type Health, type IncidentDetail, type IncidentGroup, type IncidentPage, type Overview, type Repo, type RepoView, type Selftest,
-  type ChatSession, type ChatSessionMeta, type ClaudeAuthInfo, type SourceDetail, type SourceView, type Stats, type UpgradeInfo
+  type ChatSession, type ChatSessionMeta, type ClaudeAuthInfo, type SourceDetail, type SourceView, type Stats, type TelemetryInfo, type UpgradeInfo
 } from '../api.js'
 import { t } from '@/i18n'
 import { errorText } from './utils.js'
@@ -19,6 +19,8 @@ export const useHealth = () => useQuery({ queryKey: ['health'], queryFn: () => g
 export const useStats = () => useQuery({ queryKey: ['stats'], queryFn: () => get<Stats>('/api/stats') })
 
 export const useUpgrade = () => useQuery({ queryKey: ['upgrade'], queryFn: () => get<UpgradeInfo>('/api/upgrade'), staleTime: 10 * 60_000 })
+
+export const useTelemetry = () => useQuery({ queryKey: ['telemetry'], queryFn: () => get<TelemetryInfo>('/api/telemetry'), staleTime: 60_000 })
 
 // 设置：密钥字段返回 ***；保存只提交改过的键
 export const useSettings = () => useQuery({ queryKey: ['settings'], queryFn: () => get<Record<string, string>>('/api/settings'), staleTime: 60_000 })

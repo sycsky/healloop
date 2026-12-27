@@ -45,7 +45,7 @@ export default {
   '需要你处理的事件发到哪里。': 'Adónde enviar los incidentes por atender.',
   '版本': 'Versión',
   '版本与升级': 'Versión y actualización',
-  '当前版本，以及在线升级。': 'La versión actual y la actualización en línea.',
+  '当前版本、在线升级和匿名统计。': 'La versión actual, la actualización en línea y las estadísticas anónimas.',
   '保存失败': 'No se pudo guardar',
   '设置加载失败': 'No se pudieron cargar los ajustes',
   '全局设置，对所有仓库生效。仓库自己的配置在「{link}」里。': 'Ajustes globales para todos los repositorios. Los de cada repositorio están en {link}.',

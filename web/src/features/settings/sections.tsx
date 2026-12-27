@@ -14,6 +14,7 @@ import { publicBase, useHealth, useStats, useUpgrade } from '@/lib/queries'
 import { BUSY } from '@/lib/status'
 import { cn, errorText } from '@/lib/utils'
 import { randomHex } from '@/features/sources/kinds'
+import { TelemetryBlock } from '@/features/telemetry/Telemetry'
 import { ClaudeAccountStatus } from './ClaudeLogin'
 import { Block, EFFORT_OPTIONS, NumberField, SecretField, SelectField, SwitchRow, TextField, useSettingsForm } from './fields'
 
@@ -447,6 +448,7 @@ export function AboutSection() {
   }
 
   return (
+    <>
     <Block title={t('版本')} extra={<Button size="sm" onClick={() => void check()} disabled={checking || waiting}>{checking ? <Loader2 className="animate-spin" /> : <RefreshCw />}{t('检查更新')}</Button>}>
       {!info ? <div className="text-[13px] text-fg-3">{upgrade.isError ? t('读取失败：{error}', { error: errorText(upgrade.error) }) : t('读取中…')}</div> : (
         <>
@@ -470,5 +472,8 @@ export function AboutSection() {
         </>
       )}
     </Block>
+    <TelemetryBlock />
+    <Link to="/about" className="self-start text-[13px] text-accent-fg no-underline hover:underline">{t('关于 healloop')}</Link>
+    </>
   )
 }

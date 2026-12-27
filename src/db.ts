@@ -807,6 +807,12 @@ export function countAttention(): number {
     .get(SELFTEST_REPO_ID) as { c: number }).c
 }
 
+// 匿名统计用的累计数，不算链路自检
+export function usageTotals(): { incidents: number; prs: number } {
+  return db.prepare("SELECT COUNT(*) AS incidents, COUNT(NULLIF(pr_url, '')) AS prs FROM incidents WHERE repo_id IS NOT ?")
+    .get(SELFTEST_REPO_ID) as { incidents: number; prs: number }
+}
+
 export function countEventsToday(): number {
   const day = now().slice(0, 10)
   return (db.prepare(`SELECT COUNT(*) AS c FROM events WHERE received_at LIKE ?

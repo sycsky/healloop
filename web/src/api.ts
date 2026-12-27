@@ -122,6 +122,12 @@ export interface UpgradeInfo {
   running: boolean; error: string
 }
 
+export interface TelemetryInfo {
+  // 空：还没选过。blocked：设了 DO_NOT_TRACK
+  choice: '' | 'on' | 'off'; blocked: boolean
+  sample: Record<string, string | number>
+}
+
 export interface Health {
   version: string
   git: string

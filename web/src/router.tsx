@@ -2,6 +2,7 @@ import { createHashHistory, createRootRoute, createRoute, createRouter, Link, re
 import { AppShell } from '@/components/layout/AppShell'
 import { Button } from '@/components/ui/button'
 import { t } from '@/i18n'
+import { AboutPage } from '@/features/about/AboutPage'
 import { DETAIL_DEFAULTS, DetailPage, validateDetailSearch } from '@/features/incidents/DetailPage'
 import { INBOX_DEFAULTS, InboxPage, validateInboxSearch } from '@/features/incidents/InboxPage'
 import { OVERVIEW_DEFAULTS, OverviewPage, validateOverviewSearch } from '@/features/overview/OverviewPage'
@@ -47,12 +48,13 @@ const sourceRoute = createRoute({
   validateSearch: validateSourceSearch, search: { middlewares: [stripSearchParams(SOURCE_DEFAULTS)] }
 })
 const settingsRoute = createRoute({ getParentRoute: () => rootRoute, path: '/settings', component: SettingsPage, validateSearch: validateSettingsSearch })
+const aboutRoute = createRoute({ getParentRoute: () => rootRoute, path: '/about', component: AboutPage })
 
 // 设置密码的链接（见 Login.tsx）。登录后还停在这个地址时回到概览
 const setupRoute = createRoute({ getParentRoute: () => rootRoute, path: '/setup', beforeLoad: () => { throw redirect({ to: '/', replace: true }) } })
 
 const routeTree = rootRoute.addChildren([
-  indexRoute, inboxRoute, detailRoute, reposRoute, repoRoute, sourcesRoute, newSourceRoute, sourceRoute, settingsRoute, setupRoute
+  indexRoute, inboxRoute, detailRoute, reposRoute, repoRoute, sourcesRoute, newSourceRoute, sourceRoute, settingsRoute, aboutRoute, setupRoute
 ])
 
 export const router = createRouter({

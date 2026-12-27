@@ -50,7 +50,7 @@ export function MobileTopbar() {
   })
   useEffect(() => { trail[index] = href }, [index, href])
 
-  const parent = path.match(/^(\/(?:incidents|repos|sources))\/[^/]+$/)?.[1] ?? (path === '/settings' && section ? '/settings' : undefined)
+  const parent = path.match(/^(\/(?:incidents|repos|sources))\/[^/]+$/)?.[1] ?? (path === '/about' || (path === '/settings' && section) ? '/settings' : undefined)
   return (
     <header className="sticky top-0 z-30 border-b border-surface-3 bg-sidebar/90 pt-[env(safe-area-inset-top)] backdrop-blur md:hidden">
       <div className="flex h-14 items-center gap-0.5 px-4">

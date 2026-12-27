@@ -15,6 +15,7 @@ import { createApp } from './api.js'
 import { initNotify } from './notify.js'
 import { initIssueSync } from './issues.js'
 import { initTickets } from './tickets.js'
+import { initTelemetry } from './telemetry.js'
 import { recoverChats } from './chat.js'
 import { die, say, T } from './term.js'
 import type { AppConfig } from './types.js'
@@ -58,6 +59,7 @@ const server = serve({ fetch: app.fetch, hostname: cfg.host, port: cfg.port }, (
   writeFileSync(runFile, JSON.stringify({ url: localUrl(cfg), instance: INSTANCE_ID }))
   greet(cfg)
   startOrchestrator()
+  initTelemetry()
 })
 server.on('error', (e: NodeJS.ErrnoException) => { stopEngines(); portError(cfg, e) })
 
