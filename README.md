@@ -19,7 +19,7 @@ npm install -g healloop && healloop
 [![Docker image](https://img.shields.io/badge/docker-ghcr.io-2496ED?style=flat-square&logo=docker&logoColor=white)](https://github.com/sycsky/healloop/pkgs/container/healloop)
 [![License](https://img.shields.io/badge/license-MIT-16a34a?style=flat-square)](LICENSE)
 
-[Get started](#up-and-running-in-a-minute) · [Why trust it](#the-ai-saying-its-fixed-doesnt-count) · [What the PR looks like](#the-pull-request-you-wake-up-to) · [FAQ](#faq) · [Full manual](docs/guide.en.md) · [简体中文](README.zh-CN.md)
+[Website](https://healloop.dev) · [Get started](#up-and-running-in-a-minute) · [A real run](#a-real-run-start-to-finish) · [Why trust it](#the-ai-saying-its-fixed-doesnt-count) · [What the PR looks like](#the-pull-request-you-wake-up-to) · [FAQ](#faq) · [Full manual](docs/guide.en.md) · [简体中文](README.zh-CN.md)
 
 </div>
 
@@ -33,6 +33,46 @@ npm install -g healloop && healloop
 | **Fix** | Patch, add tests, wait for CI | Runs your build, lint and tests; when they fail, the output goes straight back for another pass |
 | **Hunt for gaps** | Hope you didn't miss an edge case | A second AI writes tests to break the fix; if it does, the fix gets patched |
 | **Hand off** | Chase someone for review, bleary-eyed | A card in your team chat, a pull request with the evidence attached, one click to merge |
+
+## A real run, start to finish
+
+This is healloop working on a small demo project, with OpenCode and DeepSeek Flash. The error came from actually calling the broken code. **Start to finish: 4 minutes 47 seconds.**
+
+| Time | Step | What happened |
+|---|---|---|
+| 0:00 | **Caught** | A checkout crashes six times with `Cannot read properties of undefined (reading 'discount')`. healloop files it as one incident |
+| 0:12 | **Triaged** | It reads the code and decides this is a bug worth fixing. A database timeout sent in the same batch is skipped, because no code change would help |
+| 3:17 | **Reproduced** | The new test fails on the old code with the same `TypeError` as production, and passes on the fixed code |
+| 4:32 | **Attacked** | A second AI that took no part in the fix finds a way to break it: an order without items still crashes |
+| 4:39 | **Patched** | The fix goes back, gets patched, and passes every check again. The attacker's tests stay as regression tests |
+| 4:47 | **Handed over** | A read-only review passes and the branch is pushed. The demo has no code host, so it stops there; with an access token, healloop opens the pull request |
+
+<img src="docs/assets/incident-en.webp" alt="Incident page after this run: every pipeline step is done, the error was reproduced, the adversarial tests found a gap that was fixed, and the AI review passed" width="100%" />
+
+<sub>The incident page after this run, in healloop 0.1.23.</sub>
+
+<details>
+<summary><b>The test that broke the first fix, and the final change</b></summary>
+
+```js
+test('order without an items collection', () => {
+  assert.deepEqual(orderSummary({}), { count: 0, total: 0 })
+})
+```
+
+```diff
+- const count = order.items.reduce((n, item) => n + item.qty, 0)
+- const subtotal = order.items.reduce((sum, item) => sum + item.price * item.qty, 0)
+- return { count, total: subtotal - order.coupon.discount }
++ const items = order.items ?? []
++ const count = items.reduce((n, item) => n + item.qty, 0)
++ const subtotal = items.reduce((sum, item) => sum + item.price * item.qty, 0)
++ return { count, total: subtotal - (order.coupon?.discount ?? 0) }
+```
+
+</details>
+
+The website has [the same run step by step](https://healloop.dev/#run), with what each AI wrote.
 
 ## The AI saying it's fixed doesn't count
 

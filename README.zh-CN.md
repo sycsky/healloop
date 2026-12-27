@@ -19,7 +19,7 @@ npm install -g healloop && healloop
 [![Docker image](https://img.shields.io/badge/docker-ghcr.io-2496ED?style=flat-square&logo=docker&logoColor=white)](https://github.com/sycsky/healloop/pkgs/container/healloop)
 [![License](https://img.shields.io/badge/license-MIT-16a34a?style=flat-square)](LICENSE)
 
-[一分钟跑起来](#一分钟跑起来) · [凭什么信它](#ai-说修好了不算数) · [PR 长什么样](#你会收到这样一张-pr) · [常见问题](#常见问题) · [完整手册](docs/guide.md) · [English](README.md)
+[官网](https://healloop.dev/zh/) · [一分钟跑起来](#一分钟跑起来) · [真实运行记录](#一个报错从头到尾) · [凭什么信它](#ai-说修好了不算数) · [PR 长什么样](#你会收到这样一张-pr) · [常见问题](#常见问题) · [完整手册](docs/guide.md) · [English](README.md)
 
 </div>
 
@@ -33,6 +33,46 @@ npm install -g healloop && healloop
 | **修复** | 改代码、补测试、等 CI | 修完跑构建、Lint、测试，挂了就带着报错自动返修 |
 | **查漏** | 祈祷没漏掉边界情况 | 另一个 AI 专门写测试攻击这次修复，攻破了就补 |
 | **交付** | 顶着黑眼圈找人 review | 群里收到一张卡片，PR 里证据齐全，你只需要点 Merge |
+
+## 一个报错，从头到尾
+
+下面是一次真实运行的记录：healloop 用 OpenCode 和 DeepSeek Flash 处理一个小演示项目，报错是真的调用出错的代码抛出来的。**全程 5 分 02 秒。**
+
+|  | 发生了什么 |
+|---|---|
+| 0:00 | **接住**：结算接口连着崩了六次，报 `Cannot read properties of undefined (reading 'discount')`。healloop 把它们算成一个事件 |
+| 0:15 | **分诊**：读代码后判断是代码缺陷，要修。同一批里还有一条数据库连接超时，改代码没用，直接跳过 |
+| 3:06 | **复现**：新写的测试在旧代码上失败，和线上是同样的 `TypeError`；换回修好的代码就通过 |
+| 4:47 | **攻击**：另一个没参与修复的 AI 找到了漏洞：订单里没有商品时，照样会崩 |
+| 4:55 | **补修**：修复被退回去补好，再把检查全部跑一遍。攻击用的测试一起提交，以后就是回归测试 |
+| 5:02 | **交付**：只读审查通过，分支推送出去。演示项目没有接代码平台，所以停在这一步；配好访问令牌，healloop 会直接开 PR |
+
+<img src="docs/assets/incident-zh.webp" alt="这次运行后的事件详情页：流水线每一步都已完成，报错已复现，对抗测试发现的漏洞已补修，AI 审查通过" width="100%" />
+
+<sub>这次运行后的事件详情页，截图来自 healloop 0.1.23。</sub>
+
+<details>
+<summary><b>攻破第一版修复的测试，和最终的改动</b></summary>
+
+```js
+test('缺少 items 字段时按空订单处理', () => {
+  assert.deepEqual(orderSummary({}), { count: 0, total: 0 })
+})
+```
+
+```diff
+- const count = order.items.reduce((n, item) => n + item.qty, 0)
+- const subtotal = order.items.reduce((sum, item) => sum + item.price * item.qty, 0)
+- return { count, total: subtotal - order.coupon.discount }
++ const items = order?.items ?? []
++ const count = items.reduce((n, item) => n + item.qty, 0)
++ const subtotal = items.reduce((sum, item) => sum + item.price * item.qty, 0)
++ return { count, total: subtotal - (order?.coupon?.discount ?? 0) }
+```
+
+</details>
+
+官网上有[这次运行每一步的细节](https://healloop.dev/zh/#run)，包括每个 AI 写了什么。
 
 ## AI 说修好了，不算数
 
