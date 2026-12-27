@@ -1,8 +1,8 @@
 # healloop 完整手册
 
-[← 返回 README](../README.md) · [English](guide.en.md)
+[← 返回 README](../README.zh-CN.md) · [English](guide.en.md)
 
-本手册是 healloop 的完整使用说明：接入配置、流水线细节、运维与安全都在这里。想先了解 healloop 是什么，请看 [README](../README.md)。
+本手册是 healloop 的完整使用说明：接入配置、流水线细节、运维与安全都在这里。想先了解 healloop 是什么，请看 [README](../README.zh-CN.md)。
 
 ## 目录
 
@@ -327,7 +327,7 @@ AI 开的 PR，维护者常常会改一改再合并。合并时（需要配置[�
 
 ### Docker 镜像
 
-镜像自带 git、OpenCode 和 Claude Code，数据（配置、数据库、仓库缓存、引擎登录信息）都在 `/data` 卷里，启动方式见 [README](../README.md#快速开始)。
+镜像自带 git、OpenCode 和 Claude Code，数据（配置、数据库、仓库缓存、引擎登录信息）都在 `/data` 卷里，启动方式见 [README](../README.zh-CN.md#一分钟跑起来)。
 
 - 首次启动前设置环境变量 `HEALLOOP_PASSWORD` 可以指定管理密码。
 - Claude Code 在仪表盘上[网页登录](#在仪表盘登录-claude-code)即可；OpenCode 在设置页选「项目隔离」并填 API Key。

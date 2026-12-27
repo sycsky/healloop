@@ -20,7 +20,7 @@
   },
   "files": [
     "dist",
-    "README.en.md"
+    "README.zh-CN.md"
   ],
   "engines": {
     "node": ">=22.13"

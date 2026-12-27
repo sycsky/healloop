@@ -1,12 +1,12 @@
 <div align="center">
 
-<img src="docs/assets/hero-zh.svg" alt="healloop：凌晨三点的报错，醒来时已是一张证据齐全的 PR" width="100%" />
+<img src="docs/assets/hero-en.svg" alt="healloop: the 3 a.m. production error is a proven pull request by morning" width="100%" />
 
-<h3>你睡觉，它修 Bug。</h3>
+<h3>You sleep. It fixes the bug.</h3>
 
-healloop 是一个开源、自托管的自动修复 Agent。<br/>
-它接住 Sentry、Prometheus、OpenTelemetry 或 GitHub Issue 里的错误，**先写测试复现，再修复，再派另一个 AI 专门攻击这次修复**。<br/>
-四道关都过了，才开一张 PR 等你点 Merge。
+healloop is an open-source, self-hosted auto-fix agent.<br/>
+It catches errors from Sentry, Prometheus, OpenTelemetry or GitHub Issues, **writes a test that reproduces each one, fixes it, then sends a second AI to attack the fix**.<br/>
+Only when all four gates pass does it open a pull request for you to merge.
 
 ```bash
 npm install -g healloop && healloop
@@ -19,140 +19,140 @@ npm install -g healloop && healloop
 [![Docker image](https://img.shields.io/badge/docker-ghcr.io-2496ED?style=flat-square&logo=docker&logoColor=white)](https://github.com/sycsky/healloop/pkgs/container/healloop)
 [![License](https://img.shields.io/badge/license-MIT-16a34a?style=flat-square)](LICENSE)
 
-[一分钟跑起来](#一分钟跑起来) · [凭什么信它](#ai-说修好了不算数) · [PR 长什么样](#你会收到这样一张-pr) · [常见问题](#常见问题) · [完整手册](docs/guide.md) · [English](README.en.md)
+[Get started](#up-and-running-in-a-minute) · [Why trust it](#the-ai-saying-its-fixed-doesnt-count) · [What the PR looks like](#the-pull-request-you-wake-up-to) · [FAQ](#faq) · [Full manual](docs/guide.en.md) · [简体中文](README.zh-CN.md)
 
 </div>
 
-## 一个报错，两种夜晚
+## One error, two nights
 
-|  | 😩 以前：你自己来 | 😴 现在：交给 healloop |
+|  | 😩 Before: you do it | 😴 Now: healloop does it |
 |---|---|---|
-| **发现** | 凌晨三点被告警吵醒 | 接住报错；同一个错误反复出现只算一个事件，不重复打扰 |
-| **判断** | 翻日志、找代码、猜根因 | 分诊决定修复、跳过还是转人工，并给出根因假设 |
-| **复现** | 在本地凑数据，试上半天 | 先写复现测试，并核实它在旧代码上和线上**以同样的方式**失败 |
-| **修复** | 改代码、补测试、等 CI | 修完跑构建、Lint、测试，挂了就带着报错自动返修 |
-| **查漏** | 祈祷没漏掉边界情况 | 另一个 AI 专门写测试攻击这次修复，攻破了就补 |
-| **交付** | 顶着黑眼圈找人 review | 群里收到一张卡片，PR 里证据齐全，你只需要点 Merge |
+| **Notice** | A 3 a.m. page wakes you up | Catches the error; the same error firing again and again is one incident, not a flood of pings |
+| **Assess** | Dig through logs, find the code, guess the cause | Triage decides to fix, skip or escalate, with a root-cause hypothesis |
+| **Reproduce** | Fake up data locally until something breaks | Writes a reproduction test and checks it fails on the old code **the same way production did** |
+| **Fix** | Patch, add tests, wait for CI | Runs your build, lint and tests; when they fail, the output goes straight back for another pass |
+| **Hunt for gaps** | Hope you didn't miss an edge case | A second AI writes tests to break the fix; if it does, the fix gets patched |
+| **Hand off** | Chase someone for review, bleary-eyed | A card in your team chat, a pull request with the evidence attached, one click to merge |
 
-## AI 说修好了，不算数
+## The AI saying it's fixed doesn't count
 
-大多数 AI 编程工具从「人写提示词」开始，以「AI 说完成了」结束。healloop 从**线上真实发生的错误**开始，每一次修复都要闯过四道关；任何一关没过，都会带着失败原因退回去重修。
+Most AI coding tools start when a human writes a prompt and stop when the AI says it's done. healloop starts from **an error that actually happened in production**, and every fix has to get through four gates. Fail any of them, and the fix goes back for another pass with the reason attached.
 
-<img src="docs/assets/flow-zh.svg" alt="healloop 修复流水线：报错进来，去重分诊，写复现测试，修复，过四道关（验证、复现核实、对抗测试、AI 审查），交付；任何一关没过就带着原因返修" width="100%" />
+<img src="docs/assets/flow-en.svg" alt="healloop pipeline: an error comes in, is deduplicated and triaged, reproduced with a test, fixed, put through four gates (checks, reproduction check, adversarial tests, AI review) and shipped; failing any gate sends it back to the fix with the reason" width="100%" />
 
 <table>
 <tr>
 <td width="50%" valign="top">
 
-### ✅ 验证
+### ✅ Checks
 
-依次运行你仓库自己的构建、Lint、测试命令。失败了，把输出原样交回编码引擎返修，最多 3 轮。
+Runs your repository's own build, lint and test commands, in that order. When one fails, the output goes back to the coding engine as-is for another attempt, up to 3 rounds.
 
 </td>
 <td width="50%" valign="top">
 
-### 🧪 复现核实
+### 🧪 Reproduction check
 
-AI 动业务代码之前，必须先写一个复现测试。healloop 不听它说，自己核实：把业务代码换回修复前的版本再跑，**必须失败**，而且异常类型、错误信息、出错文件都要和线上对得上；换回修复后的代码，**必须通过**。
+Before touching application code, the AI has to write a test that reproduces the error. healloop doesn't take its word for it: it swaps the application code back to the pre-fix version and runs the test, which **must fail**, with the exception type, error message and failing file matching production. On the fixed code, it **must pass**.
 
 </td>
 </tr>
 <tr>
 <td width="50%" valign="top">
 
-### ⚔️ 对抗测试
+### ⚔️ Adversarial tests
 
-修复过关后，另开一个**没参与修复**的 AI，只干一件事：写测试证明这次修复不完整——空字段、边界值、其他调用方。攻破了就补修；这些测试随修复一起提交，成为永久的回归测试。
+Once the fix gets through, a fresh AI that **had no part in the fix** gets one job: write tests proving the fix is incomplete, such as empty fields, boundary values or other callers. If it breaks the fix, the fix gets patched, and those tests ship with it as permanent regression tests.
 
 </td>
 <td width="50%" valign="top">
 
-### 🔍 独立审查
+### 🔍 Independent review
 
-再开一个全新的只读会话审查改动：根因真的修掉了吗？会不会影响别的调用方？有具体意见就返工一次；仍不通过，PR 标题会直接写明「审查未通过」。
+A new read-only session reviews the change: is the root cause really gone? Does it break other callers? Specific concerns send the fix back for one more pass; if it still fails, the PR title says so.
 
 </td>
 </tr>
 </table>
 
 > [!IMPORTANT]
-> **护栏默认开启**：改动行数上限、禁改路径、密钥扫描、并发上限、每日修复次数与成本预算、全局一键停机。默认**开 PR 等你合并**；就算你选了直推主分支，也只有审查通过、配了测试命令、已复现、对抗测试没有争议时才会直推，否则自动改走 PR。
+> **Guardrails are on by default**: a diff size limit, protected paths, secret scanning, a concurrency limit, daily fix and cost budgets, and a global kill switch. By default healloop **opens a pull request and waits for you**. Even if you pick direct push, it only pushes when the review passed, a test command is configured, the error was reproduced and the adversarial tests aren't disputed. Otherwise it falls back to a pull request.
 
-## 你会收到这样一张 PR
+## The pull request you wake up to
 
-复现、对抗测试、审查的结论都写在 PR 描述里，也会同步到群通知和事件详情页。你不用相信 AI，只需要看证据。
+The reproduction, adversarial test and review results are written into the PR description, and they also show up in chat notifications and on the incident page. You don't have to trust the AI. You just read the evidence.
 
 <table>
 <tr>
 <td>
 
-<sub>示例：修复内置自检的演示项目时，healloop 写进 PR 描述的内容（AI 写的具体文字每次不同）</sub>
+<sub>Example: what healloop writes into the PR description when it fixes the built-in self-test's demo project (the AI's wording differs every run)</sub>
 
-自动运维修复 incident `inc_7f3a2c`
+Automated fix for incident `inc_7f3a2c`
 
-- 服务: order-service
-- 错误: TypeError: Cannot read properties of undefined (reading 'discount')
-- 累计事件: 37
-- 根因假设: `orderSummary` 默认每个订单都带 `coupon`，没用优惠券的订单在这里直接取 `coupon.discount`
+- Service: order-service
+- Error: TypeError: Cannot read properties of undefined (reading 'discount')
+- Events so far: 37
+- Suspected root cause: `orderSummary` assumes every order has a `coupon` and reads `coupon.discount` directly, so orders without one crash
 
-**复现：已复现**<br/>
-修复前失败，异常类型 TypeError、错误信息、出错文件 src/cart.js 与线上一致；修复后通过<br/>
-复现命令：`node --test test/repro-missing-coupon.test.js`
+**Reproduction: Reproduced**<br/>
+Fails before the fix the same way production does (exception type TypeError, the error message, failing file src/cart.js); passes after the fix<br/>
+Reproduction command: `node --test test/repro-missing-coupon.test.js`
 
-**对抗测试：发现漏洞，已补修**<br/>
-订单带 `coupon: {}`（有优惠券对象、没有 `discount`）时总价变成 `NaN`，已补修。<br/>
-随修复提交的测试：`test/attack-coupon-edge.test.js`
+**Adversarial tests: Gap found and fixed**<br/>
+An order with `coupon: {}` (a coupon object with no `discount`) produced a total of `NaN`. The fix now handles it.<br/>
+Tests committed with the fix: `test/attack-coupon-edge.test.js`
 
-**AI 审查：通过**<br/>
-根因是直接访问可选字段 `coupon`。修复在入口统一处理缺省值，有优惠券时的计算结果不变，`orderSummary` 的其他调用方不受影响。
+**AI review: passed**<br/>
+The root cause was direct access to the optional `coupon` field. The fix handles the missing value at the entry point, leaves totals with a coupon unchanged, and doesn't affect other callers of `orderSummary`.
 
-验证命令已通过。请人工审查后合并。
+The check commands passed. Please review before merging.
 
 </td>
 </tr>
 </table>
 
-## 一分钟跑起来
+## Up and running in a minute
 
-**你需要**：Node.js 22.13+、git，以及登录好的 `claude` 或 `opencode` 命令行（也可以只填 API Key）。要自动开 PR，再准备一个代码平台的访问令牌。
+**You need**: Node.js 22.13+, git, and the `claude` or `opencode` CLI, signed in (or just an API key). To open pull requests automatically, also have an access token for your code host.
 
 ```bash
 npm install -g healloop
 healloop
 ```
 
-打开 http://127.0.0.1:8787，用终端里打印的管理密码登录。
+Open http://127.0.0.1:8787 and sign in with the admin password printed in the terminal.
 
 > [!TIP]
-> **还没想好接哪个仓库？先看它修一次。** 在设置页选好编码引擎，回到概览点「开始自检」：healloop 会生成一个带 bug 的演示项目、发一条模拟的线上报错，然后用真实流水线走完分诊 → 修复 → 验证 → 审查 → 推送。不碰你的任何仓库，只会真实调用模型、产生少量费用。
+> **Not sure which repo to connect yet? Watch it fix one first.** Pick a coding engine in Settings, then click **Run self-test** on the Overview page. healloop generates a demo project with a bug, sends a simulated production error, and runs the real pipeline: triage → fix → verify → review → push. None of your repositories are touched; it does call your model for real, which costs a little.
 
 <details>
-<summary><b>用 Docker 运行</b>（镜像自带 git、Claude Code 和 OpenCode）</summary>
+<summary><b>Run with Docker</b> (the image ships with git, Claude Code and OpenCode)</summary>
 
 ```bash
 docker run -d --name healloop -p 127.0.0.1:8787:8787 -v healloop-data:/data ghcr.io/sycsky/healloop:latest
-docker logs healloop   # 查看首次生成的管理密码
+docker logs healloop   # shows the generated admin password on first start
 ```
 
-或者用仓库里的 compose 文件：
+Or use the compose file in the repo:
 
 ```bash
 git clone https://github.com/sycsky/healloop.git && cd healloop
 docker compose up -d
 ```
 
-配置、数据库、仓库缓存和引擎登录信息都在 `/data` 卷里。首次启动前设置 `HEALLOOP_PASSWORD` 可以指定管理密码。
+Configuration, the database, repository caches and engine logins all live in the `/data` volume. Set `HEALLOOP_PASSWORD` before the first start to choose the admin password.
 
 </details>
 
 <details>
-<summary><b>接入你的第一个真实报错</b>（三步）</summary>
+<summary><b>Connect your first real error</b> (three steps)</summary>
 
-1. **设置**：选择编码引擎，「保存设置」后点「测试连接」；按需填写决策模型和代码平台令牌。
-2. **仓库**：添加 Git 地址，绑定服务名，填写测试命令。
-3. **日志源**：新建日志源，按页面上的「接入说明」配置监控平台，地址和令牌已经替你填好。
+1. **Settings**: pick a coding engine, save, then click **Test connection**. Add a triage model and a code host token if you need them.
+2. **Repositories**: add the Git URL, bind service names, fill in the test command.
+3. **Log sources**: create a log source and follow the setup instructions on the page. The URL and token are already filled in.
 
-用自定义 JSON 时，让线上服务把错误日志推过来就行：
+With custom JSON, have your services push their error logs:
 
 ```bash
 curl -X POST http://127.0.0.1:8787/api/webhook/<token> \
@@ -160,11 +160,11 @@ curl -X POST http://127.0.0.1:8787/api/webhook/<token> \
   -d '{"service":"order-api","level":"error","message":"TypeError: ...","stack":"..."}'
 ```
 
-日志源配置了密钥时，需带请求头 `X-Signature: sha256=<HMAC-SHA256(密钥, 请求体)>`。
+If the log source has a secret, send the header `X-Signature: sha256=<HMAC-SHA256(secret, body)>`.
 
 </details>
 
-## 接进你已经在用的工具
+## Plugs into the tools you already use
 
 <div align="center">
 
@@ -186,157 +186,157 @@ curl -X POST http://127.0.0.1:8787/api/webhook/<token> \
 
 </div>
 
-| 类别 | 支持 |
+| | Supported |
 |---|---|
-| **报错从哪来** | Sentry · Prometheus Alertmanager / Grafana 告警 · OpenTelemetry Collector · GitHub Issues · 工单 / 自定义事件 · 自定义 JSON（批量、字段映射、HMAC 验签） |
-| **谁来修** | Claude Code · OpenCode（复用本机登录，或用独立的 API Key） |
-| **谁来分诊** | 任意 OpenAI 兼容接口的模型 · Jev 决策模型（不配置时全部转人工） |
-| **PR 开到哪** | GitHub（含 Enterprise）· GitLab（含自建）· Gitea / Forgejo |
-| **消息发到哪** | 飞书 · 钉钉 · 企业微信 · Slack · Discord（卡片里直接审批、回答 AI 的提问） |
+| **Where errors come from** | Sentry · Prometheus Alertmanager / Grafana alerts · OpenTelemetry Collector · GitHub Issues · tickets / custom events · custom JSON (batching, field mapping, HMAC signatures) |
+| **Who writes the fix** | Claude Code · OpenCode (reuse the local login, or a separate API key) |
+| **Who triages** | Any OpenAI-compatible model · the Jev decision model (without one, everything is escalated to a human) |
+| **Where PRs go** | GitHub (incl. Enterprise) · GitLab (incl. self-managed) · Gitea / Forgejo |
+| **Where messages go** | Feishu (Lark) · DingTalk · WeCom · Slack · Discord (approve and answer the AI's questions right in the card) |
 
-GitHub Issue 也能直接当报错源：可以只认带触发标签的 Issue、先经人工审批、限定类型；进展原地写回一条状态评论，修好后自动关闭 Issue。各平台怎么接见[对接监控平台](docs/guide.md#对接监控平台)。
+GitHub Issues work as an error source too: accept only issues with a trigger label, require human approval first, or limit the issue types. Progress is written back into a single status comment, and the issue is closed once the fix lands. Setup for each platform is in [Monitoring integrations](docs/guide.en.md#monitoring-integrations).
 
-业务系统的工单也能交给它。你配好「已修复」「不是 Bug」「退回补充」这样的按钮，AI 处理完点一个、写好说明，healloop 自动回调业务系统去改工单状态。怎么对接见[工单 / 自定义事件](docs/guide.md#工单--自定义事件)。
+It can take tickets from your business system too. Set up buttons such as "Fixed", "Not a bug" and "Needs info"; when the AI is done, it presses one and writes an explanation, and healloop calls your system back so that it can update the ticket. See [Tickets / custom events](docs/guide.en.md#tickets--custom-events).
 
-## 不止修 Bug
+## More than bug fixes
 
 <table>
 <tr>
 <td width="33%" valign="top">
 
-**📚 越用越懂你的仓库**
+**📚 Learns your repo**
 
-你在 AI 的 PR 上改过的每一处，合并时都会被总结成这个仓库的修复规范；你确认后，以后的修复、审查和对抗测试都会照着来。
-
-</td>
-<td width="33%" valign="top">
-
-**💬 在群里就能批**
-
-飞书、钉钉、企业微信、Slack、Discord 卡片直达：点按钮确认修复，选一个选项回答 AI 的提问，不用回到电脑前。
+Every edit you make to an AI pull request is distilled into fix rules for that repository when it merges. Approve them, and later fixes, reviews and adversarial tests follow them.
 
 </td>
 <td width="33%" valign="top">
 
-**📝 提需求也行**
+**💬 Approve from chat**
 
-在事件页新建需求，或让 AI 助手帮你把需求写清楚。需求走同一条流水线，最后开 PR 等你合并，不会直推主分支。
+Cards in Feishu, DingTalk, WeCom, Slack and Discord: confirm a fix with a button, or answer the AI's question by picking an option, without going back to your desk.
+
+</td>
+<td width="33%" valign="top">
+
+**📝 Feature requests, too**
+
+File a requirement on the incidents page, or let the AI assistant help you write it up. It runs through the same pipeline and ends in a PR for you to merge, never a direct push.
 
 </td>
 </tr>
 <tr>
 <td width="33%" valign="top">
 
-**🧰 仓库技能**
+**🧰 Repository skills**
 
-给每个仓库配排查脚本（查日志、查数据），修复前先找证据，而不是对着一条报错猜。脚本也可以让 AI 帮你写。
-
-</td>
-<td width="33%" valign="top">
-
-**📋 一键事故复盘**
-
-从处理记录直接生成复盘报告：影响、根因、时间线、验证、预防措施、待跟进。可复制或下载 Markdown，不调用 AI。
+Give each repository investigation scripts (query logs, query data) so fixes start from evidence instead of guessing from one error line. The AI can write the scripts for you.
 
 </td>
 <td width="33%" valign="top">
 
-**🤖 AI 助手**
+**📋 One-click postmortems**
 
-用对话查事件、重新修复、改仓库和日志源、写技能。会改动东西的操作先弹确认卡片，密钥不会发给模型。
+Generate a report straight from the incident history: impact, root cause, timeline, verification, prevention, follow-ups. Copy it or download Markdown. No AI call involved.
+
+</td>
+<td width="33%" valign="top">
+
+**🤖 AI assistant**
+
+Chat to look up incidents, re-run fixes, change repositories and log sources, or write skills. Anything that changes something asks for confirmation first, and secrets never go to the model.
 
 </td>
 </tr>
 </table>
 
-还有：⌘K 命令面板 · 界面支持简体中文、繁体中文、英文、日文、韩文、西班牙文 · 浅色 / 深色主题 · 在网页上重新登录 Claude Code · 控制台一键升级。
+Also: a ⌘K command palette · UI in English, Simplified and Traditional Chinese, Japanese, Korean and Spanish · light and dark themes · sign Claude Code back in from the browser · one-click upgrades from the dashboard.
 
-## 安全须知
+## Security
 
 > [!WARNING]
-> healloop 会真实修改代码、执行命令，而且**没有沙箱**。部署前请读完这一节。
+> healloop really changes code and runs commands, and it has **no sandbox**. Read this section before you deploy it.
 
-- **以运行它的系统用户身份执行一切**：编码引擎、验证命令、复现与对抗测试、AI 助手，都能读写这个用户访问得到的东西。建议放在独立的虚拟机或容器里用低权限账号运行（Docker 镜像默认非 root）。
-- **日志会进入提示词**：能访问 Webhook 的人就能影响 AI 的行为。请为日志源配置 HMAC 密钥，不要公开 Webhook 地址；公开仓库的 Issue 源请保留人工审批或触发标签。
-- **只接入你信任的仓库**：仓库里的引擎配置（如 `.claude/` 下的 hooks）和测试脚本都会被执行。
-- **收紧权限**：访问令牌只授权需要修复的仓库，主分支开启保护，提交策略用「开 PR」。
-- **对外暴露要加 TLS**：默认只监听本机；对外开放时放在带 TLS 的反向代理之后，并使用强密码。
+- **Everything runs as the system user running healloop**: the coding engine, check commands, reproduction and adversarial tests, and the AI assistant can all read and write whatever that user can. Run it in a separate VM or container under a low-privilege account (the Docker image runs as non-root).
+- **Logs end up in prompts**: anyone who can reach a webhook can influence the AI. Give log sources an HMAC secret and keep webhook URLs private; for issue sources on public repositories, keep human approval or a trigger label on.
+- **Only connect repositories you trust**: engine configuration in the repo (such as hooks under `.claude/`) and test scripts get executed.
+- **Keep permissions tight**: scope access tokens to the repositories you want fixed, protect the default branch, and use the pull request policy.
+- **Put TLS in front of it**: it listens on localhost by default. If you expose it, put it behind a TLS reverse proxy and use a strong password.
 
-完整的边界与注意事项见[完整手册 · 安全须知](docs/guide.md#安全须知)。
+The full list of boundaries and caveats is in [Full manual · Security](docs/guide.en.md#security).
 
-## 常见问题
+## FAQ
 
 <details>
-<summary><b>它会不会把我的代码改坏？</b></summary>
+<summary><b>Will it break my code?</b></summary>
 
-默认它只开 PR，代码进不进主分支由你决定。每次改动都要先过构建、Lint、测试，再过复现核实、对抗测试和独立审查；护栏会拦下超出行数上限、碰了禁改路径或疑似带了密钥的改动。建议同时给主分支开启保护。
+By default it only opens pull requests; whether code reaches your default branch is up to you. Every change has to pass your build, lint and tests, then the reproduction check, adversarial tests and an independent review. Guardrails block changes that exceed the diff size limit, touch protected paths or look like they contain secrets. Protect your default branch as well.
 
 </details>
 
 <details>
-<summary><b>支持什么语言和技术栈？</b></summary>
+<summary><b>Which languages and stacks does it support?</b></summary>
 
-不挑语言。代码由 Claude Code 或 OpenCode 来改，验证跑的是你仓库自己的构建、Lint、测试命令。能在命令行里跑测试的项目都能接；复现核实和对抗测试需要配置测试命令。
-
-</details>
-
-<details>
-<summary><b>仓库没有测试怎么办？</b></summary>
-
-照样能修，但复现核实和对抗测试需要测试命令才能运行。这种改动的 PR 会写明「改动未经测试」，也永远不会被直推到主分支。
+It doesn't care about the language. Claude Code or OpenCode writes the code, and verification runs your repository's own build, lint and test commands. Any project whose tests run from the command line works; the reproduction check and adversarial tests need a test command.
 
 </details>
 
 <details>
-<summary><b>我的代码和日志会发到哪里？</b></summary>
+<summary><b>What if my repository has no tests?</b></summary>
 
-healloop 自托管，数据存在本机（默认 `~/.healloop`，可用 `HEALLOOP_HOME` 修改），不上报任何使用数据。除了用 `npm view` 检查有没有新版本，对外请求只发往你自己配置的服务：编码引擎和决策模型会拿到相关的日志与代码，代码平台收到 PR，群里收到处理进展。
-
-</details>
-
-<details>
-<summary><b>要花多少钱？</b></summary>
-
-healloop 本身是 MIT 协议，免费。花费来自你自己的模型调用：每次修复的花费都记在事件详情里，还可以设置每日成本预算和每个仓库每天的修复次数上限，到了就停。
+It can still fix things, but the reproduction check and adversarial tests need a test command to run. Those pull requests say the change is untested, and they are never pushed directly to the default branch.
 
 </details>
 
 <details>
-<summary><b>和直接用 Claude Code / OpenCode 有什么区别？</b></summary>
+<summary><b>Where do my code and logs go?</b></summary>
 
-它们是 healloop 的编码引擎。healloop 负责引擎之外的一切：接日志、去重、分诊、复现核实、对抗测试、独立审查、开 PR、群通知、学习你的规范、生成复盘。Claude Code 是一把好刀，healloop 是让它在凌晨三点自己干活、还不出事的那套流程和护栏。
+healloop is self-hosted and keeps its data on your machine (`~/.healloop` by default, configurable with `HEALLOOP_HOME`). It sends no usage data anywhere. Apart from checking for new versions with `npm view`, it only talks to services you configure: the coding engine and triage model see the relevant logs and code, your code host receives pull requests, and your team chat receives progress updates.
 
 </details>
 
 <details>
-<summary><b>不值得修的报错会不会也被修一遍？</b></summary>
+<summary><b>What does it cost?</b></summary>
 
-不会。只有错误级别的日志才会建事件，已恢复的告警会被忽略；分诊模型会判断修复、跳过还是转人工。没有配置决策模型时全部转人工，你可以随时手动触发修复。
+healloop itself is free under the MIT license. The cost is your own model usage: every fix's cost is recorded on the incident page, and you can set a daily cost budget and a per-repository daily fix limit so it stops when it hits them.
 
 </details>
 
-## 文档
+<details>
+<summary><b>How is this different from just using Claude Code or OpenCode?</b></summary>
 
-更细的配置、规则与边界情况都在 **[完整手册](docs/guide.md)**（[English](docs/guide.en.md)）：
+They are healloop's coding engines. healloop does everything around the engine: ingesting logs, deduplication, triage, the reproduction check, adversarial tests, independent review, pull requests, chat notifications, learning your conventions and writing postmortems. Claude Code is a great knife; healloop is the process and guardrails that let it work on its own at 3 a.m. without causing trouble.
 
-| 想了解 | 去哪里看 |
+</details>
+
+<details>
+<summary><b>Will it try to fix errors that aren't worth fixing?</b></summary>
+
+No. Only error-level logs create incidents, and resolved alerts are ignored. The triage model decides whether to fix, skip or escalate. Without a triage model, everything is escalated to a human, and you can start a fix by hand at any time.
+
+</details>
+
+## Docs
+
+Detailed configuration, rules and edge cases are in the **[full manual](docs/guide.en.md)** ([中文](docs/guide.md)):
+
+| To learn about | Read |
 |---|---|
-| Sentry / Alertmanager / OTLP / GitHub Issues / 工单怎么接 | [对接监控平台](docs/guide.md#对接监控平台) · [GitHub Issues](docs/guide.md#github-issues) · [工单 / 自定义事件](docs/guide.md#工单--自定义事件) |
-| 相同报错如何合并、PR 合并后怎么自动关闭事件 | [重复报错怎么合并](docs/guide.md#重复报错怎么合并) · [PR 合并后自动关闭事件](docs/guide.md#pr-合并后自动关闭事件) |
-| 复现怎么判定、对抗测试的边界、AI 审查、提交策略 | [修复流水线](docs/guide.md#修复流水线) |
-| 群通知配置、在消息里审批和回答 | [通知与协作](docs/guide.md#通知与协作) |
-| 从人工修改中学习、仓库技能、复盘、AI 助手 | [越用越聪明](docs/guide.md#越用越聪明) |
-| Docker、链路自检、网页登录 Claude Code、升级、环境变量 | [运维](docs/guide.md#运维) |
+| Connecting Sentry / Alertmanager / OTLP / GitHub Issues / tickets | [Monitoring integrations](docs/guide.en.md#monitoring-integrations) · [GitHub Issues](docs/guide.en.md#github-issues) · [Tickets / custom events](docs/guide.en.md#tickets--custom-events) |
+| How repeated errors are merged, closing incidents when PRs merge | [How repeated errors are merged](docs/guide.en.md#how-repeated-errors-are-merged) · [Closing incidents when a PR is merged](docs/guide.en.md#closing-incidents-when-a-pr-is-merged) |
+| How reproduction is judged, adversarial test limits, AI review, push policies | [Fix pipeline](docs/guide.en.md#fix-pipeline) |
+| Chat notification setup, approving and answering in messages | [Notifications and collaboration](docs/guide.en.md#notifications-and-collaboration) |
+| Learning from your edits, repository skills, postmortems, the AI assistant | [Getting smarter over time](docs/guide.en.md#getting-smarter-over-time) |
+| Docker, self-test, signing in Claude Code, upgrades, environment variables | [Operations](docs/guide.en.md#operations) |
 
-## 参与开发
+## Contributing
 
 ```bash
 npm install && npm --prefix web install
-npm run dev        # 后端热重载 + 前端 http://127.0.0.1:5173
+npm run dev        # backend hot reload + frontend at http://127.0.0.1:5173
 npm run typecheck
 ```
 
-从源码运行：`npm run build && npm start`。开发模式下 AI 助手的 healloop 工具不可用，需要构建后运行。发版流程见[开发与发版](docs/guide.md#开发与发版)。
+Run from source with `npm run build && npm start`. The AI assistant's healloop tools aren't available in dev mode; build and start to use them. The release process is in [Development and releasing](docs/guide.en.md#development-and-releasing).
 
 ## License
 
@@ -346,7 +346,7 @@ npm run typecheck
 
 <div align="center">
 
-**如果 healloop 让你少被一次半夜的告警叫醒，给它点个 ⭐ Star。**<br/>
-<sub>或者现在就把仓库里的第一个报错丢给它。</sub>
+**If healloop saves you from even one 3 a.m. page, give it a ⭐ Star.**<br/>
+<sub>Or hand it the first error in your repo right now.</sub>
 
 </div>

@@ -1,8 +1,8 @@
 # healloop full manual
 
-[← Back to README](../README.en.md) · [中文](guide.md)
+[← Back to README](../README.md) · [中文](guide.md)
 
-This is the complete manual for healloop: integrations, pipeline details, operations and security. To learn what healloop is, start with the [README](../README.en.md).
+This is the complete manual for healloop: integrations, pipeline details, operations and security. To learn what healloop is, start with the [README](../README.md).
 
 ## Contents
 
@@ -327,7 +327,7 @@ The assistant's healloop tools do not work in dev mode; use `npm run build && np
 
 ### Docker image
 
-The image includes git, OpenCode and Claude Code; everything (config, database, repository cache, engine logins) lives in the `/data` volume. See the [README](../README.en.md#quick-start) for how to start it.
+The image includes git, OpenCode and Claude Code; everything (config, database, repository cache, engine logins) lives in the `/data` volume. See the [README](../README.md#up-and-running-in-a-minute) for how to start it.
 
 - Set `HEALLOOP_PASSWORD` before the first start to choose the admin password.
 - Sign in to Claude Code [from the dashboard](#signing-in-to-claude-code-from-the-dashboard); for OpenCode pick isolated mode in settings and enter an API key.
