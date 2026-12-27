@@ -29,6 +29,7 @@ import { COOLDOWN_MS, decisionConfigured, decisionProvider, triageLogId } from '
 import { FORGE_KINDS, mergedFromWebhook } from './forge.js'
 import { abandonQuestion, answerQuestion, approveIncident, canRepush, createTask, manualFix, pressButton, repushIncident, resolveIncident, skipIncident } from './orchestrator.js'
 import { ingestIssue } from './issues.js'
+import { landingOf } from './landing.js'
 import { ingestTicket, onTicketMerged, resendClick, ticketView } from './tickets.js'
 import { ACTION_PAGE, runAction } from './actions.js'
 import { executeTool, repoFromCwd, toolSchemas } from './tools.js'
@@ -131,6 +132,7 @@ export function createApp(cfg: AppConfig): Hono {
     const inc = getIncident(c.req.param('id'))
     if (!inc) return c.json({ error: 'not found' }, 404)
     const runs = runsForIncident(inc.id)
+    const audits = auditForIncident(inc.id)
     const live: Record<string, string[]> = {}
     for (const id of [triageLogId(inc.id), ...runs.map(r => r.id)]) {
       const buf = runLogBuffer(id)
@@ -142,7 +144,9 @@ export function createApp(cfg: AppConfig): Hono {
       repushable: canRepush(inc),
       events: eventsForIncident(inc.id),
       runs,
-      audit: auditForIncident(inc.id),
+      audit: audits,
+      // 改动有没有进主分支，之后同样的报错又来了几次
+      landing: landingOf(inc, runs, audits),
       live,
       question: getQuestion(inc.id),
       // 来自工单日志源的事件：工单内容、能点的按钮和回调情况

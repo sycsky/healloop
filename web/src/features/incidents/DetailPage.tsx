@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { Link, useNavigate, useParams, useSearch, type SearchSchemaInput } from '@tanstack/react-router'
 import { ArrowRight, CircleCheck, CircleDot, Copy, Ellipsis, ExternalLink, FileText, Hand, OctagonX, Play, RotateCw, ShieldCheck, SkipForward, Ticket, Trash2, TriangleAlert, Upload } from 'lucide-react'
 import { toast } from 'sonner'
-import { SELFTEST_REPO_ID, type AuditRow, type EventRow, type Incident, type IncidentDetail, type Run, type TicketView } from '@/api'
+import { SELFTEST_REPO_ID, type AuditRow, type EventRow, type Incident, type IncidentDetail, type Repo, type Run, type TicketView } from '@/api'
 import { useIncident, useIncidentAction, useRepos } from '@/lib/queries'
 import { useLiveLines } from '@/lib/live'
 import { buildPipeline, currentRound, isDirectPush, stageElapsed } from '@/lib/pipeline'
@@ -15,6 +15,8 @@ import { Chip, StatusChip } from '@/components/ui/chip'
 import { ConfirmDialog, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/menu'
 import { TabCount, Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { DiffViewer, useDiffFiles } from './DiffViewer'
+import { buildDelivery } from './delivery'
+import { DeliveryCard } from './DeliveryCard'
 import { ActivityCard, DetailsCard, SampleCard } from './DetailRail'
 import { ChangesTab, EventsTab, LogsTab, PostmortemTab, RunPicker, runLines } from './DetailTabs'
 import { LogViewer } from './LogViewer'
@@ -111,8 +113,8 @@ function totalCost(d: IncidentDetail): number {
   return d.runs.reduce((n, r) => n + r.cost, 0) + triage
 }
 
-function Overview({ d, run, fresh, onTab }: {
-  d: IncidentDetail; run: Run | undefined; fresh: Record<string, string[]>; onTab: (tab: DetailTab) => void
+function Overview({ d, run, repo, fresh, onTab }: {
+  d: IncidentDetail; run: Run | undefined; repo: Repo | undefined; fresh: Record<string, string[]>; onTab: (tab: DetailTab) => void
 }) {
   const inc = d.incident
   const files = useDiffFiles(run?.diff ?? '')
@@ -128,11 +130,14 @@ function Overview({ d, run, fresh, onTab }: {
   const running = run?.status === 'running' && !run.finished_at
   // 三张结论卡都空着时没有信息量：修复成功才保留（说明这次没做复现、对抗测试或审查）
   const showResults = !!run && (run.status === 'success' || !!(run.repro || run.attack || run.review))
+  // 链路自检修的是演示项目，不用交付
+  const delivery = inc.repo_id === SELFTEST_REPO_ID ? null : buildDelivery({ inc, run, audit: d.audit, landing: d.landing, repo, ticket: d.ticket })
   const decision = <DecisionCard decision={inc.decision} triageLog={triage.lines} triageLive={triage.live} triageCost={triage.cost} />
 
   return (
     <div className="flex flex-col gap-4">
       {reason && <StopBanner reason={reason} />}
+      {delivery && <DeliveryCard delivery={delivery} />}
       {d.ticket ? <TicketCard ticket={d.ticket} /> : inc.issue_url ? <IssueCard inc={inc} event={d.events[0]} /> : inc.kind === 'task' && <TaskCard inc={inc} />}
       {!run && inc.kind !== 'task' && decision}
       {run && (
@@ -145,7 +150,7 @@ function Overview({ d, run, fresh, onTab }: {
           )}
 
           {showResults && (
-            <div className={cn('grid grid-cols-1 gap-3', inc.kind === 'task' ? '@2xl:grid-cols-2' : '@2xl:grid-cols-3')}>
+            <div className="flex flex-col gap-3">
               {/* 需求没有线上报错可复现 */}
               {inc.kind !== 'task' && <ReproCard run={run} />}
               <AttackCard run={run} />
@@ -395,7 +400,7 @@ export function DetailPage() {
             </TabsList>
 
             <TabsContent value="overview" className="mt-5">
-              <Overview d={current} run={latestRun} fresh={fresh} onTab={setTab} />
+              <Overview d={current} run={latestRun} repo={repo} fresh={fresh} onTab={setTab} />
             </TabsContent>
             <TabsContent value="changes" className="mt-5 flex flex-col gap-4">
               <RunPicker runs={d.runs} value={run?.id ?? ''} onChange={setRun} />

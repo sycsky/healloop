@@ -170,6 +170,14 @@ export interface Overview {
   config: { repro: boolean; attack: boolean; review: boolean; mergeWebhook: boolean }
 }
 
+// 改动进了主分支（或者事件被人工关闭）的时间，以及从那之后同样的报错又来了几次
+export interface Landing {
+  // closed：人工关闭的，不知道改动有没有合并
+  kind: 'merged' | 'direct' | 'closed'
+  at: string; commit: string
+  recurred: number; last_at: string; incident_id: string
+}
+
 export interface IncidentDetail {
   incident: Incident
   // 改动已经提交、只是推送失败，可以只重做推送
@@ -177,6 +185,7 @@ export interface IncidentDetail {
   events: EventRow[]
   runs: Run[]
   audit: AuditRow[]
+  landing: Landing | null
   live: Record<string, string[]>
   question: Question | null
   ticket: TicketView | null

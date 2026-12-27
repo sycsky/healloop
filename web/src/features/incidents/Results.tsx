@@ -1,11 +1,13 @@
 import { useState, type ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
-import { ArrowRight, ChevronDown, ChevronRight, FlaskConical, ScanSearch, ShieldCheck, Swords } from 'lucide-react'
+import { ArrowRight, Check, ChevronDown, ChevronRight, Copy, FlaskConical, ScanSearch, ShieldCheck, Swords } from 'lucide-react'
 import type { Decision, Run } from '@/api'
 import { ATTACK_LABEL, DECISION_LABEL, REPRO_LABEL, REVIEW_LABEL, type Tone } from '@/lib/status'
 import { cn, parseJson } from '@/lib/utils'
+import { Button } from '@/components/ui/button'
 import { Card, CardHeader, Code } from '@/components/ui/card'
 import { Chip } from '@/components/ui/chip'
+import { useCopy } from '@/components/ui/form'
 import { LogViewer } from './LogViewer'
 import { t, tServer } from '@/i18n'
 
@@ -24,53 +26,126 @@ export function Disclosure({ label, children, defaultOpen = false }: { label: Re
   )
 }
 
-const TEXT_TONE: Record<Tone, string> = { accent: 'text-accent-fg', ok: 'text-ok', warn: 'text-warn', bad: 'text-bad', muted: 'text-fg-2' }
-
 const ICON_TONE: Record<Tone, string> = {
   accent: 'bg-accent/15 text-accent-fg', ok: 'bg-ok/12 text-ok', warn: 'bg-warn/12 text-warn', bad: 'bg-bad/12 text-bad', muted: 'bg-fg-2/12 text-fg-2'
 }
 
-// 复现、对抗测试、AI 审查三张结论卡共用的外框
-function ResultCard({ icon, title, verdict, tone, children }: { icon: ReactNode; title: string; verdict: string; tone: Tone; children?: ReactNode }) {
+// 交付结论和复现、对抗测试、AI 审查这几张卡共用的外框，每张占一整行。没有内容的只剩卡头这一行，说明写在 note 里
+export function ResultCard({ icon, title, verdict, tone, note, children }: {
+  icon: ReactNode; title: string; verdict: string; tone: Tone; note?: string; children?: ReactNode
+}) {
   return (
-    <Card className="flex min-w-0 flex-col gap-3 p-4">
-      <div className="flex items-center gap-2.5">
+    <Card className="flex min-w-0 flex-col gap-3 p-5">
+      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2">
         <span className={cn('flex size-7 shrink-0 items-center justify-center rounded-lg [&_svg]:size-4', ICON_TONE[tone])}>{icon}</span>
-        <div className="min-w-0">
-          <div className="text-xs text-fg-3">{title}</div>
-          <div className={cn('text-sm font-semibold', TEXT_TONE[tone])}>{verdict}</div>
-        </div>
+        <h2 className="m-0 text-[15px] font-semibold">{title}</h2>
+        <Chip tone={tone}>{verdict}</Chip>
+        {note && <span className="text-[13px] text-fg-3">{note}</span>}
       </div>
       {children}
     </Card>
   )
 }
 
-const Reason = ({ children }: { children: ReactNode }) =>
-  children ? <p className="m-0 text-[13px] leading-relaxed text-fg-2 [overflow-wrap:anywhere]">{children}</p> : null
+// AI 写的说明里夹着代码，用等宽字体标出来，和正文分开。前面紧挨着路径字符的不算，免得把网址截成两段
+const CODE_TOKEN = new RegExp(`(${[
+  /`[^`\n]+`/,
+  /(?<![\w/:.-])(?:[\w@.-]+\/)+[\w@.-]*\.\w+(?::\d+(?:-\d+)?)?/, // 路径，可带行号
+  /(?<![\w/:.-])[A-Z]\w+(?:[.#][A-Za-z_]\w*)+(?:\(\)|:\d+(?:-\d+)?)?/, // 类名.方法名、Foo.java:12
+  /(?<![\w/:.-])[\w-]+\.[a-z]+:\d+(?:-\d+)?/, // foo.ts:12
+  /(?<![\w/:.-])[A-Za-z_]\w*\(\)/, // 方法()
+  /(?<![\w/:.-])(?:[A-Z][A-Z0-9_]*\/)*[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+(?!\w)/, // 常量名，A_B/C_D 算一个
+  /(?<![\w/:.-])(?:[a-z]{2,}|[A-Z][a-z0-9]+[A-Z][a-z0-9]+)(?:[A-Z][a-z0-9]+)+(?!\w)/ // 变量名、三段以上的类名；GitHub、iPhone 这类不算
+].map(r => r.source).join('|')})`)
 
-const Command = ({ cmd }: { cmd?: string }) => cmd
-  ? <div className="flex flex-col items-start gap-1 text-xs text-fg-3">{t('命令')}<Code className="max-w-full py-0.5 leading-5">{cmd}</Code></div>
-  : null
+const codeText = (text: string): ReactNode[] =>
+  text.split(CODE_TOKEN).map((part, i) => i % 2 ? <Code key={i}>{part.replace(/^`|`$/g, '')}</Code> : part)
+
+const Reason = ({ children }: { children: string }) =>
+  children ? <p className="m-0 text-sm leading-relaxed text-fg-soft [overflow-wrap:anywhere]">{codeText(children)}</p> : null
+
+// 对抗测试的发现、审查意见：每条之间留够空，长类名和路径在卡片里换行
+const Points = ({ items }: { items?: string[] }) => items?.length ? (
+  <ul className="m-0 flex list-disc flex-col gap-2 pl-[18px] text-[13px] leading-relaxed text-fg-2 marker:text-fg-3">
+    {items.map((s, i) => <li key={i} className="[overflow-wrap:anywhere]">{codeText(s)}</li>)}
+  </ul>
+) : null
+
+// 结论下面的依据：左边是名称，右边是命令或文件；窄屏上下排
+const Evidence = ({ children }: { children: ReactNode }) => <dl className="m-0 flex flex-col gap-2.5 empty:hidden">{children}</dl>
+
+const EvidenceRow = ({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) => (
+  <div className="flex flex-col gap-1 @lg:flex-row @lg:gap-3">
+    <dt className="shrink-0 text-xs leading-5 text-fg-3 @lg:w-24 @lg:py-[9px]">{label}</dt>
+    <dd className="m-0 min-w-0 flex-1">
+      <div className="relative rounded-lg border border-line bg-code px-3 py-2 font-mono text-xs leading-5 text-fg-soft [overflow-wrap:anywhere]">{children}</div>
+      {hint && <p className="mt-1.5 mb-0 text-xs leading-5 text-fg-3">{hint}</p>}
+    </dd>
+  </div>
+)
+
+// 同样的两列，右边是文字
+export const LabelRow = ({ label, children }: { label: string; children: ReactNode }) => (
+  <div className="flex flex-col gap-1 @lg:flex-row @lg:gap-3">
+    <dt className="shrink-0 text-xs leading-[22px] text-fg-3 @lg:w-24">{label}</dt>
+    <dd className="m-0 min-w-0 flex-1 text-[13px] leading-[22px] text-fg-2 [overflow-wrap:anywhere]">{children}</dd>
+  </div>
+)
+
+// 命令在空格和逗号后换行，路径在斜杠后换行，单独一段就超过一行的才从中间断。
+// 交给浏览器的话，会在 -Dtest 的横线后面、文件名中间断开
+const CMD_PIECE = /\s+|[^\s,]*,|[^\s,]+/g
+const PATH_PIECE = /[^/]*\/|[^/]+/g
+const Pieces = ({ text, piece }: { text: string; piece: RegExp }) =>
+  text.match(piece)?.map((p, i) => p.trim() ? <span key={i} className="inline-block max-w-full break-all">{p}</span> : p)
+
+export function Command({ cmd, label = t('命令'), hint }: { cmd?: string; label?: string; hint?: string }) {
+  const { copied, copy } = useCopy()
+  if (!cmd) return null
+  return (
+    <EvidenceRow label={label} hint={hint}>
+      <div className="pr-8 whitespace-pre-wrap">
+        <Pieces text={cmd} piece={CMD_PIECE} />
+      </div>
+      <Button size="icon-sm" variant="ghost" onClick={() => copy(cmd)} aria-label={t('复制{label}', { label: t('命令') })} title={t('复制')} className="absolute top-0.5 right-0.5">
+        {copied === cmd ? <Check className="text-ok" /> : <Copy />}
+      </Button>
+    </EvidenceRow>
+  )
+}
+
+// 一行一个文件，目录淡一些，先看到文件名
+const FileList = ({ label, files }: { label: string; files?: string[] }) => files?.length ? (
+  <EvidenceRow label={label}>
+    <ul className="m-0 flex list-none flex-col gap-1 p-0">
+      {files.map(f => {
+        const cut = f.lastIndexOf('/') + 1
+        return (
+          <li key={f}>
+            <span className="text-fg-3"><Pieces text={f.slice(0, cut)} piece={PATH_PIECE} /></span>
+            <span className="text-fg"><Pieces text={f.slice(cut)} piece={PATH_PIECE} /></span>
+          </li>
+        )
+      })}
+    </ul>
+  </EvidenceRow>
+) : null
 
 // 结论为空时：运行还没走到这一步，或者走完了但这一步没做
 function NotDone({ run, icon, title, doneVerdict, doneReason }: { run: Run; icon: ReactNode; title: string; doneVerdict: string; doneReason: string }) {
   const [verdict, reason] = run.status === 'running' || run.status === 'waiting'
     ? [t('还没开始'), t('修复还在进行，走到这一步后会显示结论。')]
     : run.status === 'success' ? [doneVerdict, doneReason] : [t('没有做'), t('修复没有走到这一步就停下了。')]
-  return <ResultCard icon={icon} title={title} verdict={verdict} tone="muted"><Reason>{reason}</Reason></ResultCard>
+  return <ResultCard icon={icon} title={title} verdict={verdict} tone="muted" note={reason} />
 }
 
-const Files = ({ label, files }: { label: string; files?: string[] }) => files?.length
-  ? <div className="flex flex-wrap items-center gap-1.5 text-xs text-fg-3">{label}{files.map(f => <Code key={f}>{f}</Code>)}</div>
-  : null
-
-interface Repro { status: string; reason: string; command?: string; files?: string[]; output?: string }
-interface Attack {
+export interface Repro { status: string; reason: string; command?: string; files?: string[]; output?: string }
+export interface Attack {
   status: string; reason: string; command?: string; files?: string[]; dropped?: string[]
   findings?: string[]; snippets?: Record<string, string>; output?: string
 }
-interface Review { pass: boolean; summary: string; issues: string[] }
+// errored：审查本身没做成（调用失败、输出无法解析），后端按不通过处理
+export interface Review { pass: boolean; errored?: boolean; summary: string; issues: string[] }
 
 export function ReproCard({ run }: { run: Run }) {
   const r = parseJson<Repro>(run.repro)
@@ -79,8 +154,10 @@ export function ReproCard({ run }: { run: Run }) {
   return (
     <ResultCard icon={<FlaskConical />} title={t('复现')} verdict={v.label} tone={v.tone}>
       <Reason>{tServer(r.reason)}</Reason>
-      <Command cmd={r.command} />
-      <Files label={t('测试文件')} files={r.files} />
+      <Evidence>
+        <Command cmd={r.command} />
+        <FileList label={t('测试文件')} files={r.files} />
+      </Evidence>
       {r.output && <Disclosure label={t('修复前代码上的运行输出')}><LogViewer lines={r.output.split('\n')} /></Disclosure>}
     </ResultCard>
   )
@@ -93,14 +170,12 @@ export function AttackCard({ run }: { run: Run }) {
   return (
     <ResultCard icon={<Swords />} title={t('对抗测试')} verdict={v.label} tone={v.tone}>
       <Reason>{tServer(a.reason)}</Reason>
-      {!!a.findings?.length && (
-        <ul className="m-0 flex list-disc flex-col gap-1 pl-4 text-[13px] text-fg-2 marker:text-fg-3">
-          {a.findings.map((f, i) => <li key={i}>{f}</li>)}
-        </ul>
-      )}
-      <Command cmd={a.command} />
-      <Files label={t('已提交')} files={a.files} />
-      <Files label={t('未提交')} files={a.dropped} />
+      <Points items={a.findings} />
+      <Evidence>
+        <Command cmd={a.command} />
+        <FileList label={t('已提交')} files={a.files} />
+        <FileList label={t('未提交')} files={a.dropped} />
+      </Evidence>
       {Object.entries(a.snippets ?? {}).map(([f, c]) => (
         <Disclosure key={f} label={t('未提交的测试 {file}', { file: f })}><LogViewer lines={c.split('\n')} /></Disclosure>
       ))}
@@ -112,15 +187,11 @@ export function AttackCard({ run }: { run: Run }) {
 export function ReviewCard({ run }: { run: Run }) {
   const r = parseJson<Review>(run.review)
   if (!r) return <NotDone run={run} icon={<ShieldCheck />} title={t('AI 审查')} doneVerdict={t('没有开启')} doneReason={t('仓库没有开启提交前的 AI 审查。')} />
-  const v = REVIEW_LABEL[r.pass ? 'pass' : 'fail']
+  const v = REVIEW_LABEL[r.errored ? 'error' : r.pass ? 'pass' : 'fail']
   return (
     <ResultCard icon={<ShieldCheck />} title={t('AI 审查')} verdict={v.label} tone={v.tone}>
       <Reason>{r.summary}</Reason>
-      {!!r.issues?.length && (
-        <ul className="m-0 flex list-disc flex-col gap-1 pl-4 text-[13px] text-fg-2 marker:text-fg-3">
-          {r.issues.map((s, i) => <li key={i}>{s}</li>)}
-        </ul>
-      )}
+      <Points items={r.issues} />
     </ResultCard>
   )
 }
@@ -168,6 +239,10 @@ export function ChangeCard({ note, commit }: { note: string; commit?: string }) 
     </Card>
   )
 }
+
+const Files = ({ label, files }: { label: string; files?: string[] }) => files?.length
+  ? <div className="flex flex-wrap items-center gap-1.5 text-xs text-fg-3">{label}{files.map(f => <Code key={f}>{f}</Code>)}</div>
+  : null
 
 // 分诊结论：决策模型的判断，加上编码引擎读代码的过程
 export function DecisionCard({ decision, triageLog, triageLive, triageCost }: {

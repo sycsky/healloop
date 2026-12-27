@@ -243,6 +243,18 @@ If the default branch gets new commits during a direct-push fix, healloop rebase
 
 When a change is committed but the push fails, "Push again" redoes just the push, without fixing again. Works with GitHub (including Enterprise), GitLab (including self-hosted) and Gitea / Forgejo.
 
+### Delivery summary
+
+Once a change is handed over, the overview on the incident page starts with a 「交付结论」 (Delivery summary) card. It puts in one place whether you need to look, what wasn't verified, and how to undo the change. It is worked out from the recorded steps by fixed rules, without calling the AI, and it doesn't score the fix:
+
+- **Needs your decision**: the AI review failed, or the adversarial tests are disputed
+- **Worth a look**: the review left comments, existing tests were edited, the problem wasn't reproduced, there is no test command, or a step was skipped
+- **Fully checked**: every step was done and found nothing. That doesn't prove the fix is right; the effect in production is only known after deploying
+
+"Tested" lists results healloop produced by running things itself. "AI opinion" is what another AI thinks. They are kept apart.
+
+After a merge, a direct push or a manual close, the card counts how many times the same error came in again and links to the latest incident. healloop doesn't know when you deploy, so it counts from the merge (push, close); an error right after merging may just mean the fix isn't deployed yet. The merge time comes from the [merge webhook](#closing-incidents-when-a-pr-is-merged).
+
 ### Requirements
 
 File one with "New requirement" on the incidents page, or have the assistant help you pin it down and file it. Requirements skip triage and go through the same pipeline: code and tests, checks, adversarial tests, review, then a PR for you to merge. They never push to the default branch. Connect healloop's own repository and you can use it to improve healloop itself.

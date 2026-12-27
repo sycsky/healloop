@@ -1,4 +1,4 @@
-import { auditForIncident, clicksForTicket, countEventsSince, eventsForIncident, getIncident, getRepo, runsForIncident, ticketForIncident } from './db.js'
+import { auditForIncident, clicksForTicket, eventsForIncident, eventsSince, getIncident, getRepo, runsForIncident, ticketForIncident } from './db.js'
 import { changedFiles, rootCause } from './notify.js'
 import { attackLabel, type Attack } from './attack.js'
 import { label as reproLabel, type Repro } from './repro.js'
@@ -228,7 +228,7 @@ export function buildPostmortem(id: string, tz = ''): string | null {
   }
   if (verdict && !verdict.pass) followUps.push(en ? `- AI review failed: ${oneLine(verdict.summary)}` : `- AI 审查未通过：${oneLine(verdict.summary)}`)
   const recurAfter = mergedAt ?? (inc.status === 'pushed' ? fixedAt : undefined)
-  const recurred = recurAfter ? countEventsSince(id, recurAfter) : 0
+  const recurred = recurAfter ? eventsSince(inc.fingerprint, recurAfter).count : 0
   if (recurred && ticket) {
     followUps.push(en
       ? `- The ticket came in again ${recurred === 1 ? 'once' : `${recurred} times`} after the ${mergedAt ? 'merge' : 'push'}: the fix may not be deployed yet, or it may not work`

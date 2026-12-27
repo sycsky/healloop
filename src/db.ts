@@ -712,10 +712,12 @@ export function eventsForIncident(incidentId: string, limit = 20): EventRow[] {
   return db.prepare('SELECT * FROM events WHERE incident_id = ? ORDER BY received_at DESC LIMIT ?').all(incidentId, limit) as unknown as EventRow[]
 }
 
-// 某个时间之后又收到的同类报错，复盘时判断修复后是否复发
-export function countEventsSince(incidentId: string, since: string): number {
-  const r = db.prepare('SELECT COUNT(*) AS c FROM events WHERE incident_id = ? AND received_at > ?').get(incidentId, since) as { c: number }
-  return r.c
+// 某个时间之后又收到的同样的报错，用来判断修复后是否复发。
+// 事件了结一段时间后再来的会新建事件，所以按指纹查，不能只看原来那个事件。incident_id 是最近一次所在的事件
+export function eventsSince(fingerprint: string, since: string): { count: number; last_at: string | null; incident_id: string | null } {
+  return db.prepare(`SELECT COUNT(*) AS count, MAX(received_at) AS last_at, incident_id FROM events
+    WHERE incident_id IN (SELECT id FROM incidents WHERE fingerprint = ?) AND received_at > ?`)
+    .get(fingerprint, since) as unknown as { count: number; last_at: string | null; incident_id: string | null }
 }
 
 export function insertRun(run: Run): void {
