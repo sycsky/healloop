@@ -28,7 +28,10 @@ export default {
   '问 AI，或让它替你操作': 'Pregunta a la IA o pídele que lo haga por ti',
   'AI 能查看事件、仓库、日志源和设置，也能替你修复事件、改配置、写技能。会改动东西的操作，默认先给你一张确认卡片，你点了才执行。':
     'El asistente puede consultar incidentes, repositorios, fuentes de logs y ajustes, y también corregir incidentes, cambiar la configuración y escribir habilidades por ti. De forma predeterminada, antes de cambiar algo te muestra una tarjeta de aprobación y solo lo ejecuta si lo apruebas.',
-  '收起抽屉、刷新页面都不会打断回复。': 'Cerrar el panel o recargar la página no interrumpe la respuesta.',
+  'AI 正在处理…': 'La IA está trabajando…',
+  'AI 回复你了': 'La IA ha respondido',
+  '接着写没发出去的消息': 'Continúa tu mensaje sin enviar',
+  '收起面板、刷新页面都不会打断回复。': 'Cerrar el panel o recargar la página no interrumpe la respuesta.',
   '附带{label}': 'Con {label}',
   '不附带{label}': 'No adjuntar {label}',
   '附带{label}@@add': 'Adjuntar {label}',

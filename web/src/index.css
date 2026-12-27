@@ -110,6 +110,11 @@
 @media (max-width: 767px) {
   :root { --tabbar: calc(58px + env(safe-area-inset-bottom, 0px)); transition: --tabbar 0s 0.3s; }
 }
+/* 电脑上「问 AI」浮在每一页底部中间，这是它从屏幕底边起占的高度（离底 20px + 高 44px）；手机上它在底栏里，是 0 */
+:root { --dock: 0px; }
+@media (min-width: 768px) {
+  :root { --dock: calc(64px + env(safe-area-inset-bottom, 0px)); }
+}
 @media (max-width: 767px) and (pointer: coarse) {
   :root:has(:is(input, textarea):read-write:focus) { --tabbar: 0px; transition-delay: 0s; }
 }

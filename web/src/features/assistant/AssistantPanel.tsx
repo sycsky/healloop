@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { Link } from '@tanstack/react-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, ArrowUp, Check, ChevronDown, Link2, Plus, Sparkles, Square, Trash2, X } from 'lucide-react'
+import { AlertTriangle, ArrowUp, Check, ChevronDown, Link2, Loader2, Plus, Sparkles, Square, Trash2, X } from 'lucide-react'
 import { del, post } from '@/api'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/menu'
 import { t } from '@/i18n'
 import { useChatSession, useChatSessions, useHealth, useRepos } from '@/lib/queries'
 import { relativeTime } from '@/lib/time'
-import { errorText, isTouch } from '@/lib/utils'
+import { cn, errorText, isTouch } from '@/lib/utils'
 import { MessageList } from './Messages'
 import { usePageContext, type PageContext } from './pageContext'
 
@@ -43,8 +43,33 @@ function EngineWarning() {
   )
 }
 
-// 右侧抽屉：顶栏「问 AI」或 ⌘K 打开；手机上是底部导航栏的一项，占满导航栏以上的整个屏幕。回复在服务端后台生成，收起抽屉、刷新页面都不会中断
-export function AssistantPanel({ open, onClose, draft }: { open: boolean; onClose: () => void; draft: { text: string; n: number } | null }) {
+// 侧栏右边那块内容区的正中间
+const CENTER = 'md:left-[calc(50%+116px)] md:-translate-x-1/2'
+
+// 收起时浮在每一页底部中间的一条，点开就从这里展开成对话。只在电脑上有，手机上用底栏的「问 AI」
+function AskBar({ running, unread, drafted, onOpen, autoFocus }: { running: boolean; unread: boolean; drafted: boolean; onOpen: () => void; autoFocus: boolean }) {
+  const ref = useRef<HTMLButtonElement>(null)
+  // 刚从面板收起来的：焦点接回这里，键盘用户不用从页首重新走一遍
+  useEffect(() => { if (autoFocus && document.activeElement === document.body) ref.current?.focus({ preventScroll: true }) }, [autoFocus])
+  return (
+    <div className={cn('fixed bottom-[calc(20px+env(safe-area-inset-bottom))] isolate z-30 hidden w-[min(352px,calc(100vw-264px))] md:block', CENTER,
+      'before:pointer-events-none before:absolute before:inset-x-[6%] before:top-[30%] before:-bottom-1.5 before:-z-10 before:rounded-full before:bg-accent before:opacity-25 before:blur-lg before:transition-opacity hover:before:opacity-45',
+      running && 'before:opacity-45')}>
+      <button ref={ref} type="button" onClick={onOpen} aria-expanded={false}
+        className="flex h-11 w-full animate-in items-center gap-2.5 rounded-full border border-line-strong bg-surface-2/90 px-4 text-left text-[13px] text-fg-2 shadow-xl shadow-shade backdrop-blur-xl transition-colors duration-200 fade-in slide-in-from-bottom-2 hover:border-line-hover hover:bg-surface-3 hover:text-fg motion-reduce:animate-none">
+        <Sparkles className="size-4 shrink-0 text-accent" aria-hidden />
+        <span className={cn('min-w-0 flex-1 truncate', (running || unread) && 'text-fg')} aria-live="polite">
+          {running ? t('AI 正在处理…') : unread ? t('AI 回复你了') : drafted ? t('接着写没发出去的消息') : t('问 AI，或让它替你操作')}
+        </span>
+        {running ? <Loader2 className="size-4 shrink-0 animate-spin text-accent-fg" aria-hidden /> : unread && <span className="size-2 shrink-0 rounded-full bg-accent" aria-hidden />}
+      </button>
+    </div>
+  )
+}
+
+// AI 助手：点底部中间的「问 AI」或用 ⌘K 打开，从底部展开，浮在页面上；手机上是底部导航栏的一项，占满导航栏以上的整个屏幕。
+// 回复在服务端后台生成，收起面板、刷新页面都不会中断
+export function AssistantPanel({ open, onOpen, onClose, draft }: { open: boolean; onOpen: () => void; onClose: () => void; draft: { text: string; n: number } | null }) {
   const qc = useQueryClient()
   const [activeId, setActiveId] = useState<string | null>(() => localStorage.getItem(ACTIVE_KEY))
   const [input, setInput] = useState('')
@@ -52,7 +77,7 @@ export function AssistantPanel({ open, onClose, draft }: { open: boolean; onClos
   const [detached, setDetached] = useState<string[]>([])
   const [confirmDelete, setConfirmDelete] = useState(false)
   const sessions = useChatSessions(open).data ?? []
-  const sq = useChatSession(activeId, open)
+  const sq = useChatSession(activeId)
   const session = sq.data
   const messages = session?.messages ?? []
   const ctx = usePageContext()
@@ -88,6 +113,14 @@ export function AssistantPanel({ open, onClose, draft }: { open: boolean; onClos
   })
   const running = messages.at(-1)?.status === 'running'
   const busy = running || send.isPending
+  // 收起的时候回复完了：在底部那一条上提示，打开就算看过
+  const [unread, setUnread] = useState(false)
+  const last = useRef({ running, open })
+  useEffect(() => {
+    if (open) setUnread(false)
+    else if (last.current.running && !running) setUnread(true)
+    last.current = { running, open }
+  }, [open, running])
 
   // 确认或拒绝助手请求的改动。确认后服务端执行并把结果交回给 AI，AI 接着回复
   const [deciding, setDeciding] = useState<string | null>(null)
@@ -160,7 +193,7 @@ export function AssistantPanel({ open, onClose, draft }: { open: boolean; onClos
     }
   }
 
-  if (!open) return null
+  if (!open) return <AskBar running={busy} unread={unread} drafted={!!input.trim()} onOpen={onOpen} autoFocus={last.current.open} />
   const title = session?.title || (activeId ? '…' : t('新会话'))
   const pending = send.isPending ? send.variables : undefined
   const shown = pending
@@ -169,12 +202,13 @@ export function AssistantPanel({ open, onClose, draft }: { open: boolean; onClos
 
   return (
     <aside ref={asideRef} aria-label={t('AI 助手')}
-      className="fixed inset-x-0 top-0 bottom-(--tabbar) z-40 flex animate-in flex-col bg-surface pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] duration-200 transition-none motion-reduce:animate-none max-md:fade-in md:left-auto md:w-[420px] md:border-l md:border-line-strong md:shadow-2xl md:shadow-shade md:slide-in-from-right lg:shadow-none"
+      className={cn('fixed inset-x-0 top-0 bottom-(--tabbar) z-40 flex animate-in flex-col bg-surface pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] duration-200 transition-none fade-in motion-reduce:animate-none',
+        'md:top-auto md:right-auto md:bottom-[calc(20px+env(safe-area-inset-bottom))] md:max-h-[min(100dvh-84px,max(74dvh,28rem),56rem)] md:w-[min(752px,calc(100vw-264px))] md:origin-bottom md:overflow-hidden md:rounded-2xl md:border md:border-line-strong md:p-0 md:shadow-[0_20px_60px_-8px_var(--color-shade),0_10px_56px_-14px_color-mix(in_oklab,var(--color-accent)_50%,transparent)] md:zoom-in-95 md:slide-in-from-bottom-4', CENTER)}
       onKeyDown={e => {
-        // 只处理抽屉自己里面的 Esc：菜单、对话框是挂在别处的，它们自己关
+        // 只处理面板自己里面的 Esc：菜单、对话框是挂在别处的，它们自己关
         if (e.key === 'Escape' && asideRef.current?.contains(e.target as Node)) { e.stopPropagation(); onClose() }
       }}>
-      <div className="flex h-14 shrink-0 items-center gap-1 border-b border-surface-3 pr-2 pl-4 md:h-[60px]">
+      <div className="flex h-14 shrink-0 items-center gap-1 border-b border-surface-3 pr-2 pl-4 md:h-[52px]">
         <Sparkles className="mr-1 size-4 shrink-0 text-accent-fg" aria-hidden />
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
@@ -200,15 +234,15 @@ export function AssistantPanel({ open, onClose, draft }: { open: boolean; onClos
         </DropdownMenu>
         <div className="flex-1" />
         <Button variant="ghost" size="icon-sm" onClick={() => select(null)} disabled={!activeId} aria-label={t('新会话')} title={t('新会话')}><Plus /></Button>
-        <Button variant="ghost" size="icon-sm" onClick={onClose} aria-label={t('收起 AI 助手')} title={t('收起（Esc）')}><X /></Button>
+        <Button variant="ghost" size="icon-sm" onClick={onClose} aria-label={t('收起 AI 助手')} title={t('收起（Esc）')}><ChevronDown /></Button>
       </div>
 
       <EngineWarning />
 
-      <div ref={bodyRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4"
+      <div ref={bodyRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 md:flex-auto md:px-5"
         onScroll={e => { const el = e.currentTarget; follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60 }}>
         {shown.length === 0 ? (
-          <div className="flex flex-col gap-4 pt-6">
+          <div className="flex flex-col gap-4 pt-6 md:pt-1">
             <span className="grid size-10 place-items-center rounded-xl border border-line bg-surface-2"><Sparkles className="size-5 text-accent-fg" /></span>
             <div>
               <h2 className="m-0 text-[15px] font-semibold">{t('问 AI，或让它替你操作')}</h2>
@@ -224,7 +258,7 @@ export function AssistantPanel({ open, onClose, draft }: { open: boolean; onClos
                 </button>
               ))}
             </div>
-            <p className="m-0 text-xs text-fg-3">{t('收起抽屉、刷新页面都不会打断回复。')}</p>
+            <p className="m-0 text-xs text-fg-3">{t('收起面板、刷新页面都不会打断回复。')}</p>
           </div>
         ) : <MessageList messages={shown} control={{ enabled: !busy, busy: deciding, decide: (id, approve) => void decide(id, approve) }} />}
       </div>

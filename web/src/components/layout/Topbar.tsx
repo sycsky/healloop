@@ -1,11 +1,10 @@
 import { Fragment, useState } from 'react'
 import { useIsMutating } from '@tanstack/react-query'
 import { Link, useRouterState } from '@tanstack/react-router'
-import { Search, Sparkles } from 'lucide-react'
+import { Search } from 'lucide-react'
 import { useHealth, useKillSwitch, useRepo, useSource } from '@/lib/queries'
 import { useStreamStatus } from '@/lib/live'
 import { cn, shortId } from '@/lib/utils'
-import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/menu'
 import { SECTIONS } from '@/features/settings/SettingsPage'
 import { t } from '@/i18n'
@@ -112,9 +111,6 @@ export function Topbar() {
         <kbd className="hidden rounded border border-line px-1.5 font-sans text-[11px] text-fg-3 lg:inline">{PALETTE_KEY}</kbd>
       </button>
       <KillSwitch />
-      <Button onClick={shell.toggleAssistant} aria-pressed={shell.assistantOpen} aria-label={t('问 AI')} className={cn(shell.assistantOpen && 'border-accent/50 bg-accent/10')}>
-        <Sparkles className="text-accent" />{t('问 AI')}
-      </Button>
     </header>
   )
 }

@@ -1,6 +1,6 @@
 import type { Entry } from './index'
 
-// AI 助手抽屉（features/assistant）
+// AI 助手面板（features/assistant）
 export default {
   // 建议的提问：点了会填进输入框，发给模型
   '给 {repo} 加一个能查这类报错相关日志的技能': 'Add a skill to {repo} that looks up logs related to this kind of error',
@@ -28,7 +28,10 @@ export default {
   '问 AI，或让它替你操作': 'Ask, or have the assistant do it for you',
   'AI 能查看事件、仓库、日志源和设置，也能替你修复事件、改配置、写技能。会改动东西的操作，默认先给你一张确认卡片，你点了才执行。':
     'The assistant can look at incidents, repositories, log sources and settings, and can fix incidents, change settings and write skills for you. Anything that changes something shows you an approval card first by default, and only runs once you approve it.',
-  '收起抽屉、刷新页面都不会打断回复。': 'Closing the drawer or reloading the page won’t interrupt a reply.',
+  'AI 正在处理…': 'AI is working…',
+  'AI 回复你了': 'The AI replied',
+  '接着写没发出去的消息': 'Continue your unsent message',
+  '收起面板、刷新页面都不会打断回复。': 'Closing the panel or reloading the page won’t interrupt a reply.',
   '附带{label}': 'With {label}',
   '不附带{label}': 'Don’t attach {label}',
   '附带{label}@@add': 'Attach {label}',

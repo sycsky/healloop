@@ -173,14 +173,14 @@ export function useKillSwitch() {
   })
 }
 
-// AI 助手：会话列表只在抽屉打开时拉；回复生成中每秒重拉当前会话
+// AI 助手：会话列表只在面板打开时拉；当前会话收起时也拉，底部的「问 AI」要显示回复好了没有。回复生成中每秒重拉
 export const useChatSessions = (enabled: boolean) =>
   useQuery({ queryKey: ['chat'], queryFn: () => get<ChatSessionMeta[]>('/api/chat/sessions'), enabled })
 
-export const useChatSession = (id: string | null, enabled: boolean) => useQuery({
+export const useChatSession = (id: string | null) => useQuery({
   queryKey: ['chat', id],
   queryFn: () => get<ChatSession>(`/api/chat/sessions/${id}`),
-  enabled: enabled && !!id,
+  enabled: !!id,
   retry: false,
   refetchInterval: q => q.state.data?.messages.at(-1)?.status === 'running' ? 1000 : false
 })

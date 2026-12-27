@@ -216,7 +216,7 @@ export function InboxPage() {
                 ))}
                 {data?.items.map(inc => <ListRow key={inc.id} inc={inc} repoName={repoName(inc.repo_id)} now={now} />)}
               </ul>
-              {/* 内容区不够宽（平板、助手抽屉停靠）时收起核实、报错数、PR 三列，留下状态、问题、进度、更新；再窄就换成上面的列表 */}
+              {/* 内容区不够宽（平板、窄窗口）时收起核实、报错数、PR 三列，留下状态、问题、进度、更新；再窄就换成上面的列表 */}
               <table className="hidden w-full min-w-[700px] table-fixed border-separate border-spacing-0 @2xl:table @4xl:min-w-[960px]">
                 <colgroup>
                   <col className={COL.status} /><col /><col className="w-[160px]" /><col className="hidden w-[190px] @4xl:table-column" />

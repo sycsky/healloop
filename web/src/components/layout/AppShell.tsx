@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from 'react'
 import { Outlet, useRouterState } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { connectStream } from '@/lib/live'
-import { cn } from '@/lib/utils'
 import { AssistantPanel } from '@/features/assistant/AssistantPanel'
 import { CommandPalette } from './CommandPalette'
 import { MobileTopbar, TabBar } from './MobileNav'
@@ -48,18 +47,18 @@ export function AppShell() {
     <ShellCtx.Provider value={shell}>
       <div className="flex min-h-dvh pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)]">
         <Sidebar />
-        {/* 宽屏上助手抽屉并排停靠，页面让出右边的位置，边看事件边问 */}
-        <div className={cn('flex min-w-0 flex-1 flex-col transition-[padding] duration-200', assistantOpen && 'lg:pr-[420px]')}>
+        <div className="flex min-w-0 flex-1 flex-col">
           <Topbar />
           <MobileTopbar />
-          {/* 页面布局按内容区的宽度切换（容器查询），不按窗口：助手抽屉停靠时内容区变窄，布局跟着变 */}
-          <main className="@container mx-auto w-full max-w-[1280px] flex-1 px-4 pt-4 pb-[calc(82px+env(safe-area-inset-bottom))] md:px-7 md:py-7">
+          {/* 页面布局按内容区的宽度切换（容器查询），不按窗口：侧栏占掉的宽度不算。
+              底部多留一截，滚到底时最后一行不被浮着的「问 AI」挡住 */}
+          <main className="@container mx-auto w-full max-w-[1280px] flex-1 px-4 pt-4 pb-[calc(82px+env(safe-area-inset-bottom))] md:px-7 md:pt-7 md:pb-[calc(var(--dock)+32px)]">
             <Outlet />
           </main>
         </div>
       </div>
       <TabBar />
-      <AssistantPanel open={assistantOpen} onClose={() => setAssistantOpen(false)} draft={draft} />
+      <AssistantPanel open={assistantOpen} onOpen={() => setAssistantOpen(true)} onClose={() => setAssistantOpen(false)} draft={draft} />
       <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
     </ShellCtx.Provider>
   )

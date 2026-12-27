@@ -202,7 +202,7 @@ export function CodeBlock({ code, label = t('代码') }: { code: string; label?:
   )
 }
 
-// 有没保存的修改时从底部浮起；离开页面前确认，免得改了一半丢掉。
+// 有没保存的修改时从底部浮起，停在「问 AI」上面；离开页面前确认，免得改了一半丢掉。
 // 只拦换页面：同一页里切标签只改查询参数，表单状态要放在页面这一层，切标签不丢
 export function SaveBar({ dirty, saving, onSave, onReset, error }: {
   dirty: boolean; saving?: boolean; onSave: () => void; onReset: () => void; error?: string
@@ -215,7 +215,7 @@ export function SaveBar({ dirty, saving, onSave, onReset, error }: {
   return (
     <>
       <div aria-hidden={!dirty}
-        className={cn('pointer-events-none sticky bottom-[calc(var(--tabbar)+16px)] z-20 mt-2 flex justify-center transition-all duration-200',
+        className={cn('pointer-events-none sticky bottom-[calc(var(--tabbar)+var(--dock)+16px)] z-20 mt-2 flex justify-center transition-all duration-200',
           dirty ? 'translate-y-0 opacity-100' : 'invisible translate-y-3 opacity-0')}>
         <div role="region" aria-label={t('未保存的修改')}
           className="pointer-events-auto flex w-full max-w-xl flex-wrap items-center gap-3 rounded-xl border border-line-strong bg-surface-2/95 py-2.5 pr-2.5 pl-4 shadow-2xl shadow-shade backdrop-blur">

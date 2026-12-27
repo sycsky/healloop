@@ -149,7 +149,7 @@ export function SettingsPage() {
   const errors = useMemo(() => form ? validate(form) : {}, [form])
   const [saveError, setSaveError] = useState('')
 
-  // 内容区窄（平板、助手抽屉停靠）时分节导航横向滚动，把当前分节滚到中间
+  // 内容区窄（平板、窄窗口）时分节导航横向滚动，把当前分节滚到中间
   const navRef = useRef<HTMLElement>(null)
   useEffect(() => centerInRow(navRef.current, '[data-current]'), [section])
 
