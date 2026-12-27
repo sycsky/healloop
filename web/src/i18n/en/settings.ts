@@ -303,4 +303,30 @@ export default {
   '界面语言': 'Interface language',
   '只影响这个浏览器，切换后页面会刷新。':
     'Applies only to this browser. The page reloads when you switch.',
+  // ---- 沙箱
+  '沙箱': 'Sandbox',
+  '测试版': 'Beta',
+  '把 AI 和它跑的代码关进一次性的 Docker 容器。': 'Keep the AI and the code it runs inside throwaway Docker containers.',
+  'Docker 沙箱': 'Docker sandbox',
+  'AI 改代码、装依赖、跑验证命令，每一步都在一个新的容器里进行，跑完就删。容器里没有外网，也看不到 healloop 的数据库、令牌和服务器上的其他文件。':
+    'Editing code, installing dependencies and running checks each happen in a fresh container that is deleted afterwards. The container has no internet access and can\'t see healloop\'s database, its tokens or any other files on the server.',
+  'Docker 不可用': 'Docker unavailable',
+  '在沙箱里修复': 'Fix in the sandbox',
+  '目前只支持 Claude Code 引擎。Docker 出问题时修复会报错停下，不会改成不隔离的方式继续。':
+    'Only the Claude Code engine is supported for now. If Docker has a problem, the fix stops with an error; it never carries on without isolation.',
+  '现在修复会失败，要先解决：': 'Fixes will fail until this is resolved:',
+  '打开之前要先解决：': 'Resolve this before turning it on:',
+  '保存后，「允许 AI 助手执行命令」会一起关掉：助手不在沙箱里，又会读到外面来的报错内容。需要的话可以再手动打开。正在等你回答的修复接不上了，要重新修复。':
+    'Saving this also turns off "Let the assistant run commands", because the assistant runs outside the sandbox and reads error text that comes from outside. You can turn it back on yourself. Fixes waiting for your answer can\'t be resumed and need to be run again.',
+  '每个仓库用什么镜像、怎么装依赖，在「{link}」的配置里填。打开沙箱之前，可以先在那里点「测试环境」试跑一遍。':
+    'Set each repository\'s image and install command in its configuration under {link}. Before turning the sandbox on, you can try it there with "Test environment".',
+  '网页登录的凭据进不了沙箱。用订阅账号时，在服务器上运行 claude setup-token，把生成的令牌填在这里。用 API Key 的不用填。':
+    'A web login can\'t be used in the sandbox. If you use a subscription, run claude setup-token on the server and paste the token here. Not needed with an API key.',
+  '订阅令牌': 'Subscription token',
+  '只由 healloop 在转发请求时使用，不会放进容器。': 'Used only by healloop when it forwards requests. It never goes into the container.',
+  '沙箱挡不住什么': 'What the sandbox doesn\'t stop',
+  '容器和服务器共用内核，防不住针对内核漏洞的攻击。': 'Containers share the server\'s kernel, so attacks on kernel vulnerabilities aren\'t stopped.',
+  '仓库代码本身对 AI 可见，仍可能经由放行的软件源或模型接口传出去。':
+    'The AI can see the repository code itself, which could still leak through an allowed package registry or the model API.',
+  '测试要连数据库、Redis，或者要自己启动容器的，在沙箱里暂时跑不了。': 'Tests that need a database or Redis, or that start their own containers, don\'t work in the sandbox yet.',
 } satisfies Record<string, Entry>

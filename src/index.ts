@@ -9,6 +9,7 @@ import { commitConfig, dataDir, ensureSetupToken, inContainer, loadConfig, local
 import { INSTANCE_ID } from './auth.js'
 import { initDb } from './db.js'
 import { initGit } from './git.js'
+import { initSandbox, stopSandbox } from './sandbox.js'
 import { initEngines, stopEngines } from './engine.js'
 import { startOrchestrator } from './orchestrator.js'
 import { createApp } from './api.js'
@@ -48,6 +49,7 @@ ensureSetupToken(cfg)
 
 initDb(dir)
 initGit(dir)
+initSandbox(dir)
 initEngines(cfg, dir, localUrl(cfg))
 const app = createApp(cfg)
 initNotify(cfg)
@@ -64,7 +66,7 @@ const server = serve({ fetch: app.fetch, hostname: cfg.host, port: cfg.port }, (
 server.on('error', (e: NodeJS.ErrnoException) => { stopEngines(); portError(cfg, e) })
 
 for (const sig of ['SIGINT', 'SIGTERM'] as const) {
-  process.on(sig, () => { stopEngines(); process.exit(0) })
+  process.on(sig, () => { stopEngines(); stopSandbox(); process.exit(0) })
 }
 
 function open(): AppConfig {

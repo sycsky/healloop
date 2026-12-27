@@ -12,7 +12,7 @@ import {
   getQuestion, getSetting, getSource, getSourceByToken, recentSourceEvents, repoStats, sourceStats, insertEvent, insertIncident, insertRepo, insertSource,
   listIncidents, listRepos, listSources, queryIncidents, runsForIncident, setSetting, SETTING_DEFAULTS,
   statusCounts, updateIncident, updateRepo, updateSource, setRepoEnv, deleteIncident,
-  listChatSessions, getChatSession, createChatSession, deleteChatSession, SECRET_KEYS
+  listChatSessions, getChatSession, createChatSession, deleteChatSession, sandboxOn, SECRET_KEYS
 } from './db.js'
 import { authMiddleware, changePassword, INSTANCE_ID, INTERNAL_ENV, login, loginLockedMinutes, logout, recordLoginFailure, setup, signOutOthers } from './auth.js'
 import { inContainer, VERSION } from './config.js'
@@ -34,6 +34,8 @@ import { ingestTicket, onTicketMerged, resendClick, ticketView } from './tickets
 import { ACTION_PAGE, runAction } from './actions.js'
 import { executeTool, repoFromCwd, toolSchemas } from './tools.js'
 import { runSkill } from './skills.js'
+import { cleanSandbox, getEnvTest, sandboxStatus, startEnvTest } from './sandboxcheck.js'
+import { dropRepoCache } from './sandbox.js'
 import { rememberOrigin, testNotify } from './notify.js'
 import { MIN_PASSWORD, verifyPassword } from './password.js'
 import { addRules, deleteRule, learnFromMerge, MAX_RULE_LEN, updateRule } from './learn.js'
@@ -41,7 +43,7 @@ import { buildPostmortem } from './postmortem.js'
 import { buildOverview } from './overview.js'
 import { getSelftest, startSelftest } from './selftest.js'
 import { setTelemetry, telemetryInfo } from './telemetry.js'
-import { SELFTEST_REPO_ID } from './types.js'
+import { ACTIVE_STATUSES, SELFTEST_REPO_ID } from './types.js'
 import type { AppConfig, EventRow, Incident, Repo, Source, SourceKind } from './types.js'
 
 const maskRepo = (r: Repo): Repo => ({ ...r, token: r.token ? '***' : '' })
@@ -281,6 +283,8 @@ export function createApp(cfg: AppConfig): Hono {
     if (!b.name?.trim() || !b.url?.trim()) return c.json({ error: 'name 和 url 必填' }, 400)
     if (b.policy && !['notify', 'pr', 'direct'].includes(b.policy)) return c.json({ error: 'policy 非法' }, 400)
     if (b.forge && !FORGE_KINDS.includes(b.forge)) return c.json({ error: 'forge 非法' }, 400)
+    const sandbox = cleanSandbox(c.env === INTERNAL_ENV ? {} : b.sandbox)
+    if (typeof sandbox === 'string') return c.json({ error: sandbox }, 400)
     const repo: Repo = {
       id: uid('repo'), name: b.name.trim(), url: b.url.trim(),
       forge: b.forge || '', token: b.token && b.token !== '***' ? b.token.trim() : '',
@@ -293,6 +297,7 @@ export function createApp(cfg: AppConfig): Hono {
       skills: Array.isArray(b.skills) ? b.skills : [],
       rules: [],
       env: b.env && typeof b.env === 'object' ? b.env : {},
+      sandbox,
       max_daily_fixes: Number(b.max_daily_fixes) > 0 ? Number(b.max_daily_fixes) : 5,
       enabled: b.enabled === 0 ? 0 : 1,
       consecutive_fails: 0, last_failed_at: null, created_at: now()
@@ -311,10 +316,30 @@ export function createApp(cfg: AppConfig): Hono {
     else if (typeof b.token === 'string') b.token = b.token.trim()
     // 规范只通过 /rules 接口改，避免编辑表单把刚学到的规范覆盖掉
     delete b.rules
+    // 放行哪些域名、用什么镜像决定了沙箱有多严，助手不能改
+    if (c.env === INTERNAL_ENV) delete b.sandbox
+    if (b.sandbox !== undefined) {
+      const sandbox = cleanSandbox(b.sandbox)
+      if (typeof sandbox === 'string') return c.json({ error: sandbox }, 400)
+      b.sandbox = sandbox
+    }
     updateRepo(id, b)
     return c.json(maskRepo(getRepo(id)!))
   })
-  app.delete('/api/repos/:id', c => { deleteRepo(c.req.param('id')); return c.json({ ok: true }) })
+  app.delete('/api/repos/:id', c => {
+    deleteRepo(c.req.param('id'))
+    void dropRepoCache(c.req.param('id'))
+    return c.json({ ok: true })
+  })
+
+  // 沙箱：能不能用；在默认分支上试装依赖、试跑验证命令
+  app.get('/api/sandbox', async c => c.json(await sandboxStatus()))
+  app.get('/api/repos/:id/envtest', c => c.json(getEnvTest(c.req.param('id'))))
+  app.post('/api/repos/:id/envtest', c => {
+    const id = c.req.param('id')
+    if (!getRepo(id)) return c.json({ error: 'not found' }, 404)
+    return startEnvTest(id) ? c.json(getEnvTest(id)) : c.json({ error: '环境测试正在进行中' }, 409)
+  })
 
   // 修复规范：手动添加的直接生效；从人工修改中学到的待确认
   const ruleText = (v: unknown) => typeof v === 'string' ? v.trim().slice(0, MAX_RULE_LEN) : ''
@@ -529,11 +554,32 @@ export function createApp(cfg: AppConfig): Hono {
     return started ? c.json(started) : c.json({ error: '上一条还在回复中，请等待或先停止' }, 409)
   })
   app.put('/api/settings', async c => {
-    const b = await c.req.json().catch(() => ({})) as Record<string, string>
+    const { sandbox, ...b } = await c.req.json().catch(() => ({})) as Record<string, string>
+    const wasOn = sandboxOn()
+    const on = typeof sandbox === 'string' ? sandbox === 'docker' : wasOn
+    // 正在跑的修复一半在沙箱里、一半在外面，既不安全也接不上会话
+    if (on !== wasOn && listIncidents(null, -1).some(i => ['triaging', ...ACTIVE_STATUSES].includes(i.status))) {
+      return c.json({ error: '有事件正在处理，等它们处理完再开关沙箱' }, 409)
+    }
+    if (on && wasOn && typeof b.engine === 'string' && b.engine !== 'claude') return c.json({ error: '沙箱目前只支持 Claude Code，请先关掉沙箱再换引擎' }, 400)
+    const before = allSettings()
+    const saved: string[] = []
     for (const [k, v] of Object.entries(b)) {
       if (!(k in SETTING_DEFAULTS) || typeof v !== 'string' || v === '***') continue
-      setSetting(k, k === 'kill_switch' ? (v === '1' ? '1' : '0') : k === 'language' ? (v === 'en' ? 'en' : 'zh') : v)
+      setSetting(k, k === 'kill_switch' ? (v === '1' ? '1' : '0') : k === 'language' ? (v === 'en' ? 'en' : 'zh') : k === 'cc_oauth_token' ? v.replace(/\s+/g, '') : v)
+      saved.push(k)
     }
+    if (on && !wasOn) {
+      // 引擎和令牌可能和开关一起保存，所以先存再查；用不了就全部还原
+      const { problems } = await sandboxStatus()
+      if (problems.length) {
+        for (const k of saved) setSetting(k, before[k])
+        return c.json({ error: problems[0] }, 400)
+      }
+      // 助手不在沙箱里，又会读到外面来的报错内容，默认不再给它执行命令的权限
+      if (b.assistant_shell === undefined) setSetting('assistant_shell', '0')
+    }
+    if (on !== wasOn) setSetting('sandbox', on ? 'docker' : 'off')
     rememberOrigin(c.req.header('origin'))
     return c.json(maskedSettings())
   })

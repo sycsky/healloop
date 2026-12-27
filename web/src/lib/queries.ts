@@ -3,7 +3,7 @@ import { toast } from 'sonner'
 import {
   del, get, post, put,
   type Health, type IncidentDetail, type IncidentGroup, type IncidentPage, type Overview, type Repo, type RepoView, type Selftest,
-  type ChatSession, type ChatSessionMeta, type ClaudeAuthInfo, type SourceDetail, type SourceView, type Stats, type TelemetryInfo, type UpgradeInfo
+  type ChatSession, type ChatSessionMeta, type ClaudeAuthInfo, type EnvTest, type SandboxStatus, type SourceDetail, type SourceView, type Stats, type TelemetryInfo, type UpgradeInfo
 } from '../api.js'
 import { t } from '@/i18n'
 import { errorText } from './utils.js'
@@ -33,6 +33,23 @@ export function publicBase(settings: Record<string, string> | undefined): string
 
 export const useClaudeAuth = (enabled = true) =>
   useQuery({ queryKey: ['claude-auth'], queryFn: () => get<ClaudeAuthInfo>('/api/claude/auth'), enabled, staleTime: 30_000 })
+
+export const useSandbox = () => useQuery({ queryKey: ['sandbox'], queryFn: () => get<SandboxStatus>('/api/sandbox'), staleTime: 10_000 })
+
+export const useEnvTest = (repoId: string) => useQuery({
+  queryKey: ['envtest', repoId],
+  queryFn: () => get<EnvTest | null>(`/api/repos/${repoId}/envtest`),
+  refetchInterval: q => q.state.data?.running ? 1000 : false
+})
+
+export function useStartEnvTest(repoId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: () => post<EnvTest>(`/api/repos/${repoId}/envtest`),
+    onSuccess: data => { qc.setQueryData(['envtest', repoId], data) },
+    onError: e => { toast.error(errorText(e)) }
+  })
+}
 
 export const useRepos = () => useQuery({ queryKey: ['repos'], queryFn: () => get<RepoView[]>('/api/repos'), staleTime: 60_000 })
 

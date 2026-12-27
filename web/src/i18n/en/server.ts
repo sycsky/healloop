@@ -154,6 +154,38 @@ export default {
   '对抗测试命令在服务器上找不到': 'The adversarial test command wasn’t found on the server',
   '对抗测试发现修复不完整，修复引擎已补修，测试随修复一起提交':
     'The adversarial tests found a gap in the fix. The fixing engine patched it, and the tests are committed with the fix.',
+
+  // 沙箱（src/sandbox.ts、sandboxcheck.ts、claude.ts）
+  '镜像名不对': 'Invalid image name',
+  '装依赖的命令太长': 'The install command is too long',
+  '内存上限要在 0.5 到 512 GB 之间': 'The memory limit must be between 0.5 and 512 GB',
+  'CPU 上限要在 0.5 到 256 核之间': 'The CPU limit must be between 0.5 and 256 cores',
+  '允许访问的域名最多 50 个': 'At most 50 domains can be allowed',
+  '环境测试正在进行中': 'An environment test is already running',
+  '有事件正在处理，等它们处理完再开关沙箱': 'Some incidents are being processed. Wait for them to finish before turning the sandbox on or off.',
+  '沙箱目前只支持 Claude Code，请先关掉沙箱再换引擎': 'The sandbox only supports Claude Code for now. Turn it off before switching engines.',
+  '沙箱目前只支持 Claude Code，请先把编码引擎换成 Claude Code': 'The sandbox only supports Claude Code for now. Switch the coding engine to Claude Code first.',
+  '沙箱目前只支持 Claude Code。请把编码引擎换成 Claude Code，或关掉沙箱':
+    'The sandbox only supports Claude Code for now. Switch the coding engine to Claude Code, or turn the sandbox off.',
+  '沙箱目前只支持 Linux 服务器': 'The sandbox only works on Linux servers for now',
+  'healloop 自己跑在容器里时，沙箱暂时用不了': 'The sandbox can’t be used yet when healloop itself runs in a container',
+  '沙箱需要 Docker，但这台服务器上没有找到 docker 命令': 'The sandbox needs Docker, but there is no docker command on this server',
+  '运行 healloop 的用户没有权限使用 Docker。把它加进 docker 组，或改用 rootless Docker':
+    'The user running healloop isn’t allowed to use Docker. Add it to the docker group, or use rootless Docker.',
+  '运行 healloop 的 Node 是系统软件源里的版本，放进容器跑不起来。请改用 nodejs.org 的官方版本（用 nvm、fnm 装的也行）':
+    'healloop is running on a distribution-packaged Node, which can’t run inside a container. Use the official build from nodejs.org (nvm and fnm install that one)',
+  'Docker 没有在运行': 'Docker isn’t running',
+  '沙箱需要原生安装的 Claude Code，这台服务器上装的是旧的 npm 脚本版。请升级 Claude Code':
+    'The sandbox needs the native build of Claude Code, but this server has the older npm script version. Please upgrade Claude Code.',
+  'Claude Code 还没有填 API Key，沙箱里无法调用模型': 'Claude Code has no API key yet, so the sandbox can’t call the model',
+  '沙箱暂不支持通过 Bedrock、Vertex 或 Foundry 调用 Claude': 'The sandbox doesn’t support calling Claude through Bedrock, Vertex or Foundry yet',
+  '网页登录的 Claude 凭据进不了沙箱。请在服务器上运行 claude setup-token，把生成的令牌填到设置的「沙箱」里；或者改用 API Key':
+    'A Claude web login can’t be used in the sandbox. Run claude setup-token on the server and paste the token into Settings → Sandbox, or use an API key instead.',
+  'healloop 正以 root 身份运行，容器里的程序也会是 root。建议换成普通用户运行':
+    'healloop is running as root, so programs in the container run as root too. Running it as a regular user is safer.',
+  '这次修复的 AI 会话记录已经不在了，没法接着改，请重新修复': 'The AI session of this fix is gone, so it can’t be continued. Run the fix again.',
+  '复现命令在沙箱镜像里找不到，可以在仓库配置里换一个镜像': 'The reproduction command wasn’t found in the sandbox image; you can choose another image in the repository settings',
+  '对抗测试命令在沙箱镜像里找不到，可以在仓库配置里换一个镜像': 'The adversarial test command wasn’t found in the sandbox image; you can choose another image in the repository settings',
 } satisfies Record<string, Entry>
 
 // 带变量的后端文字：按整句匹配，括号里的部分原样带进英文
@@ -181,6 +213,15 @@ export const patterns: Pattern[] = [
     (m) => `${m[1] === '1' ? 'The adversarial test file passes' : `All ${m[1]} adversarial test files pass`}, but they tripped a guardrail and weren’t committed: ${m[2]}`],
   [/^对抗测试发现修复不完整，修复引擎已补修；测试触发护栏，没有提交：([\s\S]*)$/,
     (m) => `The adversarial tests found a gap in the fix and the fixing engine patched it, but the tests tripped a guardrail and weren’t committed: ${m[1]}`],
+  // 沙箱
+  [/^域名写法不对：([\s\S]*)$/, (m) => `Invalid domain: ${m[1]}`],
+  [/^Docker 出错：([\s\S]*)$/, (m) => `Docker error: ${m[1]}`],
+  [/^没有找到 Claude Code（(.*)）$/, (m) => `Claude Code wasn’t found (${m[1]})`],
+  [/^拉取镜像 (\S+) 失败：([\s\S]*)$/, (m) => `Couldn’t pull the image ${m[1]}: ${m[2]}`],
+  [/^沙箱容器没有启动起来（镜像 (\S+)）：([\s\S]*)。镜像要用基于 glibc 的 Linux（Debian、Ubuntu 等），Alpine 暂不支持$/, (m) => `The sandbox container didn’t start (image ${m[1]}): ${m[2]}. Use a glibc-based Linux image (Debian, Ubuntu and so on); Alpine isn’t supported yet`],
+  [/^装依赖失败（退出码 (-?\d+)）：\n([\s\S]*)$/, (m) => `Installing dependencies failed (exit code ${m[1]}):\n${m[2]}`],
+  [/^工作区里多出了嵌套的 git 仓库（([\s\S]*)），healloop 不会处理这样的现场，已中止$/, (m) => `Nested git repositories appeared in the worktree (${m[1]}). healloop won’t touch a worktree like this, so it stopped`],
+  [/^验证命令在沙箱里跑不起来（镜像里没有这个命令），请在仓库配置里换一个带有所需工具的镜像。本次改动没有提交，可在下方「代码改动」查看。\n([\s\S]*)$/, (m) => `The check commands can’t run in the sandbox (the image doesn’t have the command). Choose an image with the tools they need in the repository settings. This change wasn’t committed; you can see it under “Code changes” below.\n${m[1]}`],
   // 链路自检每一步的说明（src/selftest.ts）
   [/^判定修复（置信度 (\S+)）$/, (m) => `Decided to fix (confidence ${m[1]})`],
   [/^模型可用，但没有判定为自动修复：([\s\S]*)。自检继续手动触发修复$/,

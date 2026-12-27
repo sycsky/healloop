@@ -4,18 +4,22 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomBytes } from 'node:crypto'
 import { tail } from './util.js'
+import { sandboxOn } from './db.js'
+import { skillStub } from './relay.js'
+import { writeIn } from './safefs.js'
 import type { Repo, Skill } from './types.js'
 import { L } from './i18n.js'
 
 export function materializeSkills(worktree: string, repo: Repo, root = '.opencode/skills'): void {
+  const boxed = sandboxOn()
   for (const s of repo.skills ?? []) {
-    const dir = join(worktree, root, s.name)
-    mkdirSync(dir, { recursive: true })
+    const dir = join(root, s.name)
     const fm = `---\nname: ${s.name}\ndescription: ${(s.description || s.name).replace(/\n/g, ' ')}\n---\n\n${s.doc.replaceAll('.opencode/skills/', `${root}/`)}\n`
-    writeFileSync(join(dir, 'SKILL.md'), fm)
-    writeFileSync(join(dir, 'script.mjs'), s.script)
+    writeIn(worktree, join(dir, 'SKILL.md'), fm)
+    writeIn(worktree, join(dir, 'script.mjs'), boxed ? skillStub(s.name) : s.script)
   }
-  writeFileSync(join(worktree, '.devops-env.json'), JSON.stringify(repo.env ?? {}, null, 2))
+  // 沙箱里的技能由 healloop 在外面代跑，数据库密码这些配置不写进代码目录
+  if (!boxed) writeIn(worktree, '.devops-env.json', JSON.stringify(repo.env ?? {}, null, 2))
 }
 
 export async function runSkill(repo: Repo, skill: Skill, args: any): Promise<{ ok: boolean; output: string }> {

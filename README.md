@@ -296,9 +296,10 @@ Also: a ⌘K command palette · UI in English, Simplified and Traditional Chines
 ## Security
 
 > [!WARNING]
-> healloop really changes code and runs commands, and it has **no sandbox**. Read this section before you deploy it.
+> healloop really changes code and runs commands, and **by default nothing is sandboxed**. Read this section before you deploy it.
 
-- **Everything runs as the system user running healloop**: the coding engine, check commands, reproduction and adversarial tests, and the AI assistant can all read and write whatever that user can. Run it in a separate VM or container under a low-privilege account (the Docker image runs as non-root).
+- **By default everything runs as the system user running healloop**: the coding engine, check commands, reproduction and adversarial tests, and the AI assistant can all read and write whatever that user can. Run it in a separate VM or container under a low-privilege account (the Docker image runs as non-root).
+- **A Docker sandbox is available (beta)**: with Claude Code, code changes and tests can run in throwaway containers with no direct network access and no access to your credentials. It is off by default and does not cover the AI assistant. [How it works](docs/guide.en.md#docker-sandbox)
 - **Logs end up in prompts**: anyone who can reach a webhook can influence the AI. Give log sources an HMAC secret and keep webhook URLs private; for issue sources on public repositories, keep human approval or a trigger label on.
 - **Only connect repositories you trust**: engine configuration in the repo (such as hooks under `.claude/`) and test scripts get executed.
 - **Keep permissions tight**: scope access tokens to the repositories you want fixed, protect the default branch, and use the pull request policy.

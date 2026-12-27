@@ -169,4 +169,30 @@ export default {
   '还没有生效的规范。': 'No active conventions yet.',
   '新规范': 'New convention',
   '手动加一条，例如：查不到记录时抛 NotFoundError，不要返回 null': 'Add one by hand, e.g. throw NotFoundError when a record isn\'t found instead of returning null',
+  // ---- 沙箱
+  '打开全局沙箱后，这个仓库的修复在什么样的容器里进行。': 'The container this repository\'s fixes run in once the global sandbox is on.',
+  '沙箱还没打开，这里的配置暂时不起作用。可以先填好、点「测试环境」试跑，没问题再到「{link}」里打开。':
+    'The sandbox is off, so these settings have no effect yet. You can fill them in, try them with "Test environment", then turn the sandbox on in {link}.',
+  '镜像': 'Image',
+  '留空时按验证命令和仓库里的文件自动选官方镜像。要用基于 Debian、Ubuntu 这类系统的镜像，Alpine 暂不支持。':
+    'Leave empty to pick an official image from the check commands and the repository\'s files. Use images based on Debian, Ubuntu or similar; Alpine isn\'t supported yet.',
+  '自动选择，如 node:22-bookworm': 'Automatic, e.g. node:22-bookworm',
+  '装依赖的命令': 'Install command',
+  '每次修复开始时、AI 动手之前跑一次，下载过的包会缓存。只能装到代码目录和用户目录，不能用 apt 装系统软件，那类工具请换镜像。':
+    'Runs once at the start of each fix, before the AI does anything. Downloaded packages are cached. It can only install into the code and home directories, not system packages with apt; for those, use a different image.',
+  '内存上限（GB）': 'Memory limit (GB)',
+  'CPU 上限（核）': 'CPU limit (cores)',
+  '允许访问的域名': 'Allowed domains',
+  'npm、PyPI、Maven、Go 等常用软件源已经放行。用到公司内部的软件源时加在这里，如 nexus.example.com:8081。放行的地址越多，代码越可能被传出去。':
+    'Common registries such as npm, PyPI, Maven and Go are already allowed. Add internal registries here, e.g. nexus.example.com:8081. The more you allow, the more ways code could leak out.',
+  '保存并测试环境': 'Save and test environment',
+  '测试环境': 'Test environment',
+  '在默认分支上装一遍依赖、跑一遍验证命令，不调用模型，不花钱。': 'Installs dependencies and runs the check commands on the default branch. No model calls, no cost.',
+  '正在测试…': 'Testing…',
+  '环境没问题': 'The environment works',
+  '环境有问题': 'The environment has a problem',
+  '技能脚本从 {file} 读这些配置，比如日志查询地址、只读账号。沙箱开着，技能由 healloop 在外面代跑，AI 看不到这些值，只能看到脚本的输出。':
+    'Skill scripts read these settings from {file}, such as a log search URL or a read-only account. With the sandbox on, healloop runs the skills outside it, so the AI sees only a script\'s output, not these values.',
+  '域名 {host} 写法不对：只写域名，可以带端口，不要带 https:// 和路径': '{host} isn\'t a valid domain: enter just the domain, optionally with a port, without https:// or a path',
+  '内存和 CPU 都不能小于 0.5': 'Memory and CPU must each be at least 0.5',
 } satisfies Record<string, Entry>

@@ -196,6 +196,8 @@ Triage also looks at earlier incidents for the same repository and excludes dupl
 
 [OpenCode](https://opencode.ai) or [Claude Code](https://claude.com/claude-code), using your local login or a separate API key.
 
+The engine runs directly on the server by default. With Claude Code, you can run it in a [Docker sandbox](#docker-sandbox) instead.
+
 ### Guardrails
 
 Diff size limit, protected paths, secret scanning, concurrency and daily run/cost limits, global kill switch.
@@ -443,6 +445,60 @@ USER node
 
 - Upgrading from the console is not available in a container: pull the new image and recreate the container.
 
+### Docker sandbox
+
+> Beta, off by default. It only works with the Claude Code engine on Linux servers for now.
+
+When it's on, every step that edits code, installs dependencies or runs check commands happens in a new Docker container, which is deleted afterwards.
+
+| | Sandbox off | Sandbox on |
+|---|---|---|
+| Files | Everything the user running healloop can access | Only this fix's code and dependencies; git data is read-only |
+| Network | Unrestricted | No network. Only the model, common package registries and the domains you add, all through healloop |
+| Model credentials | Readable by commands the AI runs | Never enter the container; healloop adds them when it forwards a request |
+| Repository skills | Run in the worktree, where the AI can read `.devops-env.json` | healloop runs them outside the container; the AI only sees the output |
+| Resources | Unrestricted | Memory and CPU limits per repository, 4 GB and 2 cores by default |
+
+In steps that only look at code, such as triage, review and learning conventions, the code directory is read-only too.
+
+#### Turning it on
+
+1. Install Docker on the server and give the user running healloop access to it. Access to Docker is practically root access, so [rootless Docker](https://docs.docker.com/engine/security/rootless/) is recommended.
+2. In the repository's settings, fill in the image and install command under **Sandbox**, then click **Test environment**. It only installs dependencies and runs the check commands; no model is called.
+3. Turn on **Fix in the sandbox** under Settings → Sandbox. If something still has to be solved, it stays off and the page tells you why. You can't switch it while incidents are being processed.
+
+With a Claude subscription, also run `claude setup-token` on the server and paste the token into **Subscription token**, because the browser sign-in can't be used inside the sandbox. You don't need this with an API key.
+
+Turning the sandbox on also turns off **Let the assistant run commands**: the assistant is outside the sandbox and reads error reports that come from outside. You can turn it back on yourself.
+
+#### Repository settings
+
+- **Image**: leave it empty to pick an official image from the check commands and the repository's files. If you choose your own, use one based on Debian, Ubuntu or similar; Alpine isn't supported yet.
+- **Install command**: for example `npm ci`. It runs once at the start of each fix, before the AI does anything. It can only install into the code and home directories, not system packages with apt; for those, use a different image. If the image has no pnpm, use `npm i -g pnpm && pnpm i`.
+- **Memory and CPU limits**: a process that goes over the memory limit is killed.
+- **Allowed domains**: the official registries for npm, PyPI, Maven, Gradle, Go, Cargo, RubyGems and NuGet, plus common mirrors in China, are already allowed. Add internal registries here, as `nexus.example.com:8081` or `*.example.com`. Without a port, only 80 and 443 are allowed.
+
+Downloaded packages are cached per repository. Only an install on code the AI hasn't touched can write to that cache, so malicious code in one fix can't affect later ones.
+
+#### When something goes wrong
+
+If Docker isn't running, an image can't be pulled or the install command fails, the fix stops with an error. It **never continues without isolation**, and it doesn't count as a failed AI fix.
+
+A fix also stops if a nested git repository appears in the worktree, because handling it outside the container could run commands configured inside it.
+
+#### What it doesn't protect against
+
+- Containers share the server's kernel, so it can't stop attacks on kernel vulnerabilities.
+- The AI can see your code, which could still leak out through an allowed registry or the model API.
+- Repository skill scripts run outside the container as the user running healloop. The AI chooses their arguments, so scripts should treat them as untrusted input.
+- The assistant is not in the sandbox.
+
+#### Not supported yet
+
+- The OpenCode engine.
+- Running healloop itself in Docker, or on macOS or Windows.
+- Tests that need a database or Redis, or that start their own containers (such as Testcontainers).
+
 ### Self-test
 
 Once the models are configured, click 「开始自检」 (start self-test) on the dashboard to check the whole pipeline without connecting a repository or a log source. healloop generates a demo project with a bug plus a local remote under the data directory, sends a simulated error, runs the real triage, fix, verify and push steps, then fetches the pushed branch and runs acceptance checks. Each run calls your models for real and costs a little.
@@ -520,14 +576,14 @@ The web UI is available in English, Simplified Chinese, Traditional Chinese, Jap
 
 Read this before deploying.
 
-- **There is no sandbox.** The coding engine and your verification commands run as the user that runs healloop, with access to everything that user can read, including local credentials and the healloop data directory.
+- **There is no sandbox by default.** The coding engine and your verification commands run as the user that runs healloop, with access to everything that user can read, including local credentials and the healloop data directory. With Claude Code, you can turn on the [Docker sandbox](#docker-sandbox) (beta).
 - **Failed logins are rate limited.** 5 failures from one source within 15 minutes lock it out, and 50 failures in total pause all logins; existing sessions keep working, and a restart or a new password set with `healloop --password` resets the counters. Still use a strong password and HTTPS when exposed.
 - **Log content goes into the prompt.** Anyone who can call your webhook can influence the agent (prompt injection). Set an HMAC secret and keep webhook URLs private.
 - **Anyone can file a GitHub issue.** On public repositories keep approval on or set a trigger label, and read each issue before approving it.
-- **Tickets are written by outside users.** Set a signing secret, keep approval before code changes on, and read each ticket before approving it. The AI's explanation goes to the business system in the callback, where the person who filed the ticket may see it. During triage the AI may only read files in the repository directory (enforced by the engine's permission rules, not a sandbox), and explanations are checked for secrets before they're sent.
-- **The assistant can run commands by default**, unsandboxed as well. If you don't need that, turn it off under Settings → Assistant.
+- **Tickets are written by outside users.** Set a signing secret, keep approval before code changes on, and read each ticket before approving it. The AI's explanation goes to the business system in the callback, where the person who filed the ticket may see it. During triage the AI may only read files in the repository directory (enforced by the engine's permission rules; with the sandbox on, that directory is also all the container has), and explanations are checked for secrets before they're sent.
+- **The assistant can run commands by default**, and it is never sandboxed. If you don't need that, turn it off under Settings → Assistant. Turning the sandbox on turns it off for you.
 - **Blocking git write commands is prefix matching**, not a security boundary.
-- **The reproduction and adversarial test commands come from the AI** and healloop runs them in the fix worktree, unsandboxed like your verify commands.
+- **The reproduction and adversarial test commands come from the AI** and healloop runs them in the fix worktree. Like your verify commands, they are isolated only when the sandbox is on.
 - **Learned rules shape every later fix**, which is why new ones wait for your approval. Read them before approving.
 - **Only connect repositories you trust.** Engine settings in the repo (such as hooks under `.claude/`) and test scripts are executed.
 - Run it in a dedicated VM or container under a low-privilege account (the Docker image runs as a non-root user), scope access tokens to the repositories being fixed, protect the default branch, and use the PR policy.

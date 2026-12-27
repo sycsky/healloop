@@ -31,7 +31,7 @@ async function api(method: string, path: string, body?: unknown): Promise<Res> {
 }
 
 // 这些设置只能用户自己在设置页改：助手不能给自己放权限
-const LOCKED_SETTINGS = new Set(['assistant_shell', 'assistant_confirm'])
+const LOCKED_SETTINGS = new Set(['assistant_shell', 'assistant_confirm', 'sandbox', 'cc_oauth_token'])
 const SECRET_FIELDS = new Set(['token', 'secret', 'password', 'api_key'])
 
 // 抹掉密钥：设置里的密钥、仓库和日志源的令牌与签名密钥、环境变量的值

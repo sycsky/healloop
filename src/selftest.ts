@@ -3,17 +3,19 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type { Hono } from 'hono'
 import {
-  auditForIncident, costToday, deleteRepo, deleteSource, getIncident, getSetting, insertRepo,
-  insertSource, listIncidents, runsForIncident, updateIncident
+  auditForIncident, costToday, deleteRepo, deleteSource, getIncident, getRepo, getSetting, insertRepo,
+  insertSource, listIncidents, runsForIncident, sandboxOn, updateIncident
 } from './db.js'
 import { dataDir } from './config.js'
 import { currentEngine, engineLabel, testEngine } from './engine.js'
 import { gitVersion } from './git.js'
 import type { Verdict } from './review.js'
 import { manualFix } from './orchestrator.js'
+import { writeIn } from './safefs.js'
 import { noteSelftest } from './telemetry.js'
+import { dropBox, runInBox } from './sandbox.js'
 import { exec, hmacHex, now, tail, uid } from './util.js'
-import { ACTIVE_STATUSES, SELFTEST_REPO_ID } from './types.js'
+import { ACTIVE_STATUSES, SANDBOX_DEFAULTS, SELFTEST_REPO_ID } from './types.js'
 import type { Incident, IncidentStatus } from './types.js'
 
 // 链路自检：生成带 bug 的演示项目和本地远端仓库，发一条模拟报错，走真实的修复流水线
@@ -160,7 +162,7 @@ async function createDemo(): Promise<void> {
   insertRepo({
     id: SELFTEST_REPO_ID, name: '自检演示项目', url: originPath(), forge: '', token: '', default_branch: 'main',
     services: [SERVICE], test_cmd: 'node --test', lint_cmd: '', build_cmd: '',
-    policy: 'pr', deny_paths: ['test/**'], tools: [], skills: [], rules: [], env: {},
+    policy: 'pr', deny_paths: ['test/**'], tools: [], skills: [], rules: [], env: {}, sandbox: SANDBOX_DEFAULTS,
     max_daily_fixes: 1_000_000, enabled: 1, consecutive_fails: 0, last_failed_at: null, created_at: now()
   })
 }
@@ -270,11 +272,18 @@ async function review(branch: string): Promise<void> {
   const checkout = join(demoRoot(), 'review')
   const script = join(demoRoot(), 'acceptance.mjs')
   await git(['clone', '-q', '--branch', branch, originPath(), checkout])
-  writeFileSync(script, ACCEPTANCE)
-  try {
-    await exec(process.execPath, [script, checkout], { timeout: 30_000 })
-  } catch (e: any) {
-    step('review', 'fail', `推送上来的代码没有通过验收用例:\n${tail(e.stderr || message(e), 800)}`)
+  let failure = ''
+  if (sandboxOn()) {
+    // 验收用例会执行 AI 写的代码，同样要在沙箱里跑
+    writeIn(checkout, 'acceptance.mjs', ACCEPTANCE)
+    const r = await runInBox(getRepo(SELFTEST_REPO_ID)!, 'node acceptance.mjs .', { cwd: checkout, timeout: 60_000 }).finally(() => dropBox(checkout))
+    if (r.code !== 0) failure = r.stderr || r.stdout
+  } else {
+    writeFileSync(script, ACCEPTANCE)
+    await exec(process.execPath, [script, checkout], { timeout: 30_000 }).catch(e => { failure = e.stderr || message(e) })
+  }
+  if (failure) {
+    step('review', 'fail', `推送上来的代码没有通过验收用例:\n${tail(failure, 800)}`)
     return
   }
   step('review', 'ok', '从远端取回分支，验收用例全部通过')

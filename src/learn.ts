@@ -185,7 +185,7 @@ export async function learnFromMerge(incidentId: string, prUrl: string, head: st
     }
     wt = await git.createSnapshot(repo, cache, inc.id, head, 'learn')
     const r = await runFix(currentEngine(), {
-      worktree: wt, runId: logId, incidentId: inc.id, readOnly: true,
+      repo, worktree: wt, runId: logId, incidentId: inc.id, readOnly: true,
       prompt: learnPrompt({ service: inc.service, title: inc.title, ai, human, existing: repo.rules ?? [] }),
       model: getSetting('review_model').trim() || undefined,
       effort: getSetting('review_effort').trim() || getSetting('fix_effort').trim() || undefined,

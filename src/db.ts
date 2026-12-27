@@ -2,7 +2,7 @@ import { chmodSync, closeSync, existsSync, openSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { join } from 'node:path'
 import { now, uid } from './util.js'
-import { DIRECT_PUSH_NOTE, SELFTEST_REPO_ID } from './types.js'
+import { DIRECT_PUSH_NOTE, SANDBOX_DEFAULTS, SELFTEST_REPO_ID } from './types.js'
 import type { Decision, EventRow, Incident, IncidentStatus, Question, Repo, Run, Source, Ticket, TicketClick, TicketState } from './types.js'
 
 export let db: DatabaseSync
@@ -20,6 +20,7 @@ CREATE TABLE IF NOT EXISTS repos(
   skills TEXT NOT NULL DEFAULT '[]',
   rules TEXT NOT NULL DEFAULT '[]',
   env TEXT NOT NULL DEFAULT '{}',
+  sandbox TEXT NOT NULL DEFAULT '{}',
   max_daily_fixes INTEGER NOT NULL DEFAULT 5,
   enabled INTEGER NOT NULL DEFAULT 1,
   consecutive_fails INTEGER NOT NULL DEFAULT 0,
@@ -121,6 +122,10 @@ export const SETTING_DEFAULTS: Record<string, string> = {
   cc_base_url: '',
   cc_api_key: '',
   cc_model: '',
+  // off | docker：AI 改代码、跑命令都放进一次性的 Docker 容器
+  sandbox: 'off',
+  // claude setup-token 生成的长期令牌。网页登录的凭据进不了沙箱，用订阅账号时靠它
+  cc_oauth_token: '',
   opencode_model: '',
   oc_mode: 'global',
   oc_provider: 'openrouter',
@@ -151,7 +156,7 @@ export const SETTING_DEFAULTS: Record<string, string> = {
 }
 
 // 设置里的密钥：接口返回 ***，也不发给 AI 助手
-export const SECRET_KEYS = new Set(['llm_api_key', 'jev_api_key', 'oc_api_key', 'cc_api_key', 'github_token', 'github_webhook_secret',
+export const SECRET_KEYS = new Set(['llm_api_key', 'jev_api_key', 'oc_api_key', 'cc_api_key', 'cc_oauth_token', 'github_token', 'github_webhook_secret',
   'feishu_webhook', 'feishu_secret', 'dingtalk_webhook', 'dingtalk_secret', 'wecom_webhook', 'slack_webhook', 'discord_webhook'])
 
 export function initDb(dir: string): void {
@@ -210,6 +215,9 @@ export function initDb(dir: string): void {
     db.exec("ALTER TABLE repos ADD COLUMN forge TEXT NOT NULL DEFAULT ''")
     db.exec("ALTER TABLE repos ADD COLUMN token TEXT NOT NULL DEFAULT ''")
   }
+  if (!rcols.some(c => c.name === 'sandbox')) {
+    db.exec("ALTER TABLE repos ADD COLUMN sandbox TEXT NOT NULL DEFAULT '{}'")
+  }
   // 旧版本保存设置时会把 decision_provider=llm 一起写进去；没配过 LLM 的改用编码引擎决策
   if (getSetting('decision_provider') === 'llm' && !getSetting('llm_base_url')) setSetting('decision_provider', 'engine')
 }
@@ -218,6 +226,8 @@ export function getSetting(key: string): string {
   const row = db.prepare('SELECT value FROM settings WHERE key = ?').get(key) as { value: string } | undefined
   return row?.value ?? SETTING_DEFAULTS[key] ?? ''
 }
+
+export const sandboxOn = (): boolean => getSetting('sandbox') === 'docker'
 
 export function setSetting(key: string, value: string): void {
   db.prepare('INSERT INTO settings(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(key, value)
@@ -243,7 +253,8 @@ const rowToRepo = (r: any): Repo => ({
   tools: JSON.parse(r.tools || '[]'),
   skills: JSON.parse(r.skills || '[]'),
   rules: JSON.parse(r.rules || '[]'),
-  env: JSON.parse(r.env || '{}')
+  env: JSON.parse(r.env || '{}'),
+  sandbox: { ...SANDBOX_DEFAULTS, ...JSON.parse(r.sandbox || '{}') }
 })
 
 export function listRepos(): Repo[] {
@@ -256,21 +267,21 @@ export function getRepo(id: string): Repo | null {
 }
 
 export function insertRepo(repo: Repo): void {
-  db.prepare(`INSERT INTO repos(id,name,url,forge,token,default_branch,services,test_cmd,lint_cmd,build_cmd,policy,deny_paths,tools,skills,rules,env,max_daily_fixes,enabled,created_at)
-    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+  db.prepare(`INSERT INTO repos(id,name,url,forge,token,default_branch,services,test_cmd,lint_cmd,build_cmd,policy,deny_paths,tools,skills,rules,env,sandbox,max_daily_fixes,enabled,created_at)
+    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
     .run(repo.id, repo.name, repo.url, repo.forge ?? '', repo.token ?? '', repo.default_branch, JSON.stringify(repo.services),
       repo.test_cmd, repo.lint_cmd, repo.build_cmd, repo.policy, JSON.stringify(repo.deny_paths),
-      JSON.stringify(repo.tools ?? []), JSON.stringify(repo.skills ?? []), JSON.stringify(repo.rules ?? []), JSON.stringify(repo.env ?? {}), repo.max_daily_fixes, repo.enabled, repo.created_at)
+      JSON.stringify(repo.tools ?? []), JSON.stringify(repo.skills ?? []), JSON.stringify(repo.rules ?? []), JSON.stringify(repo.env ?? {}), JSON.stringify(repo.sandbox ?? {}), repo.max_daily_fixes, repo.enabled, repo.created_at)
 }
 
 export function updateRepo(id: string, patch: Partial<Repo>): void {
   const cur = getRepo(id)
   if (!cur) return
   const next = { ...cur, ...patch }
-  db.prepare(`UPDATE repos SET name=?, url=?, forge=?, token=?, default_branch=?, services=?, test_cmd=?, lint_cmd=?, build_cmd=?, policy=?, deny_paths=?, tools=?, skills=?, rules=?, env=?, max_daily_fixes=?, enabled=? WHERE id=?`)
+  db.prepare(`UPDATE repos SET name=?, url=?, forge=?, token=?, default_branch=?, services=?, test_cmd=?, lint_cmd=?, build_cmd=?, policy=?, deny_paths=?, tools=?, skills=?, rules=?, env=?, sandbox=?, max_daily_fixes=?, enabled=? WHERE id=?`)
     .run(next.name, next.url, next.forge ?? '', next.token ?? '', next.default_branch, JSON.stringify(next.services),
       next.test_cmd, next.lint_cmd, next.build_cmd, next.policy, JSON.stringify(next.deny_paths),
-      JSON.stringify(next.tools ?? []), JSON.stringify(next.skills ?? []), JSON.stringify(next.rules ?? []), JSON.stringify(next.env ?? {}), next.max_daily_fixes, next.enabled, id)
+      JSON.stringify(next.tools ?? []), JSON.stringify(next.skills ?? []), JSON.stringify(next.rules ?? []), JSON.stringify(next.env ?? {}), JSON.stringify(next.sandbox ?? {}), next.max_daily_fixes, next.enabled, id)
 }
 
 export function setRepoEnv(id: string, env: Record<string, string>): void {
@@ -817,4 +828,8 @@ export function countEventsToday(): number {
   const day = now().slice(0, 10)
   return (db.prepare(`SELECT COUNT(*) AS c FROM events WHERE received_at LIKE ?
     AND incident_id NOT IN (SELECT id FROM incidents WHERE repo_id = ?)`).get(`${day}%`, SELFTEST_REPO_ID) as { c: number }).c
+}
+// 停下来等人回答的运行：会话和现场都要留着，清理沙箱目录时跳过
+export function waitingRuns(): { session_id: string; worktree: string }[] {
+  return db.prepare('SELECT r.session_id, r.worktree FROM questions q JOIN runs r ON r.id = q.run_id').all() as { session_id: string; worktree: string }[]
 }

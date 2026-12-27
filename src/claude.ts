@@ -1,11 +1,17 @@
-import { spawn, type ChildProcess } from 'node:child_process'
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { spawn, type ChildProcess, type ChildProcessWithoutNullStreams } from 'node:child_process'
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
+import { randomUUID } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { getSetting } from './db.js'
+import type { Upstream } from './gateway.js'
 import { L, lang } from './i18n.js'
 import { bus, emitHealth } from './bus.js'
 import type { ChatEvent } from './chat.js'
+import { BIN, dropBox, GATEWAY_URL, isElf, launch, SandboxError, SESSION, sessionDir, type Box } from './sandbox.js'
+import { runSkill } from './skills.js'
+import type { Repo } from './types.js'
 import { exec, tail } from './util.js'
 
 let configuredBin = 'claude'
@@ -82,6 +88,95 @@ function childEnv(): NodeJS.ProcessEnv {
   return env
 }
 
+// ---------- 沙箱里的 Claude Code
+
+// 会影响模型选择和请求方式、又不含凭据的环境变量，照样带进容器
+const PASS_ENV = /^(ANTHROPIC_(MODEL|SMALL_FAST_MODEL|DEFAULT_\w+_MODEL|BETAS)|CLAUDE_CODE_(MAX_OUTPUT_TOKENS|EFFORT_LEVEL|SUBAGENT_MODEL|DISABLE_EXPERIMENTAL_BETAS)|MAX_THINKING_TOKENS|API_TIMEOUT_MS|DISABLE_PROMPT_CACHING\w*)$/
+
+// 用户在 ~/.claude/settings.json 的 env 里配的中转地址和密钥，不进沙箱时由 claude 自己读
+function userEnv(): Record<string, string> {
+  try {
+    const file = join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'settings.json')
+    const env = (JSON.parse(readFileSync(file, 'utf8')) as { env?: Record<string, unknown> }).env ?? {}
+    return Object.fromEntries(Object.entries(env).map(([k, v]) => [k, String(v)]))
+  } catch {
+    return {}
+  }
+}
+
+// 真正的凭据留在 healloop 这边，由网关转发时加上；容器里只放一个同类型的假凭据，让 claude 按对应方式发请求
+export function sandboxModel(): { upstream: Upstream; env: Record<string, string> } {
+  const isolated = getSetting('cc_mode') === 'isolated'
+  const env: Record<string, string | undefined> = isolated ? { ...process.env } : { ...process.env, ...userEnv() }
+  const key = getSetting('cc_api_key')
+  let baseUrl = env.ANTHROPIC_BASE_URL
+  let bearer = env.ANTHROPIC_AUTH_TOKEN
+  let apiKey = env.ANTHROPIC_API_KEY
+  let oauth = getSetting('cc_oauth_token') || env.CLAUDE_CODE_OAUTH_TOKEN
+  if (isolated) {
+    baseUrl = getSetting('cc_base_url')
+    bearer = baseUrl ? key : ''
+    apiKey = baseUrl ? '' : key
+    oauth = ''
+    if (!key) throw new SandboxError(L({ zh: 'Claude Code 还没有填 API Key，沙箱里无法调用模型', en: 'Claude Code has no API key yet, so the sandbox can’t call the model' }))
+  } else if (['CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX', 'CLAUDE_CODE_USE_FOUNDRY'].some(k => env[k] && env[k] !== '0' && env[k] !== 'false')) {
+    throw new SandboxError(L({ zh: '沙箱暂不支持通过 Bedrock、Vertex 或 Foundry 调用 Claude', en: 'The sandbox doesn’t support calling Claude through Bedrock, Vertex or Foundry yet' }))
+  }
+  const pass = Object.fromEntries(Object.entries(env).filter((e): e is [string, string] => PASS_ENV.test(e[0]) && !!e[1]))
+  const base = new URL(baseUrl || 'https://api.anthropic.com')
+  const extra: Record<string, string> = {}
+  if (!isolated) {
+    for (const line of (env.ANTHROPIC_CUSTOM_HEADERS ?? '').split('\n')) {
+      const i = line.indexOf(':')
+      if (i > 0) extra[line.slice(0, i).trim().toLowerCase()] = line.slice(i + 1).trim()
+    }
+  }
+  const via = (headers: Record<string, string>, fake: Record<string, string>) => ({ upstream: { base, headers: { ...extra, ...headers } }, env: { ...pass, ...fake } })
+  // 在 healloop 里专门填的令牌优先，其余和 claude 自己的先后顺序一致
+  if (getSetting('cc_oauth_token') && !isolated) return via({ authorization: `Bearer ${oauth}` }, { CLAUDE_CODE_OAUTH_TOKEN: 'sk-ant-oat01-healloop-sandbox' })
+  if (bearer) return via({ authorization: `Bearer ${bearer}` }, { ANTHROPIC_AUTH_TOKEN: 'healloop-sandbox' })
+  if (apiKey) return via({ 'x-api-key': apiKey }, { ANTHROPIC_API_KEY: 'sk-ant-healloop-sandbox' })
+  if (oauth) return via({ authorization: `Bearer ${oauth}` }, { CLAUDE_CODE_OAUTH_TOKEN: 'sk-ant-oat01-healloop-sandbox' })
+  throw new SandboxError(L({
+    zh: '网页登录的 Claude 凭据进不了沙箱。请在服务器上运行 claude setup-token，把生成的令牌填到设置的「沙箱」里；或者改用 API Key',
+    en: 'A Claude web login can’t be used in the sandbox. Run claude setup-token on the server and paste the token into Settings → Sandbox, or use an API key instead'
+  }))
+}
+
+// 挂进容器的 claude 必须是原生的 Linux 可执行文件
+export function sandboxBin(): string {
+  const bin = resolveBin()
+  const path = bin.includes('/') ? bin : (process.env.PATH ?? '').split(delimiter).filter(Boolean).map(d => join(d, bin)).find(p => existsSync(p))
+  const real = path && existsSync(path) ? realpathSync(path) : ''
+  if (!real) throw new SandboxError(L({ zh: `没有找到 Claude Code（${bin}）`, en: `Claude Code wasn’t found (${bin})` }))
+  if (!isElf(real)) {
+    throw new SandboxError(L({
+      zh: '沙箱需要原生安装的 Claude Code，这台服务器上装的是旧的 npm 脚本版。请升级 Claude Code',
+      en: 'The sandbox needs the native build of Claude Code, but this server has the older npm script version. Please upgrade Claude Code'
+    }))
+  }
+  return real
+}
+
+async function launchClaude(args: string[], sessionId: string, opts: { cwd: string; readOnly?: boolean; onLog?: (line: string) => void }, box: ClaudeBox): Promise<Box> {
+  const { upstream, env } = sandboxModel()
+  const bin = sandboxBin()
+  const { repo } = box
+  return launch({
+    repo, cwd: opts.cwd, mode: opts.readOnly || !repo ? 'read' : 'edit', stdin: true, model: upstream, log: opts.onLog,
+    argv: [`${BIN}/claude`, ...args],
+    mounts: [{ src: bin, dst: `${BIN}/claude` }],
+    session: box.keep ? sessionDir(sessionId) : '',
+    env: { ...env, CLAUDE_CONFIG_DIR: SESSION, ANTHROPIC_BASE_URL: GATEWAY_URL, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', DISABLE_AUTOUPDATER: '1' },
+    skill: repo && !opts.readOnly ? async (name, a) => {
+      const skill = repo.skills.find(x => x.name === name)
+      if (!skill) return { ok: false, output: L({ zh: `没有叫 ${name} 的技能`, en: `There is no skill named ${name}` }) }
+      opts.onLog?.(`[skill] ${name} ${tail(JSON.stringify(a), 300)}`)
+      return runSkill(repo, skill, a)
+    } : undefined
+  })
+}
+
 const GIT_WRITES = [
   'push', 'commit', 'reset', 'checkout', 'switch', 'restore', 'clean', 'rm', 'init',
   'rebase', 'merge', 'cherry-pick', 'update-ref', 'symbolic-ref', 'stash', 'branch', 'tag'
@@ -152,8 +247,12 @@ export interface ClaudeResult {
   tools: string[]
 }
 
+// 给了它就在沙箱里跑。keep：会话还要续接，会话目录留着，由调用方在用完后清理
+export interface ClaudeBox { repo: Repo | null; keep?: boolean }
+
 export async function runClaude(opts: {
   cwd: string
+  box?: ClaudeBox
   prompt: string
   timeoutSec: number
   sessionId?: string
@@ -172,11 +271,13 @@ export async function runClaude(opts: {
   onSession?: (sessionId: string) => void
   signal?: AbortSignal
 }): Promise<ClaudeResult> {
+  // 配置文件在数据目录里，容器看不到，沙箱里直接把内容放在参数上
+  const settings = (name: string, value: object) => opts.box ? JSON.stringify(value) : writeConfig(name, value)
   const args = [
     '-p', '--output-format', 'stream-json', '--verbose',
     '--permission-mode', 'acceptEdits',
     '--tools', (opts.readOnly ? ['Read', 'Glob', 'Grep'] : opts.shell === false ? TOOLS.filter(name => !SHELLS.includes(name)) : TOOLS).join(','),
-    '--settings', opts.readOnly ? writeConfig('settings-readonly.json', READONLY_SETTINGS) : writeConfig(
+    '--settings', opts.readOnly ? settings('settings-readonly.json', READONLY_SETTINGS) : settings(
       opts.authoring ? 'settings-author.json' : 'settings-fix.json',
       permissionSettings(opts.authoring ? ['mcp__devops-author'] : [])
     ),
@@ -190,14 +291,29 @@ export async function runClaude(opts: {
   if (['low', 'medium', 'high', 'xhigh', 'max'].includes(effort)) args.push('--effort', effort)
   if (opts.sessionId) args.push('--resume', opts.sessionId)
 
-  return new Promise<ClaudeResult>((resolve, reject) => {
-    const child = spawn(resolveBin(), args, {
+  let box: Box | null = null
+  // 新会话没跑成，调用方拿不到会话 id，会话目录在这里清掉
+  let orphan = ''
+  if (opts.box) {
+    const sid = opts.sessionId ?? randomUUID()
+    if (!opts.sessionId) args.push('--session-id', sid)
+    else if (!existsSync(sessionDir(sid))) {
+      throw new SandboxError(L({ zh: '这次修复的 AI 会话记录已经不在了，没法接着改，请重新修复', en: 'The AI session of this fix is gone, so it can’t be continued. Run the fix again' }))
+    }
+    if (opts.box.keep && !opts.sessionId) orphan = sid
+    box = await launchClaude(args, sid, opts, opts.box).catch(async e => { await dropBox('', orphan); throw e })
+  }
+
+  const run = new Promise<ClaudeResult>((resolve, reject) => {
+    const child = box?.child ?? spawn(resolveBin(), args, {
       cwd: opts.cwd,
       env: childEnv(),
       windowsHide: true,
       stdio: ['pipe', 'pipe', 'pipe']
     })
-    children.add(child)
+    const kill = () => box ? box.kill() : killTree(child)
+    // 沙箱里的由 sandbox.ts 统一停
+    if (!box) children.add(child)
 
     let buf = ''
     let stderr = ''
@@ -243,31 +359,40 @@ export async function runClaude(opts: {
       }
     }
 
-    child.stdout.setEncoding('utf8')
-    child.stdout.on('data', (d: string) => {
+    const { stdin, stdout, stderr: errout } = child as ChildProcessWithoutNullStreams
+    stdout.setEncoding('utf8')
+    stdout.on('data', (d: string) => {
       buf += d
       const lines = buf.split('\n')
       buf = lines.pop() ?? ''
       for (const l of lines) handle(l)
     })
-    child.stderr.setEncoding('utf8')
-    child.stderr.on('data', (d: string) => { stderr = tail(stderr + d, 4000) })
+    errout.setEncoding('utf8')
+    errout.on('data', (d: string) => { stderr = tail(stderr + d, 4000) })
 
     // timeoutSec 为 0 表示不限时
-    const timer = opts.timeoutSec > 0 ? setTimeout(() => { timedOut = true; killTree(child) }, opts.timeoutSec * 1000) : undefined
-    const stop = () => killTree(child)
+    const timer = opts.timeoutSec > 0 ? setTimeout(() => { timedOut = true; kill() }, opts.timeoutSec * 1000) : undefined
+    const stop = () => kill()
     opts.signal?.addEventListener('abort', stop, { once: true })
     const fail = (message: string) => { lastError = message; reject(new Error(message)) }
 
     child.on('error', e => {
       clearTimeout(timer)
       children.delete(child)
+      void box?.finish(e.message).catch(() => {})
       fail(L({ zh: `无法启动 Claude Code（${configuredBin}）: ${e.message}`, en: `Couldn’t start Claude Code (${configuredBin}): ${e.message}` }))
     })
-    child.on('close', code => {
+    child.on('close', async code => {
       clearTimeout(timer)
       children.delete(child)
       if (buf.trim()) handle(buf)
+      try {
+        await box?.finish(stderr)
+      } catch (e) {
+        opts.signal?.removeEventListener('abort', stop)
+        lastError = e instanceof Error ? e.message : String(e)
+        return reject(e)
+      }
       opts.signal?.removeEventListener('abort', stop)
       if (opts.signal?.aborted) return fail('已停止')
       if (timedOut) return fail(L({ zh: `Claude Code 超时（${opts.timeoutSec} 秒）`, en: `Claude Code timed out (${opts.timeoutSec}s)` }))
@@ -305,9 +430,10 @@ export async function runClaude(opts: {
     })
 
     // 提示词走 stdin，避免命令行长度限制与转义问题
-    child.stdin.on('error', () => { /* 子进程提前退出，由 close 处理 */ })
-    child.stdin.end(opts.prompt)
+    stdin.on('error', () => { /* 子进程提前退出，由 close 处理 */ })
+    stdin.end(opts.prompt)
   })
+  return orphan ? run.catch(async e => { await dropBox('', orphan); throw e }) : run
 }
 
 export async function checkClaude(): Promise<boolean> {

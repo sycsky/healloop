@@ -169,4 +169,31 @@ export default {
   '还没有生效的规范。': 'Todavía no hay convenciones activas.',
   '新规范': 'Nueva convención',
   '手动加一条，例如：查不到记录时抛 NotFoundError，不要返回 null': 'Añade una manualmente, p. ej.: lanzar NotFoundError si no se encuentra un registro, en lugar de devolver null',
+  // ---- 沙箱
+  '打开全局沙箱后，这个仓库的修复在什么样的容器里进行。': 'El contenedor en el que se corrige este repositorio cuando el sandbox global está activado.',
+  '沙箱还没打开，这里的配置暂时不起作用。可以先填好、点「测试环境」试跑，没问题再到「{link}」里打开。':
+    'El sandbox está desactivado, así que estos ajustes aún no tienen efecto. Puedes rellenarlos, probarlos con «Probar entorno» y luego activar el sandbox en {link}.',
+  '镜像': 'Imagen',
+  '留空时按验证命令和仓库里的文件自动选官方镜像。要用基于 Debian、Ubuntu 这类系统的镜像，Alpine 暂不支持。':
+    'Déjalo vacío para elegir una imagen oficial según los comandos de comprobación y los archivos del repositorio. Usa imágenes basadas en Debian, Ubuntu o similares; Alpine aún no es compatible.',
+  '自动选择，如 node:22-bookworm': 'Automática, p. ej. node:22-bookworm',
+  '装依赖的命令': 'Comando de instalación',
+  '每次修复开始时、AI 动手之前跑一次，下载过的包会缓存。只能装到代码目录和用户目录，不能用 apt 装系统软件，那类工具请换镜像。':
+    'Se ejecuta una vez al empezar cada corrección, antes de que actúe la IA. Los paquetes descargados quedan en caché. Solo puede instalar en el directorio del código y en el de usuario, no paquetes del sistema con apt; para eso, usa otra imagen.',
+  '内存上限（GB）': 'Límite de memoria (GB)',
+  'CPU 上限（核）': 'Límite de CPU (núcleos)',
+  '允许访问的域名': 'Dominios permitidos',
+  'npm、PyPI、Maven、Go 等常用软件源已经放行。用到公司内部的软件源时加在这里，如 nexus.example.com:8081。放行的地址越多，代码越可能被传出去。':
+    'Los registros habituales, como npm, PyPI, Maven y Go, ya están permitidos. Añade aquí los registros internos, p. ej. nexus.example.com:8081. Cuantos más permitas, más vías habrá para que se filtre el código.',
+  '保存并测试环境': 'Guardar y probar entorno',
+  '测试环境': 'Probar entorno',
+  '在默认分支上装一遍依赖、跑一遍验证命令，不调用模型，不花钱。':
+    'Instala las dependencias y ejecuta los comandos de comprobación en la rama predeterminada. No llama al modelo ni tiene coste.',
+  '正在测试…': 'Probando…',
+  '环境没问题': 'El entorno funciona',
+  '环境有问题': 'El entorno tiene un problema',
+  '技能脚本从 {file} 读这些配置，比如日志查询地址、只读账号。沙箱开着，技能由 healloop 在外面代跑，AI 看不到这些值，只能看到脚本的输出。':
+    'Los scripts de las habilidades leen estos ajustes de {file}, por ejemplo la URL de consulta de logs o una cuenta de solo lectura. Con el sandbox activado, healloop ejecuta las habilidades fuera de él: la IA solo ve la salida del script, no estos valores.',
+  '域名 {host} 写法不对：只写域名，可以带端口，不要带 https:// 和路径': '{host} no es un dominio válido: escribe solo el dominio, con puerto si hace falta, sin https:// ni ruta',
+  '内存和 CPU 都不能小于 0.5': 'La memoria y la CPU deben ser de al menos 0,5',
 } satisfies Messages

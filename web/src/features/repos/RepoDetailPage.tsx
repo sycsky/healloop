@@ -6,15 +6,17 @@ import {
 import { del, post, type RepoView } from '@/api'
 import { Button } from '@/components/ui/button'
 import { Card, Skeleton } from '@/components/ui/card'
+import { Chip } from '@/components/ui/chip'
 import { Field, FormSelect, Input, RadioCards, SaveBar, Switch, TagInput } from '@/components/ui/form'
 import { ConfirmDialog, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/menu'
 import { TabCount, Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { saveRepo, useRepo, useRepoMutation } from '@/lib/queries'
+import { saveRepo, useRepo, useRepoMutation, useSettings } from '@/lib/queries'
 import { clock, relativeTime } from '@/lib/time'
 import { cn, errorText } from '@/lib/utils'
 import { t, tr } from '@/i18n'
 import { RepoStatus } from './ReposPage'
 import { RulesTab, SkillsTab } from './RepoExtras'
+import { SandboxFields } from './SandboxFields'
 import {
   detectForge, displayUrl, FORGE_LABEL, forgeOf, formErrors, fromForm, isGithubCom, toForm, TOKEN_HINT, verifyCommand, type ConfigForm
 } from './repo'
@@ -26,7 +28,7 @@ export const validateRepoSearch = (s: Partial<{ tab: RepoTab }> & SearchSchemaIn
   ({ tab: TABS.includes(s.tab as RepoTab) ? s.tab as RepoTab : 'config' })
 
 // 设置区块：左边标题和说明，右边控件；窄屏上下排
-function Section({ title, description, children, className }: { title: string; description?: ReactNode; children: ReactNode; className?: string }) {
+function Section({ title, description, children, className }: { title: ReactNode; description?: ReactNode; children: ReactNode; className?: string }) {
   return (
     <Card className={cn('grid gap-5 p-5 @3xl:grid-cols-[220px_minmax(0,1fr)] @3xl:gap-10 @3xl:p-6', className)}>
       <div>
@@ -69,8 +71,9 @@ function TokenField({ form, set, saved }: { form: ConfigForm; set: (p: Partial<C
   )
 }
 
-function ConfigTab({ repo, form, set, errors, onDelete }: {
-  repo: RepoView; form: ConfigForm; set: (p: Partial<ConfigForm>) => void; errors: ReturnType<typeof formErrors>; onDelete: () => void
+function ConfigTab({ repo, form, set, errors, dirty, saveFirst, onDelete }: {
+  repo: RepoView; form: ConfigForm; set: (p: Partial<ConfigForm>) => void; errors: ReturnType<typeof formErrors>
+  dirty: boolean; saveFirst: () => Promise<boolean>; onDelete: () => void
 }) {
   const detected = detectForge(form.url)
   const command = verifyCommand(form)
@@ -114,6 +117,10 @@ function ConfigTab({ repo, form, set, errors, onDelete }: {
         )}
       </Section>
 
+      <Section title={<span className="inline-flex items-center gap-2">{t('沙箱')}<Chip tone="accent">{t('测试版')}</Chip></span>} description={t('打开全局沙箱后，这个仓库的修复在什么样的容器里进行。')}>
+        <SandboxFields repoId={repo.id} form={form} set={set} errors={errors} dirty={dirty} saveFirst={saveFirst} />
+      </Section>
+
       <Section title={t('提交策略')} description={t('AI 改好、验证通过之后怎么交给你。')}>
         <RadioCards label={t('提交策略')} value={form.policy} onChange={policy => set({ policy })} className="sm:grid-cols-3"
           options={[
@@ -149,9 +156,13 @@ function ConfigTab({ repo, form, set, errors, onDelete }: {
 // 环境变量：给技能脚本用的配置，和配置页共用一份表单，一起保存
 function EnvTab({ form, set, error }: { form: ConfigForm; set: (p: Partial<ConfigForm>) => void; error?: string }) {
   const rows = form.env
+  const boxed = useSettings().data?.sandbox === 'docker'
+  const file = <code className="font-mono">.devops-env.json</code>
   const update = (i: number, k: string, v: string) => set({ env: rows.map((r, j) => j === i ? [k, v] : r) })
   return (
-    <Section title={t('环境变量')} description={tr('修复时写进工作区的 {file}，技能脚本从那里读，比如日志查询地址、只读账号。不会提交进 git；AI 在工作区里能读到，别放有写权限的密钥。', { file: <code className="font-mono">.devops-env.json</code> })}>
+    <Section title={t('环境变量')} description={boxed
+      ? tr('技能脚本从 {file} 读这些配置，比如日志查询地址、只读账号。沙箱开着，技能由 healloop 在外面代跑，AI 看不到这些值，只能看到脚本的输出。', { file })
+      : tr('修复时写进工作区的 {file}，技能脚本从那里读，比如日志查询地址、只读账号。不会提交进 git；AI 在工作区里能读到，别放有写权限的密钥。', { file })}>
       {rows.length > 0 && (
         <div className="flex flex-col gap-2">
           <div className="hidden gap-2 text-xs text-fg-3 sm:flex"><span className="flex-1 sm:max-w-[38%]">{t('变量名')}</span><span className="flex-1">{t('值')}</span><span className="w-9" /></div>
@@ -219,6 +230,13 @@ export function RepoDetailPage() {
     }
     setSaveError('')
     save.mutate(undefined)
+  }
+
+  // 测试环境用的是已保存的配置
+  const saveFirst = async (): Promise<boolean> => {
+    if (!dirty) return true
+    if (Object.keys(errors).length) { onSave(); return false }
+    return save.mutateAsync(undefined).then(() => true, () => false)
   }
 
   const toggle = useRepoMutation((on: boolean) => saveRepo(id, { enabled: on ? 1 : 0 }), { done: on => on ? t('已启用') : t('已停用：新报错只记录，不修复') })
@@ -324,7 +342,7 @@ export function RepoDetailPage() {
           <TabsTrigger value="env">{t('环境变量@@tab')}{form.env.length > 0 && <TabCount>{form.env.length}</TabCount>}</TabsTrigger>
         </TabsList>
         <TabsContent value="config" className="mt-5">
-          <ConfigTab repo={repo} form={form} set={set} errors={errors} onDelete={() => setConfirmDelete(true)} />
+          <ConfigTab repo={repo} form={form} set={set} errors={errors} dirty={dirty} saveFirst={saveFirst} onDelete={() => setConfirmDelete(true)} />
         </TabsContent>
         <TabsContent value="skills" className="mt-5"><SkillsTab repo={repo} /></TabsContent>
         <TabsContent value="rules" className="mt-5"><RulesTab repo={repo} /></TabsContent>

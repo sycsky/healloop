@@ -1,3 +1,4 @@
+import { runCommand } from './sandbox.js'
 import { execShell, tail } from './util.js'
 import type { Repo } from './types.js'
 import { L } from './i18n.js'
@@ -9,7 +10,7 @@ async function missingOnWindows(cmd: string): Promise<boolean> {
   return (await execShell(`where ${name}`, { timeout: 15_000 })).code !== 0
 }
 
-export async function runVerify(repo: Repo, worktree: string, timeoutSec: number): Promise<{ ok: boolean; output: string; missing?: boolean }> {
+export async function runVerify(repo: Repo, worktree: string, timeoutSec: number, log?: (line: string) => void): Promise<{ ok: boolean; output: string; missing?: boolean }> {
   const cmds: [string, string][] = [
     ['build', repo.build_cmd],
     ['lint', repo.lint_cmd],
@@ -20,7 +21,7 @@ export async function runVerify(repo: Repo, worktree: string, timeoutSec: number
   let out = ''
   for (const [, cmd] of active) {
     out += `$ ${cmd}\n`
-    const r = await execShell(cmd, { cwd: worktree, timeout: timeoutSec * 1000 })
+    const r = await runCommand(repo, cmd, { cwd: worktree, timeout: timeoutSec * 1000, log })
     out += tail(r.stdout + r.stderr, 8000) + `\n[exit ${r.code}]\n\n`
     if (r.code !== 0) {
       // sh 用 127 表示找不到命令

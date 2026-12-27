@@ -1,6 +1,8 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { exec, redact } from './util.js'
+import { sandboxOn } from './db.js'
+import { removeIn, stateOf } from './safefs.js'
 import { authedUrl, tokenSecrets } from './forge.js'
 import { L } from './i18n.js'
 import type { Repo } from './types.js'
@@ -27,11 +29,33 @@ function scrubCredentials(cache: string): void {
 
 export const cachePath = (repoId: string) => join(rootDir, 'repos', `${repoId}.git`)
 
+// 工作区对应的 git 目录。从缓存仓库的登记里找，不看工作区里的 .git 文件
+function trustedGitDir(wt: string): string {
+  const list = join(cachePath(basename(dirname(wt))), 'worktrees')
+  for (const name of existsSync(list) ? readdirSync(list) : []) {
+    const file = join(list, name, 'gitdir')
+    if (existsSync(file) && resolve(readFileSync(file, 'utf8').trim()) === resolve(wt, '.git')) return join(list, name)
+  }
+  throw new Error(L({ zh: `缓存仓库里没有工作区 ${basename(wt)} 的登记`, en: `The cached repository has no record of the worktree ${basename(wt)}` }))
+}
+
+// 开了沙箱，工作区里的一切都可能是恶意代码写的，而 git 是在沙箱外面执行的。
+// 伪造的 .git 或嵌套仓库能让 git 去执行里面配置的命令，所以明确指定 git 目录、关掉钩子和文件监视、不进嵌套仓库
+const HARDENED = ['-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', '-c', 'diff.ignoreSubmodules=all', '-c', 'submodule.recurse=false']
+
+function hardened(args: string[]): { args: string[]; cwd?: string } {
+  const i = args.slice(0, 2).indexOf('-C')
+  if (i < 0) return { args: [...HARDENED, ...args] }
+  const wt = args[i + 1]
+  return { args: [...HARDENED, `--git-dir=${trustedGitDir(wt)}`, `--work-tree=${wt}`, ...args.slice(0, i), ...args.slice(i + 2)], cwd: wt }
+}
+
 async function git(args: string[], cwd?: string, secrets: string[] = []): Promise<string> {
-  const fullArgs = ['-c', 'credential.helper=', '-c', 'credential.interactive=false', ...args]
+  const safe = sandboxOn() ? hardened(args) : { args, cwd }
+  const fullArgs = ['-c', 'credential.helper=', '-c', 'credential.interactive=false', ...safe.args]
   try {
     const { stdout, stderr } = await exec('git', fullArgs, {
-      cwd,
+      cwd: safe.cwd ?? cwd,
       timeout: 180_000,
       env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never', GCM_PROVIDER: 'generic' }
     })
@@ -107,12 +131,19 @@ export function worktreePath(repoId: string, incidentId: string): string {
   return join(rootDir, 'workspaces', repoId, incidentId)
 }
 
+// 沙箱里的代码可能留下只读目录，git 删不动，补一次权限再删
+async function dropWorktree(cache: string, path: string): Promise<void> {
+  await git(['--git-dir', cache, 'worktree', 'remove', '--force', path]).catch(() => {})
+  if (!sandboxOn() || !existsSync(path)) return
+  await exec('chmod', ['-R', 'u+rwX', path]).catch(() => {})
+  rmSync(path, { recursive: true, force: true })
+  await git(['--git-dir', cache, 'worktree', 'prune']).catch(() => {})
+}
+
 export async function createWorktree(repo: Repo, cache: string, incidentId: string): Promise<{ path: string; branch: string }> {
   const path = worktreePath(repo.id, incidentId)
   const branch = `autofix/inc-${incidentId.slice(-12)}`
-  if (existsSync(path)) {
-    await git(['--git-dir', cache, 'worktree', 'remove', '--force', path]).catch(() => {})
-  }
+  if (existsSync(path)) await dropWorktree(cache, path)
   await git(['--git-dir', cache, 'branch', '-D', branch]).catch(() => {})
   await git(['--git-dir', cache, 'worktree', 'add', '-b', branch, path, repo.default_branch])
   return { path, branch }
@@ -121,9 +152,7 @@ export async function createWorktree(repo: Repo, cache: string, incidentId: stri
 // 分诊、学习用的只读现场：游离 HEAD，不建分支；默认取默认分支最新代码
 export async function createSnapshot(repo: Repo, cache: string, incidentId: string, ref = repo.default_branch, prefix = 'triage'): Promise<string> {
   const path = join(rootDir, 'workspaces', repo.id, `${prefix}-${incidentId}`)
-  if (existsSync(path)) {
-    await git(['--git-dir', cache, 'worktree', 'remove', '--force', path]).catch(() => {})
-  }
+  if (existsSync(path)) await dropWorktree(cache, path)
   await git(['--git-dir', cache, 'worktree', 'prune']).catch(() => {})
   await git(['--git-dir', cache, 'worktree', 'add', '--detach', path, ref])
   return path
@@ -134,7 +163,22 @@ export async function recentCommits(cache: string, branch: string, n: number): P
 }
 
 export async function removeWorktree(cache: string, path: string): Promise<void> {
-  await git(['--git-dir', cache, 'worktree', 'remove', '--force', path]).catch(() => {})
+  await dropWorktree(cache, path)
+}
+
+// 工作区里的嵌套 git 仓库。正常修复不会出现；没初始化的子模块不算
+export async function nestedRepos(wt: string): Promise<string[]> {
+  const untracked = (await untrackedFiles(wt)).filter(f => f.endsWith('/'))
+  const links = nulList(await git(['-C', wt, 'ls-files', '-z', '--stage'])).filter(l => l.startsWith('160000 ')).map(l => l.slice(l.indexOf('\t') + 1))
+  return [...untracked, ...links.filter(f => stateOf(wt, join(f, '.git')) !== null)]
+}
+
+// 装完依赖后收拾现场，免得装依赖的产物算成 AI 的改动：
+// 被改动的已跟踪文件（比如锁文件）还原；新出现又没被 .gitignore 忽略的文件写进排除列表
+export async function settleSetup(wt: string, cache: string): Promise<void> {
+  await restoreFromIndex(wt, await changedVsIndex(wt))
+  const extra = nulList(await git(['-C', wt, 'ls-files', '-z', '--others', '--exclude-standard', '--directory', '--no-empty-directory']))
+  if (extra.length) addExclude(cache, extra.map(f => '/' + f.replace(/[\\*?[\]]/g, '\\$&').replace(/ $/, '\\ ')))
 }
 
 export function addExclude(cache: string, patterns: string[]): void {
@@ -198,10 +242,10 @@ export async function withBaseSources<T>(wt: string, keep: string[], fn: () => P
   const inHead = await list(['ls-tree', '-r', '--name-only', 'HEAD'])
   const inIndex = await list(['ls-files'])
   // 只核对换过的文件：测试运行可能顺带生成 __pycache__、覆盖率报告之类的文件，与此无关
-  const contents = () => src.map(f => existsSync(join(wt, f)) ? readFileSync(join(wt, f)).toString('base64') : null)
+  const contents = () => src.map(f => stateOf(wt, f))
   const before = contents()
   const swap = async (have: Set<string>, args: string[]) => {
-    for (const f of src) if (!have.has(f)) rmSync(join(wt, f), { force: true })
+    for (const f of src) if (!have.has(f)) removeIn(wt, f)
     const present = src.filter(f => have.has(f))
     if (present.length) await git([...lit, 'restore', ...args, '--worktree', '--', ...present])
   }

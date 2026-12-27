@@ -1,22 +1,23 @@
-import { existsSync, readFileSync, rmSync } from 'node:fs'
-import { join } from 'node:path'
+import { existsSync } from 'node:fs'
 import picomatch from 'picomatch'
 import {
   audit, auditForIncident, bumpRepoFailure, claimByStatus, eventsForIncident, getIncident, getRepo,
   getSetting, insertIncident, insertRun, listIncidents, listRepos, runsForIncident, updateIncident, updateRun,
-  deleteQuestion, getQuestion, pushedDirectly, saveQuestion, ticketForIncident
+  deleteQuestion, getQuestion, pushedDirectly, sandboxOn, saveQuestion, ticketForIncident
 } from './db.js'
 import { clearRunLog, emitIncident, runLog, runLogBuffer } from './bus.js'
 import * as git from './git.js'
 import { currentEngine, engineLabel, runFix, skillsDir } from './engine.js'
 import { runVerify } from './verify.js'
+import { isPlainFile, readIn, removeIn } from './safefs.js'
+import { dropBox, notFound, prepareWorktree, runCommand, SandboxError } from './sandbox.js'
 import { upgrading } from './upgrade.js'
 import { closingRef, FORGE_LABEL, forgeOf, openPullRequest, prNoun, repoToken } from './forge.js'
 import { ISSUE_CAUTION, storedIssue, ticketText } from './sources.js'
 import { chooseButton, holdTicket, noteCodeChecked, onTicketMerged, pressTicket, releaseTicket, resumeLinked, ticketButtons, ticketContent, type Choice } from './tickets.js'
 import { triage, matchRepo } from './triage.js'
 import { materializeSkills } from './skills.js'
-import { execShell, now as ts, scanSecrets, tail, uid } from './util.js'
+import { now as ts, scanSecrets, tail, uid } from './util.js'
 import { ASK_INSTRUCTIONS, MAX_QUESTIONS, parseAsk, type Ask } from './ask.js'
 import { parseVerdict, reviewPrompt, type Verdict } from './review.js'
 import { describeSignature, label as reproLabel, MISSING_DECLARATION, parseDeclaration, REPRO_INSTRUCTIONS, reworkPrompt, signatureOf, issueSignature, stripTags, unmatched, type Declaration, type Repro } from './repro.js'
@@ -155,7 +156,7 @@ function buildPrompt(inc: Incident, repo: Repo, engine: EngineName, canAsk: bool
       ]),
       d?.hypothesis ? `\n## 决策模型根因假设\n${d.hypothesis}` : '',
       d?.suspected_files?.length ? `疑似文件: ${d.suspected_files.join(', ')}` : '',
-      skills ? `\n## 可用调查技能（先查线索再修复）\n${skills}\n这些技能位于 ${skillsDir(engine)}/，先阅读对应 SKILL.md 了解用法，按文档运行脚本核实根因（查数据、拉日志链路），不要仅凭单条报错猜测。脚本配置在 .devops-env.json。` : '',
+      skills ? `\n## 可用调查技能（先查线索再修复）\n${skills}\n这些技能位于 ${skillsDir(engine)}/，先阅读对应 SKILL.md 了解用法，按文档运行脚本核实根因（查数据、拉日志链路），不要仅凭单条报错猜测。${sandboxOn() ? '' : '脚本配置在 .devops-env.json。'}` : '',
       reproActive(repo) ? `\n${REPRO_INSTRUCTIONS()}` : '',
       rules ? `\n${rules}` : '',
       '',
@@ -190,7 +191,7 @@ function buildPrompt(inc: Incident, repo: Repo, engine: EngineName, canAsk: bool
       ]),
       d?.hypothesis ? `\n## Root-cause hypothesis from the triage model\n${d.hypothesis}` : '',
       d?.suspected_files?.length ? `Suspected files: ${d.suspected_files.join(', ')}` : '',
-      skills ? `\n## Investigation skills (gather evidence before fixing)\n${skills}\nThese skills live in ${skillsDir(engine)}/. Read each SKILL.md first, then run the scripts as documented to confirm the root cause (query data, follow the log trail). Don’t guess from a single error. Script settings are in .devops-env.json.` : '',
+      skills ? `\n## Investigation skills (gather evidence before fixing)\n${skills}\nThese skills live in ${skillsDir(engine)}/. Read each SKILL.md first, then run the scripts as documented to confirm the root cause (query data, follow the log trail). Don’t guess from a single error.${sandboxOn() ? '' : ' Script settings are in .devops-env.json.'}` : '',
       reproActive(repo) ? `\n${REPRO_INSTRUCTIONS()}` : '',
       rules ? `\n${rules}` : '',
       '',
@@ -217,7 +218,7 @@ function buildTaskPrompt(inc: Incident, repo: Repo, engine: EngineName, canAsk: 
       '',
       `## 需求：${inc.title}`,
       inc.description,
-      skills ? `\n## 可用调查技能（需要查数据或日志时用）\n${skills}\n这些技能位于 ${skillsDir(engine)}/，先阅读对应 SKILL.md 了解用法。脚本配置在 .devops-env.json。` : '',
+      skills ? `\n## 可用调查技能（需要查数据或日志时用）\n${skills}\n这些技能位于 ${skillsDir(engine)}/，先阅读对应 SKILL.md 了解用法。${sandboxOn() ? '' : '脚本配置在 .devops-env.json。'}` : '',
       rules ? `\n${rules}` : '',
       '',
       '## 要求',
@@ -235,7 +236,7 @@ function buildTaskPrompt(inc: Incident, repo: Repo, engine: EngineName, canAsk: 
       '',
       `## Requirement: ${inc.title}`,
       inc.description,
-      skills ? `\n## Investigation skills (for when you need to look up data or logs)\n${skills}\nThese skills live in ${skillsDir(engine)}/. Read each SKILL.md first. Script settings are in .devops-env.json.` : '',
+      skills ? `\n## Investigation skills (for when you need to look up data or logs)\n${skills}\nThese skills live in ${skillsDir(engine)}/. Read each SKILL.md first.${sandboxOn() ? '' : ' Script settings are in .devops-env.json.'}` : '',
       rules ? `\n${rules}` : '',
       '',
       '## Requirements',
@@ -290,7 +291,7 @@ async function reviewChange(inc: Incident, repo: Repo, engine: EngineName, wt: s
   try {
     const before = await git.snapshot(wt)
     const r = await runFix(engine, {
-      worktree: wt, runId: run.id, incidentId: inc.id, readOnly: true,
+      repo, worktree: wt, runId: run.id, incidentId: inc.id, readOnly: true,
       model: getSetting('review_model').trim() || undefined,
       effort: getSetting('review_effort').trim() || getSetting('fix_effort').trim() || undefined,
       timeoutSec: Number(getSetting('fix_timeout_sec')) || 1800,
@@ -320,10 +321,11 @@ async function attackChange(ctx: {
   const e = eventsForIncident(inc.id, 1)[0]
   return runAttack({
     wt, diff: ctx.diff, ...problemOf(inc, e), task: taskOf(inc), testCmd: repo.test_cmd,
-    repro: ctx.repro, rules: rulesBlock(repo), denyPaths: repo.deny_paths, timeoutSec: ctx.timeoutSec, log: ctx.log,
+    repro: ctx.repro, rules: rulesBlock(repo), denyPaths: repo.deny_paths, log: ctx.log,
+    exec: command => runCommand(repo, command, { cwd: wt, timeout: ctx.timeoutSec * 1000, log: ctx.log }),
     attacker: async prompt => {
       const r = await runFix(engine, {
-        worktree: wt, runId: run.id, incidentId: inc.id, prompt,
+        repo, worktree: wt, runId: run.id, incidentId: inc.id, prompt,
         model: getSetting('review_model').trim() || undefined,
         effort: getSetting('review_effort').trim() || getSetting('fix_effort').trim() || undefined,
         timeoutSec: Number(getSetting('fix_timeout_sec')) || 1800,
@@ -351,7 +353,7 @@ class NoChange extends Error {}
 class EmptyDiff extends Error {}
 
 // 独立核实 AI 声明的复现测试：修复后必须通过；业务代码换回修复前、只保留测试文件时必须失败，且失败方式与线上一致
-export async function checkRepro(inc: Incident, wt: string, decl: Declaration | null, changed: string[], timeoutSec: number, log: (l: string) => void): Promise<Repro> {
+export async function checkRepro(inc: Incident, repo: Repo, wt: string, decl: Declaration | null, changed: string[], timeoutSec: number, log: (l: string) => void): Promise<Repro> {
   if (!decl) return { status: 'not_reproduced', reason: L({ zh: 'AI 没有说明复现情况', en: 'The AI didn’t report whether it reproduced the error' }) }
   if (decl.kind === 'no-repro') return { status: 'skipped', reason: decl.reason }
   if (decl.kind === 'invalid') return { status: 'not_reproduced', reason: decl.reason }
@@ -387,11 +389,12 @@ export async function checkRepro(inc: Incident, wt: string, decl: Declaration | 
     }
   }
   log(L({ zh: `[repro] 修复后运行复现测试：${decl.command}`, en: `[repro] Running the reproduction test after the fix: ${decl.command}` }))
-  const fixed = await execShell(decl.command, { cwd: wt, timeout: timeoutSec * 1000 })
-  if (fixed.code === 127) return { ...base, status: 'not_reproduced', reason: L({ zh: '复现命令在服务器上找不到', en: 'The reproduction command wasn’t found on the server' }), output: tail(fixed.stdout + fixed.stderr, 6000) }
+  const run = () => runCommand(repo, decl.command, { cwd: wt, timeout: timeoutSec * 1000, log })
+  const fixed = await run()
+  if (fixed.code === 127) return { ...base, status: 'not_reproduced', reason: notFound(L({ zh: '复现命令', en: 'The reproduction command' })), output: tail(fixed.stdout + fixed.stderr, 6000) }
   if (fixed.code !== 0) return { ...base, status: 'not_reproduced', reason: L({ zh: `修复后复现测试仍然失败（退出码 ${fixed.code}）`, en: `The reproduction test still fails after the fix (exit code ${fixed.code})` }), output: tail(fixed.stdout + fixed.stderr, 6000) }
   log(L({ zh: '[repro] 业务代码换回修复前的版本，再运行一次…', en: '[repro] Switching the application code back to before the fix and running it again…' }))
-  const before = await git.withBaseSources(wt, decl.files, () => execShell(decl.command, { cwd: wt, timeout: timeoutSec * 1000 }))
+  const before = await git.withBaseSources(wt, decl.files, run)
   const output = tail(before.stdout + before.stderr, 20000)
   if (before.code === 0) return { ...base, status: 'not_reproduced', reason: L({ zh: '在修复前的代码上测试也能通过，没有复现出问题', en: 'The test also passes on the code before the fix, so the problem wasn’t reproduced' }), output: tail(output, 6000) }
   const miss = unmatched(sig, output)
@@ -512,7 +515,7 @@ async function processFix(inc: Incident): Promise<void> {
 
     const callEngine = async (prompt: string, sessionId?: string) => {
       const r = await runFix(engine, {
-        worktree: wt, prompt, sessionId, runId: run.id, incidentId: inc.id,
+        repo, keepSession: true, worktree: wt, prompt, sessionId, runId: run.id, incidentId: inc.id,
         timeoutSec, title: `autofix ${inc.service} ${inc.id.slice(-8)}`,
         effort: getSetting('fix_effort').trim() || undefined
       })
@@ -551,9 +554,11 @@ async function processFix(inc: Incident): Promise<void> {
       branch = created.branch
       noteCodeChecked(inc.id, await git.headSha(wt))
       git.addExclude(cache, excludes(repo))
-      materializeSkills(wt, repo, skillsDir(engine))
       updateRun(run.id, { worktree: wt })
       updateIncident(inc.id, { branch, updated_at: ts() })
+      // 装依赖要赶在写入技能和 AI 动手之前：这时的代码就是默认分支上的
+      await prepareWorktree(repo, wt, log)
+      materializeSkills(wt, repo, skillsDir(engine))
       const nSkills = repo.skills?.length ?? 0
       log(L({
         zh: `[prepare] worktree: ${wt} 分支: ${branch}` + (nSkills ? `，物化 ${nSkills} 个 skill` : ''),
@@ -616,7 +621,7 @@ async function processFix(inc: Incident): Promise<void> {
         // 对抗测试触发护栏时只是不提交这些测试，不让修复引擎为此返工
         const prev = attack as Attack | null
         if (ge instanceof AttackRejected && prev?.files?.length) {
-          for (const f of prev.files) rmSync(join(wt, f), { force: true })
+          for (const f of prev.files) removeIn(wt, f)
           attack = blockAttack(prev, gmsg)
           updateRun(run.id, { attack: JSON.stringify(attack) })
           log(L({ zh: `[attack] 对抗测试触发护栏，不提交这些测试：${gmsg}`, en: `[attack] The adversarial tests tripped a guardrail, so they won’t be committed: ${gmsg}` }))
@@ -630,8 +635,9 @@ async function processFix(inc: Incident): Promise<void> {
           wt = rc.path
           noteCodeChecked(inc.id, await git.headSha(wt))
           git.addExclude(cache, excludes(repo))
-          materializeSkills(wt, repo, skillsDir(engine))
           updateRun(run.id, { worktree: wt })
+          await prepareWorktree(repo, wt, log)
+          materializeSkills(wt, repo, skillsDir(engine))
           setStatus(inc.id, 'fixing')
           result = await callEngine(promptFor(inc, repo, engine, canAsk()))
           continue
@@ -651,16 +657,16 @@ async function processFix(inc: Incident): Promise<void> {
 
       setStatus(inc.id, 'verifying')
       log(L({ zh: '[verify] 运行验证命令…', en: '[verify] Running the check commands…' }))
-      const v = await runVerify(repo, wt, verifyTimeout)
+      const v = await runVerify(repo, wt, verifyTimeout, log)
       updateRun(run.id, { test_output: v.output })
       if (v.ok) {
         log(L({ zh: '[verify] 验证通过', en: '[verify] Checks passed' }))
         if (reproOn) {
           try {
-            repro = await checkRepro(inc, wt, declared, staged.files, verifyTimeout, log)
+            repro = await checkRepro(inc, repo, wt, declared, staged.files, verifyTimeout, log)
           } catch (re) {
             // 工作区没还原就不能再往下提交；其他错误（如 git 版本太旧）只是核实没做成
-            if (re instanceof git.WorktreeNotRestored) throw re
+            if (re instanceof git.WorktreeNotRestored || re instanceof SandboxError) throw re
             const msg = re instanceof Error ? re.message : String(re)
             repro = { status: 'not_reproduced', reason: L({ zh: `复现核实出错：${msg}`, en: `Reproduction check failed: ${msg}` }).slice(0, 600) }
           }
@@ -690,7 +696,7 @@ async function processFix(inc: Incident): Promise<void> {
               }
             })
           } catch (ae) {
-            if (ae instanceof NeedDecision) throw ae
+            if (ae instanceof NeedDecision || ae instanceof SandboxError) throw ae
             const msg = ae instanceof Error ? ae.message : String(ae)
             attack = { status: 'errored', reason: L({ zh: `对抗测试出错：${msg}`, en: `Adversarial tests failed to run: ${msg}` }).slice(0, 600) }
           }
@@ -718,9 +724,15 @@ async function processFix(inc: Incident): Promise<void> {
       }
       // 缺命令是服务器环境问题，让引擎返修没有意义
       if (v.missing) {
-        throw new Error(L({
-          zh: '验证命令在服务器上跑不起来（找不到命令），请在服务器安装所需工具或修改验证命令。本次改动没有提交，可在下方「代码改动」查看。',
-          en: 'The check commands can’t run on the server (command not found). Install the tools they need on the server, or change the check commands. This change wasn’t committed; you can see it under “Code changes” below.'
+        throw new Error((sandboxOn() ? L({
+          zh: '验证命令在沙箱里跑不起来（镜像里没有这个命令），请在仓库配置里换一个带有所需工具的镜像。',
+          en: 'The check commands can’t run in the sandbox (the image doesn’t have the command). Choose an image with the tools they need in the repository settings. '
+        }) : L({
+          zh: '验证命令在服务器上跑不起来（找不到命令），请在服务器安装所需工具或修改验证命令。',
+          en: 'The check commands can’t run on the server (command not found). Install the tools they need on the server, or change the check commands. '
+        })) + L({
+          zh: '本次改动没有提交，可在下方「代码改动」查看。',
+          en: 'This change wasn’t committed; you can see it under “Code changes” below.'
         }) + `\n${tail(v.output, 600)}`)
       }
       attempt++
@@ -744,7 +756,7 @@ async function processFix(inc: Incident): Promise<void> {
 
     const merger = async (prompt: string) => {
       const r = await runFix(engine, {
-        worktree: wt, prompt, runId: run.id, incidentId: inc.id, timeoutSec,
+        repo, worktree: wt, prompt, runId: run.id, incidentId: inc.id, timeoutSec,
         title: `merge ${inc.service} ${inc.id.slice(-8)}`, effort: getSetting('fix_effort').trim() || undefined
       })
       run.cost += r.cost
@@ -784,9 +796,11 @@ async function processFix(inc: Incident): Promise<void> {
     log(`[failed] ${msg}`)
     updateRun(run.id, { status: 'failed', error: msg })
     setStatus(inc.id, 'failed', msg)
-    if (repo) bumpRepoFailure(repo.id, true)
+    // 沙箱起不来是环境问题，不算仓库连续修复失败
+    if (repo && !(e instanceof SandboxError)) bumpRepoFailure(repo.id, true)
   } finally {
     updateRun(run.id, { finished_at: ts(), log: [priorLog, ...runLogBuffer(run.id)].filter(Boolean).join('\n') })
+    if (!paused) await dropBox(wt, run.session_id)
     if (succeeded && cache && wt) await git.removeWorktree(cache, wt)
     clearRunLog(run.id)
     // 日志和现场落库之后再切状态，人一收到通知就能回答
@@ -896,7 +910,7 @@ async function pushDirect(d: Delivery): Promise<true | string> {
   log(merged != null
     ? L({ zh: '[push] AI 合并完成，重新运行验证命令…', en: '[push] The AI merged the conflicts; running the check commands again…' })
     : L({ zh: '[push] 变基完成，重新运行验证命令…', en: '[push] Rebased; running the check commands again…' }))
-  const v = await runVerify(repo, wt, d.verifyTimeout)
+  const v = await runVerify(repo, wt, d.verifyTimeout, log)
   if (!v.ok) {
     log(`${L({ zh: '[push] 合入新提交后验证没通过：', en: '[push] The checks failed after rebasing onto the new commits:' })}\n${tail(v.output, 1500)}`)
     await back()
@@ -921,7 +935,7 @@ async function pushDirect(d: Delivery): Promise<true | string> {
   return true
 }
 
-const hasMarkers = (path: string) => existsSync(path) && /^(<{7}|>{7})( |$)/m.test(readFileSync(path, 'utf8'))
+const hasMarkers = (wt: string, file: string) => isPlainFile(wt, file) && /^(<{7}|>{7})( |$)/m.test(readIn(wt, file).toString('utf8'))
 
 // 变基冲突交给 AI 合并：新开会话（不带修复时的长上下文），只解决冲突。
 // 之后不重做复现、对抗测试和审查，只由调用方再跑一遍验证命令。合不了就放弃变基、回到验证过的原提交
@@ -953,7 +967,7 @@ async function mergeConflicts(d: Delivery, original: string, conflicted: string[
   if (refused != null) {
     return fail(L({ zh: `${base} 的新提交和这次的改动冲突，AI 认为需要人来判断：${refused}`, en: `New commits on ${base} conflict with this change, and the AI thinks a human should decide: ${refused}` }))
   }
-  const left = conflicted.filter(f => hasMarkers(join(wt, f)))
+  const left = conflicted.filter(f => hasMarkers(wt, f))
   if (left.length) {
     return fail(L({ zh: `${base} 的新提交和这次的改动冲突，AI 合并后仍有冲突标记：${left.join(', ')}`, en: `New commits on ${base} conflict with this change, and conflict markers remain after the AI merged: ${left.join(', ')}` }))
   }
@@ -1069,7 +1083,7 @@ async function repush(inc: Incident): Promise<void> {
     let tokens = run.tokens
     const merger = async (prompt: string) => {
       const r = await runFix(currentEngine(), {
-        worktree: wt, prompt, runId: run.id, incidentId: inc.id, timeoutSec: Number(getSetting('fix_timeout_sec')) || 1800,
+        repo, worktree: wt, prompt, runId: run.id, incidentId: inc.id, timeoutSec: Number(getSetting('fix_timeout_sec')) || 1800,
         title: `merge ${inc.service} ${inc.id.slice(-8)}`, effort: getSetting('fix_effort').trim() || undefined
       })
       cost += r.cost
@@ -1093,6 +1107,7 @@ async function repush(inc: Incident): Promise<void> {
     setStatus(inc.id, 'failed', msg)
   } finally {
     updateRun(run.id, { finished_at: ts(), log: [run.log, ...runLogBuffer(run.id)].filter(Boolean).join('\n') })
+    await dropBox(run.worktree)
     if (succeeded) await git.removeWorktree(git.cachePath(repo.id), run.worktree)
     clearRunLog(run.id)
   }
@@ -1202,5 +1217,6 @@ export function abandonQuestion(inc: Incident): void {
   const run = runsForIncident(inc.id).find(r => r.id === q.run_id)
   if (run?.status === 'waiting') updateRun(run.id, { status: 'failed', error: L({ zh: '提问未回答，事件已被关闭', en: 'The question went unanswered and the incident was closed' }) })
   if (run?.worktree && inc.repo_id) void git.removeWorktree(git.cachePath(inc.repo_id), run.worktree)
+  if (run) void dropBox(run.worktree, run.session_id)
   deleteQuestion(inc.id)
 }

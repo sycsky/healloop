@@ -1,8 +1,8 @@
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
 import picomatch from 'picomatch'
 import * as git from './git.js'
-import { execShell, tail } from './util.js'
+import { isPlainFile, readIn, removeIn, writeIn } from './safefs.js'
+import { notFound, SandboxError } from './sandbox.js'
+import { tail } from './util.js'
 import { L } from './i18n.js'
 import type { Repro } from './repro.js'
 
@@ -242,13 +242,15 @@ export function attackSection(a: Attack): string {
 // 测试通过就随修复提交作回归测试；补不好或修复引擎不认同的不提交，列为有争议
 export async function runAttack(o: {
   wt: string; diff: string; error: string; payload: string; task?: { title: string; description: string }; testCmd: string; repro: Repro | null; rules: string
-  denyPaths: string[]; timeoutSec: number; log: (l: string) => void
+  denyPaths: string[]; log: (l: string) => void
   attacker: (prompt: string) => Promise<{ text: string }>
   fixer: (prompt: string) => Promise<{ text: string }>
+  // 在工作区里运行一条命令
+  exec: (command: string) => Promise<{ stdout: string; stderr: string; code: number }>
 }): Promise<Attack> {
   const { wt, log } = o
   const untrackedBefore = new Set(await git.untrackedFiles(wt))
-  const remove = (files: string[]) => { for (const f of files) rmSync(join(wt, f), { force: true }) }
+  const remove = (files: string[]) => { for (const f of files) removeIn(wt, f) }
   // 攻击者只许新建文件：已有文件的改动一律还原，没声明的新文件一律删掉
   const cleanup = async (keep: string[]) => {
     const touched = await git.changedVsIndex(wt)
@@ -257,13 +259,16 @@ export async function runAttack(o: {
       log(L({ zh: `[attack] 还原攻击者改动的已有文件：${touched.join(', ')}`, en: `[attack] Restored existing files the attacker changed: ${touched.join(', ')}` }))
     }
     const fresh = (await git.untrackedFiles(wt)).filter(f => !untrackedBefore.has(f))
-    remove(fresh.filter(f => !keep.includes(f)))
-    return fresh.filter(f => keep.includes(f))
+    // 软链接不算测试文件：它的内容会读出来写进 PR，可能指向服务器上的其他文件
+    const kept = fresh.filter(f => keep.includes(f) && isPlainFile(wt, f))
+    remove(fresh.filter(f => !kept.includes(f)))
+    return kept
   }
   let text: string
   try {
     text = (await o.attacker(attackPrompt({ error: o.error, payload: o.payload, task: o.task, diff: o.diff, testCmd: o.testCmd, repro: o.repro, rules: o.rules }))).text
   } catch (err) {
+    if (err instanceof SandboxError) throw err
     await cleanup([])
     const msg = err instanceof Error ? err.message : String(err)
     return { status: 'errored', reason: L({ zh: `攻击者调用失败：${msg}`, en: `The attacking AI call failed: ${msg}` }).slice(0, 600) }
@@ -286,13 +291,13 @@ export async function runAttack(o: {
   }
 
   const base = { command: decl.command, files, findings: decl.findings }
-  const exec = () => execShell(decl.command, { cwd: wt, timeout: o.timeoutSec * 1000 })
+  const exec = () => o.exec(decl.command)
   log(L({ zh: `[attack] 在修复后的代码上运行对抗测试：${decl.command}`, en: `[attack] Running the adversarial tests on the fixed code: ${decl.command}` }))
   const first = await exec()
   const firstOut = tail(first.stdout + first.stderr, 6000)
   if (first.code === 127) {
     remove(files)
-    return { ...base, files: [], status: 'errored', reason: L({ zh: '对抗测试命令在服务器上找不到', en: 'The adversarial test command wasn’t found on the server' }), output: firstOut }
+    return { ...base, files: [], status: 'errored', reason: notFound(L({ zh: '对抗测试命令', en: 'The adversarial test command' })), output: firstOut }
   }
   if (first.code === 0) {
     const n = files.length
@@ -308,12 +313,12 @@ export async function runAttack(o: {
   }
 
   log(L({ zh: '[attack] 对抗测试失败，交给修复引擎补修…', en: '[attack] The adversarial tests failed; handing them to the fixing engine to patch…' }))
-  const saved = new Map(files.map(f => [f, readFileSync(join(wt, f))]))
+  const saved = new Map(files.map(f => [f, readIn(wt, f)]))
   const reply = await o.fixer(attackFeedback({ command: decl.command, files, findings: decl.findings }, firstOut))
   // 测试以攻击者写的为准，修复引擎改了也还原
   for (const [f, c] of saved) {
-    mkdirSync(dirname(join(wt, f)), { recursive: true })
-    writeFileSync(join(wt, f), c)
+    removeIn(wt, f)
+    writeIn(wt, f, c)
   }
   const second = await exec()
   if (second.code === 0) {

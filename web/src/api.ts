@@ -9,9 +9,16 @@ export interface Repo {
   skills: { name: string; description: string; doc: string; script: string }[]
   rules: RepoRule[]
   env: Record<string, string>
+  sandbox: RepoSandbox
   max_daily_fixes: number; enabled: number; consecutive_fails: number
   last_failed_at: string | null; created_at: string
 }
+
+// 沙箱里用什么镜像、怎么装依赖、给多少资源；image 为空时自动选
+export interface RepoSandbox { image: string; setup: string; memory: number; cpus: number; hosts: string[] }
+export interface SandboxStatus { on: boolean; docker: string; problems: string[]; warnings: string[] }
+// 在默认分支上试装依赖、试跑验证命令；结果只记在内存里
+export interface EnvTest { running: boolean; ok: boolean | null; image: string; log: string[]; started_at: string }
 
 export interface RepoStats { incidents_30d: number; fixed_30d: number; attention: number; last_incident_at: string | null }
 // 接口返回的仓库带近期统计；冷却中时 cooling_until 是结束时间

@@ -1,12 +1,13 @@
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { getSetting } from './db.js'
+import { getSetting, sandboxOn } from './db.js'
 import { runLog } from './bus.js'
 import { L } from './i18n.js'
 import * as opencode from './opencode.js'
 import * as claude from './claude.js'
 import type { ChatHooks } from './chat.js'
-import type { AppConfig, EngineName } from './types.js'
+import { SANDBOX_NOTE, SandboxError } from './sandbox.js'
+import type { AppConfig, EngineName, Repo } from './types.js'
 
 let dataRoot = ''
 
@@ -44,11 +45,24 @@ export async function restartEngine(): Promise<void> {
   }
 }
 
-export async function runFix(engine: EngineName, opts: Parameters<typeof opencode.runFix>[0]): Promise<opencode.FixResult> {
-  if (engine === 'opencode') return opencode.runFix(opts)
+// OpenCode 还不能在沙箱里跑。开着沙箱时宁可报错，也不能悄悄在外面跑
+const noOpencode = () => new SandboxError(L({
+  zh: '沙箱目前只支持 Claude Code。请把编码引擎换成 Claude Code，或关掉沙箱',
+  en: 'The sandbox only supports Claude Code for now. Switch the coding engine to Claude Code, or turn the sandbox off'
+}))
+
+// repo 决定沙箱用什么镜像和资源，没有对应仓库时传 null。
+// keepSession：之后还要续接这个会话，用完由调用方 dropBox 清理
+export async function runFix(engine: EngineName, opts: Parameters<typeof opencode.runFix>[0] & { repo: Repo | null; keepSession?: boolean }): Promise<opencode.FixResult> {
+  const boxed = sandboxOn()
+  if (engine === 'opencode') {
+    if (boxed) throw noOpencode()
+    return opencode.runFix(opts)
+  }
   return claude.runClaude({
     cwd: opts.worktree,
-    prompt: opts.prompt,
+    box: boxed ? { repo: opts.repo, keep: opts.keepSession || !!opts.sessionId } : undefined,
+    prompt: boxed && !opts.readOnly && !opts.sessionId ? `${opts.prompt}\n\n${SANDBOX_NOTE()}` : opts.prompt,
     timeoutSec: opts.timeoutSec,
     sessionId: opts.sessionId,
     model: opts.model,
@@ -59,11 +73,12 @@ export async function runFix(engine: EngineName, opts: Parameters<typeof opencod
 }
 
 export async function testEngine(): Promise<opencode.EngineTestResult> {
-  if (currentEngine() === 'opencode') return opencode.testEngine()
+  const boxed = sandboxOn()
+  if (currentEngine() === 'opencode') return boxed ? { ok: false, error: noOpencode().message } : opencode.testEngine()
   try {
     const dir = join(dataRoot, 'cc-test')
     mkdirSync(dir, { recursive: true })
-    const r = await claude.runClaude({ cwd: dir, prompt: L({ zh: '只回复两个字：你好', en: 'Reply with just: hello' }), timeoutSec: 60 })
+    const r = await claude.runClaude({ cwd: dir, box: boxed ? { repo: null } : undefined, prompt: L({ zh: '只回复两个字：你好', en: 'Reply with just: hello' }), timeoutSec: 60 })
     return { ok: true, provider: 'claude-code', model: r.model, reply: r.text.trim().slice(0, 80), cost: r.cost }
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : String(e) }

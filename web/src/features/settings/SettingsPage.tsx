@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ComponentType, type ReactNod
 import { Link, useNavigate, useSearch, type SearchSchemaInput } from '@tanstack/react-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { Bell, ChevronRight, Cpu, Gauge, GitBranch, Info, Languages, RotateCw, Scale, ShieldCheck, Sparkles, Workflow } from 'lucide-react'
+import { Bell, ChevronRight, Container, Cpu, Gauge, GitBranch, Info, Languages, RotateCw, Scale, ShieldCheck, Sparkles, Workflow } from 'lucide-react'
 import { put } from '@/api'
 import { Button } from '@/components/ui/button'
 import { Card, Skeleton } from '@/components/ui/card'
@@ -13,6 +13,7 @@ import { useHealth, useSettings, useUpgrade } from '@/lib/queries'
 import { centerInRow, cn, errorText } from '@/lib/utils'
 import { AccessSection } from './AccessSection'
 import { SettingsCtx, validate, type SettingsForm } from './fields'
+import { SandboxSection } from './SandboxSection'
 import { AboutSection, AssistantSection, DecisionSection, EngineSection, GitSection, LanguageSection, LimitsSection, NotifySection, PipelineSection } from './sections'
 
 interface SectionMeta {
@@ -41,6 +42,11 @@ export const SECTIONS: SectionMeta[] = [
     key: 'pipeline', label: t('修复流程'), title: t('修复流程'), icon: <Workflow />, component: PipelineSection,
     description: t('修复前后做哪些检查，什么时候停下来问你。'),
     keys: ['repro_enabled', 'attack_enabled', 'review_enabled', 'review_model', 'review_effort', 'allow_questions', 'learn_enabled', 'fix_effort']
+  },
+  {
+    key: 'sandbox', label: t('沙箱'), title: t('沙箱'), icon: <Container />, component: SandboxSection,
+    description: t('把 AI 和它跑的代码关进一次性的 Docker 容器。'),
+    keys: ['sandbox', 'cc_oauth_token']
   },
   {
     key: 'limits', label: t('限额与超时'), title: t('限额与超时'), icon: <Gauge />, component: LimitsSection,
@@ -75,7 +81,7 @@ export const SECTIONS: SectionMeta[] = [
   { key: 'about', label: t('版本'), title: t('版本与升级'), icon: <Info />, component: AboutSection, description: t('当前版本、在线升级和匿名统计。'), keys: [] }
 ]
 
-export type SettingsSection = 'engine' | 'decision' | 'pipeline' | 'limits' | 'assistant' | 'git' | 'notify' | 'access' | 'language' | 'about'
+export type SettingsSection = 'engine' | 'decision' | 'pipeline' | 'sandbox' | 'limits' | 'assistant' | 'git' | 'notify' | 'access' | 'language' | 'about'
 const KEYS = SECTIONS.map(s => s.key) as SettingsSection[]
 // 没写分节：电脑上显示第一节，手机上显示分节列表
 export const validateSettingsSearch = (s: { section?: SettingsSection } & SearchSchemaInput): { section?: SettingsSection } =>
@@ -83,7 +89,7 @@ export const validateSettingsSearch = (s: { section?: SettingsSection } & Search
 
 const sectionOf = (k: string) => SECTIONS.find(s => s.keys.includes(k))?.key as SettingsSection | undefined
 
-const LIST: SettingsSection[][] = [['engine', 'decision', 'pipeline', 'limits', 'assistant'], ['git', 'notify'], ['access', 'language', 'about']]
+const LIST: SettingsSection[][] = [['engine', 'decision', 'pipeline', 'sandbox', 'limits', 'assistant'], ['git', 'notify'], ['access', 'language', 'about']]
 
 // 手机上的分节列表：先看全有什么，点进去再改。现在用的是什么、哪里没配好，在右边直接标出来
 function SectionList({ dirtyKeys }: { dirtyKeys: string[] }) {
@@ -154,7 +160,7 @@ export function SettingsPage() {
     onSuccess: res => {
       setBase(res); setForm(res); setSaveError('')
       qc.setQueryData(['settings'], res)
-      for (const key of ['health', 'overview', 'claude-auth']) void qc.invalidateQueries({ queryKey: [key] })
+      for (const key of ['health', 'overview', 'claude-auth', 'sandbox']) void qc.invalidateQueries({ queryKey: [key] })
     }
   })
 

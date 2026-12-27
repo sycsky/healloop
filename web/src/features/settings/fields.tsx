@@ -117,13 +117,13 @@ export function TextareaField({ k, label, hint }: { k: string; label: string; hi
   return <Field label={<Label k={k}>{label}</Label>} hint={hint}>{id => <Textarea id={id} value={s.form[k] ?? ''} onChange={e => s.set(k, e.target.value)} />}</Field>
 }
 
-// 开关一行：左边标题和说明，右边开关。值是 '1' / '0'
-export function SwitchRow({ k, title, description, children, fallback = '1' }: {
-  k: string; title: string; description?: ReactNode; children?: ReactNode; fallback?: string
+// 开关一行：左边标题和说明，右边开关。值默认是 '1' / '0'
+export function SwitchRow({ k, title, description, children, fallback = '1', values = ['1', '0'] }: {
+  k: string; title: string; description?: ReactNode; children?: ReactNode; fallback?: string; values?: [on: string, off: string]
 }) {
   const s = useSettingsForm()
   const id = useId()
-  const on = (s.form[k] || fallback) === '1'
+  const on = (s.form[k] || fallback) === values[0]
   return (
     <div className="flex flex-col gap-3 py-4 first:pt-0 last:pb-0">
       <div className="flex items-start gap-4">
@@ -131,7 +131,7 @@ export function SwitchRow({ k, title, description, children, fallback = '1' }: {
           <label htmlFor={id} className="cursor-pointer text-[13px] font-medium text-fg"><Label k={k}>{title}</Label></label>
           {description && <p className="mt-1 mb-0 text-xs leading-relaxed text-fg-3">{description}</p>}
         </div>
-        <Switch id={id} checked={on} onCheckedChange={v => s.set(k, v ? '1' : '0')} />
+        <Switch id={id} checked={on} onCheckedChange={v => s.set(k, values[v ? 0 : 1])} />
       </div>
       {on && children}
     </div>

@@ -39,12 +39,27 @@ export interface Repo {
   // 从人工修改中归纳的修复规范
   rules: RepoRule[]
   env: Record<string, string>
+  sandbox: RepoSandbox
   max_daily_fixes: number
   enabled: number
   consecutive_fails: number
   last_failed_at: string | null
   created_at: string
 }
+
+// 这个仓库在沙箱里怎么跑。留空的用默认值
+export interface RepoSandbox {
+  // 空串表示按仓库里的文件自动选
+  image: string
+  // 装依赖的命令，在 AI 动手之前跑一次
+  setup: string
+  // 内存上限，单位 GB；CPU 核数上限
+  memory: number
+  cpus: number
+  // 除了常用软件源，还允许访问的域名
+  hosts: string[]
+}
+export const SANDBOX_DEFAULTS: RepoSandbox = { image: '', setup: '', memory: 4, cpus: 2, hosts: [] }
 
 // generic：自定义 JSON；github：GitHub Issues 的 webhook；ticket：业务系统发来的工单等事项，处理完回调通知对方；
 // 其余为监控平台的原生 webhook 格式

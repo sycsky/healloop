@@ -251,7 +251,7 @@ async function ask(inc: Incident, exit: Exit, buttons: TicketButton[]): Promise<
   let cost = 0
   try {
     const r = await runFix(engine, {
-      worktree: dir, runId: logId, incidentId: inc.id, readOnly: true, prompt: askPrompt(inc, ticket, exit, buttons),
+      repo: null, worktree: dir, runId: logId, incidentId: inc.id, readOnly: true, prompt: askPrompt(inc, ticket, exit, buttons),
       model: getSetting('triage_model').trim() || undefined,
       effort: getSetting('triage_effort').trim() || undefined,
       timeoutSec: ASK_TIMEOUT_SEC,

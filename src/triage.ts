@@ -227,7 +227,7 @@ async function engineDecide(inc: Incident, repo: Repo, promptFor: (commits: stri
     const commits = await git.recentCommits(cache, repo.default_branch, 15)
     log(L({ zh: `[triage] 调用 ${engineLabel(engine)} 阅读代码并判断…`, en: `[triage] ${engineLabel(engine)} is reading the code to decide…` }))
     const r = await runFix(engine, {
-      worktree: wt, runId: logId, incidentId: inc.id, readOnly: true,
+      repo, worktree: wt, runId: logId, incidentId: inc.id, readOnly: true,
       prompt: promptFor(commits),
       model: getSetting('triage_model').trim() || undefined,
       effort: getSetting('triage_effort').trim() || undefined,
