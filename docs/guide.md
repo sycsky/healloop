@@ -1,8 +1,8 @@
 # healloop 完整手册
 
-[← 返回 README](../README.zh-CN.md) · [English](guide.en.md)
+[← 返回 README](README.zh-CN.md) · [English](guide.en.md)
 
-本手册是 healloop 的完整使用说明：接入配置、流水线细节、运维与安全都在这里。想先了解 healloop 是什么，请看 [README](../README.zh-CN.md)。
+本手册是 healloop 的完整使用说明：接入配置、流水线细节、运维与安全都在这里。想先了解 healloop 是什么，请看 [README](README.zh-CN.md)。
 
 ## 目录
 
@@ -426,7 +426,7 @@ ingress:
 
 ### Docker 镜像
 
-镜像自带 git、OpenCode 和 Claude Code，数据（配置、数据库、仓库缓存、引擎登录信息）都在 `/data` 卷里，启动方式见 [README](../README.zh-CN.md#一分钟跑起来)。
+镜像自带 git、OpenCode 和 Claude Code，数据（配置、数据库、仓库缓存、引擎登录信息）都在 `/data` 卷里，启动方式见 [README](README.zh-CN.md#一分钟跑起来)。
 
 - 第一次启动后，`docker logs healloop` 里有设置管理密码的链接。端口映射成别的时，把链接里的端口换成映射后的。
 - 忘了密码：`docker exec -it healloop healloop --password`，马上生效。

@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/assets/hero-zh.svg" alt="healloop：凌晨三点的报错，醒来时已是一张证据齐全的 PR" width="100%" />
+<img src="assets/hero-zh.svg" alt="healloop：凌晨三点的报错，醒来时已是一张证据齐全的 PR" width="100%" />
 
 <h3>你睡觉，它修 Bug。</h3>
 
@@ -17,9 +17,9 @@ npm install -g healloop && healloop
 [![GitHub stars](https://img.shields.io/github/stars/sycsky/healloop?style=flat-square&label=stars&color=7b83ff&logo=github&logoColor=white)](https://github.com/sycsky/healloop)
 [![Node.js](https://img.shields.io/node/v/healloop?style=flat-square&label=node&color=339933)](https://nodejs.org)
 [![Docker image](https://img.shields.io/badge/docker-ghcr.io-2496ED?style=flat-square&logo=docker&logoColor=white)](https://github.com/sycsky/healloop/pkgs/container/healloop)
-[![License](https://img.shields.io/badge/license-MIT-16a34a?style=flat-square)](LICENSE)
+[![License](https://img.shields.io/badge/license-MIT-16a34a?style=flat-square)](../LICENSE)
 
-[官网](https://healloop.dev/zh/) · [一分钟跑起来](#一分钟跑起来) · [真实运行记录](#一个报错从头到尾) · [凭什么信它](#ai-说修好了不算数) · [PR 长什么样](#你会收到这样一张-pr) · [常见问题](#常见问题) · [完整手册](docs/guide.md) · [English](README.md)
+[官网](https://healloop.dev/zh/) · [一分钟跑起来](#一分钟跑起来) · [真实运行记录](#一个报错从头到尾) · [凭什么信它](#ai-说修好了不算数) · [PR 长什么样](#你会收到这样一张-pr) · [常见问题](#常见问题) · [完整手册](guide.md) · [English](../README.md)
 
 </div>
 
@@ -47,7 +47,7 @@ npm install -g healloop && healloop
 | 4:55 | **补修**：修复被退回去补好，再把检查全部跑一遍。攻击用的测试一起提交，以后就是回归测试 |
 | 5:02 | **交付**：只读审查通过，分支推送出去。演示项目没有接代码平台，所以停在这一步；配好访问令牌，healloop 会直接开 PR |
 
-<img src="docs/assets/incident-zh.webp" alt="这次运行后的事件详情页：流水线每一步都已完成，报错已复现，对抗测试发现的漏洞已补修，AI 审查通过" width="100%" />
+<img src="assets/incident-zh.webp" alt="这次运行后的事件详情页：流水线每一步都已完成，报错已复现，对抗测试发现的漏洞已补修，AI 审查通过" width="100%" />
 
 <sub>这次运行后的事件详情页，截图来自 healloop 0.1.23。</sub>
 
@@ -78,7 +78,7 @@ test('缺少 items 字段时按空订单处理', () => {
 
 大多数 AI 编程工具从「人写提示词」开始，以「AI 说完成了」结束。healloop 从**线上真实发生的错误**开始，每一次修复都要闯过四道关；任何一关没过，都会带着失败原因退回去重修。
 
-<img src="docs/assets/flow-zh.svg" alt="healloop 修复流水线：报错进来，去重分诊，写复现测试，修复，过四道关（验证、复现核实、对抗测试、AI 审查），交付；任何一关没过就带着原因返修" width="100%" />
+<img src="assets/flow-zh.svg" alt="healloop 修复流水线：报错进来，去重分诊，写复现测试，修复，过四道关（验证、复现核实、对抗测试、AI 审查），交付；任何一关没过就带着原因返修" width="100%" />
 
 <table>
 <tr>
@@ -163,7 +163,7 @@ healloop
 
 终端会打印一个链接，用浏览器打开它设置管理密码，就能进入控制台。忘了密码时运行 `healloop --password` 重新设置。
 
-装在服务器上，或者要接收 Sentry 等外部服务的报错？看[从外网访问](docs/guide.md#从外网访问)和[后台常驻运行](docs/guide.md#后台常驻运行)，不要直接把端口开放到外网。
+装在服务器上，或者要接收 Sentry 等外部服务的报错？看[从外网访问](guide.md#从外网访问)和[后台常驻运行](guide.md#后台常驻运行)，不要直接把端口开放到外网。
 
 > [!TIP]
 > **还没想好接哪个仓库？先看它修一次。** 在设置页选好编码引擎，回到概览点「开始自检」：healloop 会生成一个带 bug 的演示项目、发一条模拟的线上报错，然后用真实流水线走完分诊 → 修复 → 验证 → 审查 → 推送。不碰你的任何仓库，只会真实调用模型、产生少量费用。
@@ -236,9 +236,9 @@ curl -X POST http://127.0.0.1:8787/api/webhook/<token> \
 | **PR 开到哪** | GitHub（含 Enterprise）· GitLab（含自建）· Gitea / Forgejo |
 | **消息发到哪** | 飞书 · 钉钉 · 企业微信 · Slack · Discord（卡片里直接审批、回答 AI 的提问） |
 
-GitHub Issue 也能直接当报错源：可以只认带触发标签的 Issue、先经人工审批、限定类型；进展原地写回一条状态评论，修好后自动关闭 Issue。各平台怎么接见[对接监控平台](docs/guide.md#对接监控平台)。
+GitHub Issue 也能直接当报错源：可以只认带触发标签的 Issue、先经人工审批、限定类型；进展原地写回一条状态评论，修好后自动关闭 Issue。各平台怎么接见[对接监控平台](guide.md#对接监控平台)。
 
-业务系统的工单也能交给它。你配好「已修复」「不是 Bug」「退回补充」这样的按钮，AI 处理完点一个、写好说明，healloop 自动回调业务系统去改工单状态。怎么对接见[工单 / 自定义事件](docs/guide.md#工单--自定义事件)。
+业务系统的工单也能交给它。你配好「已修复」「不是 Bug」「退回补充」这样的按钮，AI 处理完点一个、写好说明，healloop 自动回调业务系统去改工单状态。怎么对接见[工单 / 自定义事件](guide.md#工单--自定义事件)。
 
 ## 不止修 Bug
 
@@ -302,9 +302,9 @@ GitHub Issue 也能直接当报错源：可以只认带触发标签的 Issue、�
 - **日志会进入提示词**：能访问 Webhook 的人就能影响 AI 的行为。请为日志源配置 HMAC 密钥，不要公开 Webhook 地址；公开仓库的 Issue 源请保留人工审批或触发标签。
 - **只接入你信任的仓库**：仓库里的引擎配置（如 `.claude/` 下的 hooks）和测试脚本都会被执行。
 - **收紧权限**：访问令牌只授权需要修复的仓库，主分支开启保护，提交策略用「开 PR」。
-- **不要直接开放端口**：默认只监听本机；要从外网访问，放在 HTTPS 后面，尽量只放行接收报错的地址。[配置示例](docs/guide.md#从外网访问)
+- **不要直接开放端口**：默认只监听本机；要从外网访问，放在 HTTPS 后面，尽量只放行接收报错的地址。[配置示例](guide.md#从外网访问)
 
-完整的边界与注意事项见[完整手册 · 安全须知](docs/guide.md#安全须知)。
+完整的边界与注意事项见[完整手册 · 安全须知](guide.md#安全须知)。
 
 ## 常见问题
 
@@ -359,16 +359,16 @@ healloop 本身是 MIT 协议，免费。花费来自你自己的模型调用：
 
 ## 文档
 
-更细的配置、规则与边界情况都在 **[完整手册](docs/guide.md)**（[English](docs/guide.en.md)）：
+更细的配置、规则与边界情况都在 **[完整手册](guide.md)**（[English](guide.en.md)）：
 
 | 想了解 | 去哪里看 |
 |---|---|
-| Sentry / Alertmanager / OTLP / GitHub Issues / 工单怎么接 | [对接监控平台](docs/guide.md#对接监控平台) · [GitHub Issues](docs/guide.md#github-issues) · [工单 / 自定义事件](docs/guide.md#工单--自定义事件) |
-| 相同报错如何合并、PR 合并后怎么自动关闭事件 | [重复报错怎么合并](docs/guide.md#重复报错怎么合并) · [PR 合并后自动关闭事件](docs/guide.md#pr-合并后自动关闭事件) |
-| 复现怎么判定、对抗测试的边界、AI 审查、提交策略 | [修复流水线](docs/guide.md#修复流水线) |
-| 群通知配置、在消息里审批和回答 | [通知与协作](docs/guide.md#通知与协作) |
-| 从人工修改中学习、仓库技能、复盘、AI 助手 | [越用越聪明](docs/guide.md#越用越聪明) |
-| 管理密码、后台运行、外网访问、Docker、链路自检、升级、环境变量 | [运维](docs/guide.md#运维) |
+| Sentry / Alertmanager / OTLP / GitHub Issues / 工单怎么接 | [对接监控平台](guide.md#对接监控平台) · [GitHub Issues](guide.md#github-issues) · [工单 / 自定义事件](guide.md#工单--自定义事件) |
+| 相同报错如何合并、PR 合并后怎么自动关闭事件 | [重复报错怎么合并](guide.md#重复报错怎么合并) · [PR 合并后自动关闭事件](guide.md#pr-合并后自动关闭事件) |
+| 复现怎么判定、对抗测试的边界、AI 审查、提交策略 | [修复流水线](guide.md#修复流水线) |
+| 群通知配置、在消息里审批和回答 | [通知与协作](guide.md#通知与协作) |
+| 从人工修改中学习、仓库技能、复盘、AI 助手 | [越用越聪明](guide.md#越用越聪明) |
+| 管理密码、后台运行、外网访问、Docker、链路自检、升级、环境变量 | [运维](guide.md#运维) |
 
 ## 参与开发
 
@@ -378,11 +378,11 @@ npm run dev        # 后端热重载 + 前端 http://127.0.0.1:5173
 npm run typecheck
 ```
 
-从源码运行：`npm run build && npm start`。开发模式下 AI 助手的 healloop 工具不可用，需要构建后运行。发版流程见[开发与发版](docs/guide.md#开发与发版)。
+从源码运行：`npm run build && npm start`。开发模式下 AI 助手的 healloop 工具不可用，需要构建后运行。发版流程见[开发与发版](guide.md#开发与发版)。
 
 ## License
 
-[MIT](LICENSE)
+[MIT](../LICENSE)
 
 ---
 

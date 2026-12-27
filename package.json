@@ -19,8 +19,7 @@
     "healloop": "dist/server/index.js"
   },
   "files": [
-    "dist",
-    "README.zh-CN.md"
+    "dist"
   ],
   "engines": {
     "node": ">=22.13"

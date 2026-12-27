@@ -19,7 +19,7 @@ npm install -g healloop && healloop
 [![Docker image](https://img.shields.io/badge/docker-ghcr.io-2496ED?style=flat-square&logo=docker&logoColor=white)](https://github.com/sycsky/healloop/pkgs/container/healloop)
 [![License](https://img.shields.io/badge/license-MIT-16a34a?style=flat-square)](LICENSE)
 
-[Website](https://healloop.dev) · [Get started](#up-and-running-in-a-minute) · [A real run](#a-real-run-start-to-finish) · [Why trust it](#the-ai-saying-its-fixed-doesnt-count) · [What the PR looks like](#the-pull-request-you-wake-up-to) · [FAQ](#faq) · [Full manual](docs/guide.en.md) · [简体中文](README.zh-CN.md)
+[Website](https://healloop.dev) · [Get started](#up-and-running-in-a-minute) · [A real run](#a-real-run-start-to-finish) · [Why trust it](#the-ai-saying-its-fixed-doesnt-count) · [What the PR looks like](#the-pull-request-you-wake-up-to) · [FAQ](#faq) · [Full manual](docs/guide.en.md) · [简体中文](docs/README.zh-CN.md)
 
 </div>
 
