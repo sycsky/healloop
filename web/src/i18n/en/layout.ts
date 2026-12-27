@@ -34,7 +34,6 @@ export default {
   '个需处理': 'needing attention',
   '返回{name}': 'Back to {name}',
   '外观、语言和退出登录': 'Appearance, language and sign out',
-  '未检测到': 'Not found',
   '需要登录': 'Sign-in needed',
   '可用': 'Ready',
   '编码引擎@@short': 'Coding engine',

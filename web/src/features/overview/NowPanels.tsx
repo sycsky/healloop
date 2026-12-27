@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardHeader } from '@/components/ui/card'
 import { Chip, RowStatus, StatusChip } from '@/components/ui/chip'
 import { ClaudeAccountStatus } from '@/features/settings/ClaudeLogin'
+import { ENGINE_LABEL, engineProblem, InstallButton } from '@/features/settings/EngineInstall'
 import { rowProgress, TOTAL_STEPS } from '@/features/incidents/progress'
 import { TICKET_TODO } from '@/lib/status'
 
@@ -137,6 +138,7 @@ export function SystemCard({ data, className }: { data: Overview; className?: st
   const start = useStartSelftest()
   const running = !!selftest?.running
   const engine = health?.engine
+  const problem = health ? engineProblem(health) : ''
   return (
     <Card className={cn('flex flex-col gap-3 p-5 max-md:p-4', className)}>
       <CardHeader title={t('系统')} extra={<Link to="/settings" className="flex items-center gap-1 text-[13px] text-accent-fg max-md:-m-3 max-md:p-3">{t('设置')}<ArrowRight className="size-3.5" /></Link>} />
@@ -144,8 +146,13 @@ export function SystemCard({ data, className }: { data: Overview; className?: st
       <dl className="m-0 grid grid-cols-[minmax(96px,max-content)_1fr] items-center gap-x-3 gap-y-2.5 text-[13px] max-md:[&>dd]:justify-self-end max-md:[&>dd]:text-right max-md:[&>dd>div]:justify-end">
         <dt className="text-fg-3">{t('编码引擎')}</dt>
         <dd className="m-0 min-w-0">
-          {!engine ? '…' : engine.name === 'claude'
-            ? <>Claude Code {engine.running ? <span className="text-fg-3">{engine.version}</span> : <span className="text-bad">{t('没检测到 claude 命令')}</span>}</>
+          {!engine ? '…' : problem === 'missing' || problem === 'installing'
+            ? <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                <span>{ENGINE_LABEL[engine.name]}{problem === 'missing' && <span className="text-bad">{' ' + t('没安装')}</span>}</span>
+                <InstallButton engine={engine.name} size="sm" variant="secondary" className="h-7 max-md:h-8" />
+              </div>
+            : engine.name === 'claude'
+            ? <>Claude Code {engine.running ? <span className="text-fg-3">{engine.version}</span> : <span className="text-bad">{t('启动不了')}</span>}</>
             : <>OpenCode <span className="text-fg-3">{engine.running ? t('运行中 · 端口 {port}', { port: engine.port }) : t('首次修复时自动启动')}</span></>}
         </dd>
         {engine?.name === 'claude' && engine.running && (

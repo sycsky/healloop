@@ -16,6 +16,7 @@ import { cn, errorText } from '@/lib/utils'
 import { randomHex } from '@/features/sources/kinds'
 import { TelemetryBlock } from '@/features/telemetry/Telemetry'
 import { ClaudeAccountStatus } from './ClaudeLogin'
+import { ENGINE_LABEL, EngineInstallRow, engineProblem } from './EngineInstall'
 import { Block, EFFORT_OPTIONS, NumberField, SecretField, SelectField, SwitchRow, TextField, useSettingsForm } from './fields'
 
 // 测试结果：成功绿、失败红
@@ -44,10 +45,12 @@ export function Note({ children, tone }: { children: ReactNode; tone?: 'warn' })
 function engineState(h: Health | undefined): { text: string; tone: 'ok' | 'warn' | 'bad' | 'muted' } {
   if (!h) return { text: t('检测中'), tone: 'muted' }
   const e = h.engine
-  if (e.name === 'claude') {
-    if (!e.running) return { text: t('没找到 claude 命令'), tone: 'bad' }
-    return e.needsLogin ? { text: t('要重新登录'), tone: 'bad' } : { text: `${t('可用')}${e.version ? ` · ${e.version}` : ''}`, tone: 'ok' }
-  }
+  const problem = engineProblem(h)
+  if (problem === 'missing') return { text: t('没安装'), tone: 'bad' }
+  if (problem === 'installing') return { text: t('正在安装…'), tone: 'muted' }
+  if (problem === 'broken') return { text: t('启动不了'), tone: 'bad' }
+  if (problem === 'login') return { text: t('要重新登录'), tone: 'bad' }
+  if (e.name === 'claude') return { text: `${t('可用')}${e.version ? ` · ${e.version}` : ''}`, tone: 'ok' }
   return e.running ? { text: `${t('运行中')}${e.version ? ` · ${e.version}` : ''}`, tone: 'ok' } : { text: t('首次修复时自动启动'), tone: 'muted' }
 }
 
@@ -60,7 +63,8 @@ export function EngineSection() {
   const savedEngine = health?.engine.name
   const mode = engine === 'claude' ? (s.form.cc_mode || 'global') : (s.form.oc_mode || 'global')
   const state = engineState(health)
-  const savedName = savedEngine === 'claude' ? 'Claude Code' : 'OpenCode'
+  const savedName = ENGINE_LABEL[savedEngine ?? 'opencode']
+  const install = health?.engines[engine]
   const [testing, setTesting] = useState(false)
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null)
   const [restarting, setRestarting] = useState(false)
@@ -106,12 +110,13 @@ export function EngineSection() {
 
       {engine === 'claude' ? (
         <Block title="Claude Code">
+          <EngineInstallRow engine="claude" />
           <SelectField k="cc_mode" label={t('配置方式')} fallback="global" options={[
             { value: 'global', label: t('用本机的 Claude Code'), hint: t('读这台服务器上 Claude Code 的全局配置和已登录账号') },
             { value: 'isolated', label: t('单独给 healloop 配一份'), hint: t('独立的 API Key 和数据，不影响本机的 Claude Code') }
           ]} />
           {mode === 'global' ? (
-            <Field label={t('账号')}>{() => <ClaudeAccountStatus />}</Field>
+            install?.installed && <Field label={t('账号')}>{() => <ClaudeAccountStatus />}</Field>
           ) : (
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <SecretField k="cc_api_key" label="API Key" placeholder="sk-ant-…" />
@@ -122,12 +127,16 @@ export function EngineSection() {
         </Block>
       ) : (
         <Block title="OpenCode">
+          <EngineInstallRow engine="opencode" />
           <SelectField k="oc_mode" label={t('配置方式')} fallback="global" options={[
             { value: 'global', label: t('用本机的 opencode'), hint: t('读这台服务器上 opencode 的全局配置和已登录凭据') },
             { value: 'isolated', label: t('单独给 healloop 配一份'), hint: t('独立的 provider、Key 和数据，不影响全局配置') }
           ]} />
           {mode === 'global' ? (
-            <TextField k="opencode_model" label={t('模型')} mono placeholder="anthropic/claude-sonnet-4-5" hint={t('provider/model，留空用全局默认模型。')} />
+            <>
+              {install?.managed && <Note>{tr('还没登录过模型账号的话，最省事的是选「单独给 healloop 配一份」填 API Key；也可以在服务器上运行 {cmd}。', { cmd: <Code>{install.path} auth login</Code> })}</Note>}
+              <TextField k="opencode_model" label={t('模型')} mono placeholder="anthropic/claude-sonnet-4-5" hint={t('provider/model，留空用全局默认模型。')} />
+            </>
           ) : (
             <>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

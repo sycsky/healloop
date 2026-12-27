@@ -1,7 +1,8 @@
 import { Link } from '@tanstack/react-router'
+import { Code } from '@/components/ui/card'
 import { Chip } from '@/components/ui/chip'
 import { t, tr, tServer } from '@/i18n'
-import { useSandbox } from '@/lib/queries'
+import { useHealth, useSandbox } from '@/lib/queries'
 import { Block, SecretField, SwitchRow, useSettingsForm } from './fields'
 import { Note } from './sections'
 
@@ -9,6 +10,8 @@ export function SandboxSection() {
   const s = useSettingsForm()
   const q = useSandbox()
   const st = q.data
+  // healloop 装的那份不在 PATH 里，要写全路径
+  const claude = useHealth().data?.engines.claude.path
   const on = s.form.sandbox === 'docker'
   const turningOn = on && s.base.sandbox !== 'docker'
   return (
@@ -33,7 +36,7 @@ export function SandboxSection() {
         <Note>{tr('每个仓库用什么镜像、怎么装依赖，在「{link}」的配置里填。打开沙箱之前，可以先在那里点「测试环境」试跑一遍。', { link: <Link to="/repos" className="text-accent-fg">{t('仓库')}</Link> })}</Note>
       </Block>
       {s.form.engine === 'claude' && s.form.cc_mode !== 'isolated' && (
-        <Block title={t('Claude 订阅账号')} description={t('网页登录的凭据进不了沙箱。用订阅账号时，在服务器上运行 claude setup-token，把生成的令牌填在这里。用 API Key 的不用填。')}>
+        <Block title={t('Claude 订阅账号')} description={tr('网页登录的凭据进不了沙箱。用订阅账号时，在服务器上运行 {cmd}，把生成的令牌填在这里。用 API Key 的不用填。', { cmd: <Code>{claude || 'claude'} setup-token</Code> })}>
           <SecretField k="cc_oauth_token" label={t('订阅令牌')} placeholder="sk-ant-oat01-…" hint={t('只由 healloop 在转发请求时使用，不会放进容器。')} />
         </Block>
       )}

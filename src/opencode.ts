@@ -6,6 +6,7 @@ import { getSetting } from './db.js'
 import { emitHealth, runLog } from './bus.js'
 import { tail } from './util.js'
 import { toolDetail } from './claude.js'
+import { locate } from './installer.js'
 import { L, lang } from './i18n.js'
 import type { ChatEvent, ChatHooks } from './chat.js'
 import type { AppConfig } from './types.js'
@@ -161,13 +162,21 @@ export async function ensureRunning(): Promise<void> {
     await waitPortFree()
   }
   if (starting) return starting
+  const { bin, managed } = locate('opencode', cfg.bin)
+  if (!bin) {
+    throw new Error(L({
+      zh: '服务器上没有 OpenCode。在「设置 → 编码引擎」里点「安装 OpenCode」就能装好',
+      en: 'OpenCode isn’t installed on this server. Go to Settings → Coding engine and click “Install OpenCode”'
+    }))
+  }
   starting = (async () => {
     currentSig = sig
     procLog = []
     const args = ['serve', '--port', String(cfg.port), '--hostname', '127.0.0.1']
-    const useShell = process.platform === 'win32' && !cfg.bin.toLowerCase().endsWith('.exe')
-    proc = spawn(cfg.bin, args, {
-      env: { ...process.env, OPENCODE_SERVER_PASSWORD: cfg.password, ...env },
+    const useShell = process.platform === 'win32' && !bin.toLowerCase().endsWith('.exe')
+    proc = spawn(useShell ? cfg.bin : bin, args, {
+      // healloop 装的那份由 healloop 更新
+      env: { ...process.env, OPENCODE_SERVER_PASSWORD: cfg.password, ...(managed && { OPENCODE_DISABLE_AUTOUPDATE: '1' }), ...env },
       windowsHide: true,
       shell: useShell,
       stdio: ['ignore', 'pipe', 'pipe']

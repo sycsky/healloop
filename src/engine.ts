@@ -1,20 +1,26 @@
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { getSetting, sandboxOn } from './db.js'
-import { runLog } from './bus.js'
+import { emitHealth, runLog } from './bus.js'
 import { L } from './i18n.js'
 import * as opencode from './opencode.js'
 import * as claude from './claude.js'
+import { installPackage, locate, managedVersion } from './installer.js'
+import { npmError } from './npm.js'
+import { warn } from './term.js'
 import type { ChatHooks } from './chat.js'
 import { SANDBOX_NOTE, SandboxError } from './sandbox.js'
 import type { AppConfig, EngineName, Repo } from './types.js'
 
 let dataRoot = ''
+// 配置里写的可执行文件
+let bins: Record<EngineName, string> = { opencode: 'opencode', claude: 'claude' }
 
 export function initEngines(cfg: AppConfig, dir: string, api: string): void {
   dataRoot = dir
+  bins = { opencode: cfg.opencode.bin, claude: cfg.claude?.bin || process.env.CLAUDE_BIN || 'claude' }
   opencode.initOpencode(cfg.opencode, dir, api, cfg.internalToken)
-  claude.initClaude(cfg.claude?.bin || process.env.CLAUDE_BIN || 'claude', dir, api, cfg.internalToken)
+  claude.initClaude(bins.claude, dir, api, cfg.internalToken)
 }
 
 export function currentEngine(): EngineName {
@@ -33,6 +39,46 @@ export function stopEngines(): void {
 export async function engineStatus(): Promise<{ name: EngineName; running: boolean; port: number; log: string; version?: string; needsLogin?: boolean }> {
   const name = currentEngine()
   return { name, ...(name === 'claude' ? await claude.claudeStatus() : opencode.opencodeStatus()) }
+}
+
+const installs: Record<EngineName, { running: boolean; error: string }> = {
+  opencode: { running: false, error: '' },
+  claude: { running: false, error: '' }
+}
+export const installing = () => installs.opencode.running || installs.claude.running
+
+// 两个引擎各自装没装。managed：在用的是 healloop 装的那份时，它的版本号；path：那份程序在哪
+export function engineInstalls() {
+  const info = (name: EngineName) => {
+    const { bin, managed } = locate(name, bins[name])
+    return { installed: !!bin, managed: managed ? managedVersion(name) : '', path: managed ? bin : '', installing: installs[name].running, error: installs[name].error }
+  }
+  return { opencode: info('opencode'), claude: info('claude') }
+}
+
+// 在后台安装或更新，进度从 engineInstalls 看。已经在装时返回 false。
+// blocked：更新时，下载完准备换上之前再问一次能不能换，返回不能换的原因
+export function startInstall(name: EngineName, blocked: () => string = () => ''): boolean {
+  if (installs[name].running) return false
+  installs[name] = { running: true, error: '' }
+  emitHealth()
+  void (async () => {
+    let error = ''
+    try {
+      await installPackage(name, () => {
+        const reason = blocked()
+        if (reason) throw new Error(reason)
+        if (name === 'opencode') opencode.stopOpencode()
+      })
+      if (name === 'claude') await claude.checkClaude()
+    } catch (e) {
+      error = npmError(e)
+      warn(`安装 ${engineLabel(name)} 失败: ${error}`, `Installing ${engineLabel(name)} failed: ${error}`)
+    }
+    installs[name] = { running: false, error }
+    emitHealth()
+  })()
+  return true
 }
 
 export async function restartEngine(): Promise<void> {

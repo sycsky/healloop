@@ -93,7 +93,6 @@ export default {
   '粘贴授权页上显示的授权码': 'Paste the code from the authorization page',
 
   // ---- 编码引擎
-  '没找到 claude 命令': 'claude command not found',
   '要重新登录': 'Needs sign-in',
   '可用': 'Ready',
   '运行中': 'Running',
@@ -320,8 +319,8 @@ export default {
     'Saving this also turns off "Let the assistant run commands", because the assistant runs outside the sandbox and reads error text that comes from outside. You can turn it back on yourself. Fixes waiting for your answer can\'t be resumed and need to be run again.',
   '每个仓库用什么镜像、怎么装依赖，在「{link}」的配置里填。打开沙箱之前，可以先在那里点「测试环境」试跑一遍。':
     'Set each repository\'s image and install command in its configuration under {link}. Before turning the sandbox on, you can try it there with "Test environment".',
-  '网页登录的凭据进不了沙箱。用订阅账号时，在服务器上运行 claude setup-token，把生成的令牌填在这里。用 API Key 的不用填。':
-    'A web login can\'t be used in the sandbox. If you use a subscription, run claude setup-token on the server and paste the token here. Not needed with an API key.',
+  '网页登录的凭据进不了沙箱。用订阅账号时，在服务器上运行 {cmd}，把生成的令牌填在这里。用 API Key 的不用填。':
+    'A web login can\'t be used in the sandbox. If you use a subscription, run {cmd} on the server and paste the token here. Not needed with an API key.',
   '订阅令牌': 'Subscription token',
   '只由 healloop 在转发请求时使用，不会放进容器。': 'Used only by healloop when it forwards requests. It never goes into the container.',
   '沙箱挡不住什么': 'What the sandbox doesn\'t stop',

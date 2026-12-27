@@ -154,7 +154,7 @@ AI 动业务代码之前，必须先写一个复现测试。healloop 不听它�
 
 ## 一分钟跑起来
 
-**你需要**：Node.js 22.13+、git，以及登录好的 `claude` 或 `opencode` 命令行（也可以只填 API Key）。要自动开 PR，再准备一个代码平台的访问令牌。
+**你需要**：Node.js 22.13+、git，以及 Claude 订阅账号或模型的 API Key。干活的是 Claude Code 或 OpenCode：服务器上装了就直接用，没装的话在控制台里点一下就能装好。要自动开 PR，再准备一个代码平台的访问令牌。
 
 ```bash
 npm install -g healloop

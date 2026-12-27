@@ -154,7 +154,7 @@ The check commands passed. Please review before merging.
 
 ## Up and running in a minute
 
-**You need**: Node.js 22.13+, git, and the `claude` or `opencode` CLI, signed in (or just an API key). To open pull requests automatically, also have an access token for your code host.
+**You need**: Node.js 22.13+, git, and a Claude subscription or a model API key. healloop runs on Claude Code or OpenCode: it uses the one already on your server, and if there is none, you can install it from the console with one click. To open pull requests automatically, also have an access token for your code host.
 
 ```bash
 npm install -g healloop

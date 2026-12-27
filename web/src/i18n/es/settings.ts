@@ -93,7 +93,6 @@ export default {
   '粘贴授权页上显示的授权码': 'Pega el código de la página de autorización',
 
   // ---- 编码引擎
-  '没找到 claude 命令': 'No se encontró el comando claude',
   '要重新登录': 'Sin sesión',
   '可用': 'Listo',
   '运行中': 'En ejecución',
@@ -318,8 +317,8 @@ export default {
     'Al guardar también se desactiva «Permitir que el asistente ejecute comandos», porque el asistente está fuera del sandbox y lee errores que llegan de fuera. Puedes volver a activarlo. Las correcciones que esperan tu respuesta no se pueden reanudar y hay que repetirlas.',
   '每个仓库用什么镜像、怎么装依赖，在「{link}」的配置里填。打开沙箱之前，可以先在那里点「测试环境」试跑一遍。':
     'La imagen y el comando de instalación de cada repositorio se configuran en {link}. Antes de activar el sandbox, puedes probarlo allí con «Probar entorno».',
-  '网页登录的凭据进不了沙箱。用订阅账号时，在服务器上运行 claude setup-token，把生成的令牌填在这里。用 API Key 的不用填。':
-    'El inicio de sesión web no funciona en el sandbox. Si usas una suscripción, ejecuta claude setup-token en el servidor y pega aquí el token. No hace falta con una API Key.',
+  '网页登录的凭据进不了沙箱。用订阅账号时，在服务器上运行 {cmd}，把生成的令牌填在这里。用 API Key 的不用填。':
+    'El inicio de sesión web no funciona en el sandbox. Si usas una suscripción, ejecuta {cmd} en el servidor y pega aquí el token. No hace falta con una API Key.',
   '订阅令牌': 'Token de suscripción',
   '只由 healloop 在转发请求时使用，不会放进容器。': 'Solo lo usa healloop al reenviar las solicitudes. Nunca entra en el contenedor.',
   '沙箱挡不住什么': 'Qué no evita el sandbox',

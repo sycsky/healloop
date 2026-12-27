@@ -14,7 +14,13 @@ export const queryClient = new QueryClient({
   }
 })
 
-export const useHealth = () => useQuery({ queryKey: ['health'], queryFn: () => get<Health>('/api/health'), staleTime: 30_000 })
+export const useHealth = () => useQuery({
+  queryKey: ['health'],
+  queryFn: () => get<Health>('/api/health'),
+  staleTime: 30_000,
+  // 装引擎时盯着进度，装完就停
+  refetchInterval: q => Object.values(q.state.data?.engines ?? {}).some(e => e.installing) ? 3000 : false
+})
 
 export const useStats = () => useQuery({ queryKey: ['stats'], queryFn: () => get<Stats>('/api/stats') })
 

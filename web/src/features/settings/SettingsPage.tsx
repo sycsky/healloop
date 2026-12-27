@@ -12,6 +12,7 @@ import { t, tr } from '@/i18n'
 import { useHealth, useSettings, useUpgrade } from '@/lib/queries'
 import { centerInRow, cn, errorText } from '@/lib/utils'
 import { AccessSection } from './AccessSection'
+import { ENGINE_LABEL, engineProblem } from './EngineInstall'
 import { SettingsCtx, validate, type SettingsForm } from './fields'
 import { SandboxSection } from './SandboxSection'
 import { AboutSection, AssistantSection, DecisionSection, EngineSection, GitSection, LanguageSection, LimitsSection, NotifySection, PipelineSection } from './sections'
@@ -95,9 +96,13 @@ const LIST: SettingsSection[][] = [['engine', 'decision', 'pipeline', 'sandbox',
 function SectionList({ dirtyKeys }: { dirtyKeys: string[] }) {
   const health = useHealth().data
   const upgrade = useUpgrade().data
-  const e = health?.engine
+  const problem = health && engineProblem(health)
   const value: Partial<Record<SettingsSection, ReactNode>> = {
-    engine: e && (e.name !== 'claude' ? 'OpenCode' : !e.running ? <Chip tone="bad">{t('未检测到')}</Chip> : e.needsLogin ? <Chip tone="warn">{t('需要登录')}</Chip> : 'Claude Code'),
+    engine: health && (problem === 'missing' ? <Chip tone="bad">{t('没安装')}</Chip>
+      : problem === 'installing' ? <Chip tone="muted">{t('正在安装…')}</Chip>
+      : problem === 'broken' ? <Chip tone="bad">{t('启动不了')}</Chip>
+      : problem === 'login' ? <Chip tone="warn">{t('需要登录')}</Chip>
+      : ENGINE_LABEL[health.engine.name]),
     decision: health && (health.llmConfigured ? { engine: t('编码引擎'), llm: 'LLM', jev: 'Jev' }[health.decisionProvider] : <Chip tone="warn">{t('未配置')}</Chip>),
     about: upgrade?.available ? <Chip tone="accent">{t('可升级 v{v}', { v: upgrade.latest })}</Chip> : health && `v${health.version}`
   }

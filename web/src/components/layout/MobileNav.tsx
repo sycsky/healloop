@@ -6,6 +6,7 @@ import { useStreamStatus } from '@/lib/live'
 import { cn } from '@/lib/utils'
 import { t } from '@/i18n'
 import { Button } from '@/components/ui/button'
+import { engineProblem } from '@/features/settings/EngineInstall'
 import { Logo } from './Logo'
 import { PrefsMenu } from './PrefsMenu'
 import { useShell } from './shell'
@@ -105,7 +106,7 @@ export function TabBar() {
   const attention = useStats().data?.attention ?? 0
   // 引擎不能用、决策模型没配：电脑上标在侧栏底部，手机上在「设置」上点个红点，进去能看到是哪一节
   const health = useHealth().data
-  const broken = !!health && (!health.llmConfigured || (health.engine.name === 'claude' && (!health.engine.running || !!health.engine.needsLogin)))
+  const broken = !!health && (!health.llmConfigured || !['', 'installing'].includes(engineProblem(health)))
   return (
     <nav aria-label={t('主导航')}
       className="fixed inset-x-0 bottom-0 z-40 translate-y-[calc(100%-var(--tabbar))] border-t border-line bg-sidebar/95 pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] backdrop-blur md:hidden">

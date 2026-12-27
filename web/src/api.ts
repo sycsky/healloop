@@ -135,10 +135,15 @@ export interface TelemetryInfo {
   sample: Record<string, string | number>
 }
 
+export type EngineName = 'opencode' | 'claude'
+// managed：在用的是 healloop 装的那份时，它的版本号，path 是它的位置
+export interface EngineInstallInfo { installed: boolean; managed: string; path: string; installing: boolean; error: string }
+
 export interface Health {
   version: string
   git: string
-  engine: { name: 'opencode' | 'claude'; running: boolean; port: number; log: string; version?: string; needsLogin?: boolean }
+  engine: { name: EngineName; running: boolean; port: number; log: string; version?: string; needsLogin?: boolean }
+  engines: Record<EngineName, EngineInstallInfo>
   decisionProvider: 'engine' | 'llm' | 'jev'
   llmConfigured: boolean
   killSwitch: boolean

@@ -34,7 +34,6 @@ export default {
   '个需处理': 'por atender',
   '返回{name}': 'Volver a {name}',
   '外观、语言和退出登录': 'Apariencia, idioma y cierre de sesión',
-  '未检测到': 'No encontrado',
   '需要登录': 'Sin sesión',
   '可用': 'Listo',
   '编码引擎@@short': 'Motor',

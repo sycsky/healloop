@@ -1,12 +1,13 @@
 import { spawn, type ChildProcess, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { delimiter, dirname, join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { getSetting } from './db.js'
 import type { Upstream } from './gateway.js'
 import { L, lang } from './i18n.js'
+import { locate } from './installer.js'
 import { bus, emitHealth } from './bus.js'
 import type { ChatEvent } from './chat.js'
 import { BIN, dropBox, GATEWAY_URL, isElf, launch, SandboxError, SESSION, sessionDir, type Box } from './sandbox.js'
@@ -51,23 +52,26 @@ export function initClaude(bin: string, dir: string, api: string, token: string)
 
 // Windows 上 npm 安装的是 claude.cmd，经 cmd.exe 启动会破坏参数引号，这里直接定位 claude.exe
 function resolveBin(): string {
-  if (process.platform !== 'win32' || /[\\/]/.test(configuredBin) || configuredBin.toLowerCase().endsWith('.exe')) {
-    return configuredBin
-  }
-  for (const dir of (process.env.PATH ?? '').split(delimiter).filter(Boolean)) {
-    const exe = join(dir, `${configuredBin}.exe`)
+  const { bin } = locate('claude', configuredBin)
+  if (process.platform === 'win32' && /\.(cmd|bat)$/i.test(bin)) {
+    const exe = join(dirname(bin), 'node_modules', '@anthropic-ai', 'claude-code', 'bin', 'claude.exe')
     if (existsSync(exe)) return exe
-    const npmExe = join(dir, 'node_modules', '@anthropic-ai', 'claude-code', 'bin', 'claude.exe')
-    if (existsSync(join(dir, `${configuredBin}.cmd`)) && existsSync(npmExe)) return npmExe
   }
-  return configuredBin
+  return bin || configuredBin
 }
+
+const NOT_INSTALLED = () => L({
+  zh: '服务器上没有 Claude Code。在「设置 → 编码引擎」里点「安装 Claude Code」就能装好',
+  en: 'Claude Code isn’t installed on this server. Go to Settings → Coding engine and click “Install Claude Code”'
+})
 
 function childEnv(): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...process.env }
   // 本服务若是从某个 Claude Code 会话里启动的，不让子进程继承该会话的标记
   delete env.CLAUDECODE
   delete env.CLAUDE_CODE_ENTRYPOINT
+  // healloop 装的那份由 healloop 更新
+  if (locate('claude', configuredBin).managed) env.DISABLE_AUTOUPDATER = '1'
   if (getSetting('cc_mode') === 'isolated') {
     const configDir = join(dataRoot, 'cc-data')
     mkdirSync(configDir, { recursive: true })
@@ -137,18 +141,20 @@ export function sandboxModel(): { upstream: Upstream; env: Record<string, string
   if (bearer) return via({ authorization: `Bearer ${bearer}` }, { ANTHROPIC_AUTH_TOKEN: 'healloop-sandbox' })
   if (apiKey) return via({ 'x-api-key': apiKey }, { ANTHROPIC_API_KEY: 'sk-ant-healloop-sandbox' })
   if (oauth) return via({ authorization: `Bearer ${oauth}` }, { CLAUDE_CODE_OAUTH_TOKEN: 'sk-ant-oat01-healloop-sandbox' })
+  // healloop 装的那份不在 PATH 里，要写全路径
+  const { bin, managed } = locate('claude', configuredBin)
+  const cli = managed ? bin : 'claude'
   throw new SandboxError(L({
-    zh: '网页登录的 Claude 凭据进不了沙箱。请在服务器上运行 claude setup-token，把生成的令牌填到设置的「沙箱」里；或者改用 API Key',
-    en: 'A Claude web login can’t be used in the sandbox. Run claude setup-token on the server and paste the token into Settings → Sandbox, or use an API key instead'
+    zh: `网页登录的 Claude 凭据进不了沙箱。请在服务器上运行 ${cli} setup-token，把生成的令牌填到设置的「沙箱」里；或者改用 API Key`,
+    en: `A Claude web login can’t be used in the sandbox. Run ${cli} setup-token on the server and paste the token into Settings → Sandbox, or use an API key instead`
   }))
 }
 
 // 挂进容器的 claude 必须是原生的 Linux 可执行文件
 export function sandboxBin(): string {
-  const bin = resolveBin()
-  const path = bin.includes('/') ? bin : (process.env.PATH ?? '').split(delimiter).filter(Boolean).map(d => join(d, bin)).find(p => existsSync(p))
-  const real = path && existsSync(path) ? realpathSync(path) : ''
-  if (!real) throw new SandboxError(L({ zh: `没有找到 Claude Code（${bin}）`, en: `Claude Code wasn’t found (${bin})` }))
+  const { bin } = locate('claude', configuredBin)
+  if (!bin) throw new SandboxError(NOT_INSTALLED())
+  const real = realpathSync(bin)
   if (!isElf(real)) {
     throw new SandboxError(L({
       zh: '沙箱需要原生安装的 Claude Code，这台服务器上装的是旧的 npm 脚本版。请升级 Claude Code',
@@ -304,6 +310,10 @@ export async function runClaude(opts: {
     box = await launchClaude(args, sid, opts, opts.box).catch(async e => { await dropBox('', orphan); throw e })
   }
 
+  if (!box && !locate('claude', configuredBin).bin) {
+    lastError = NOT_INSTALLED()
+    throw new Error(lastError)
+  }
   const run = new Promise<ClaudeResult>((resolve, reject) => {
     const child = box?.child ?? spawn(resolveBin(), args, {
       cwd: opts.cwd,
@@ -437,6 +447,12 @@ export async function runClaude(opts: {
 }
 
 export async function checkClaude(): Promise<boolean> {
+  if (!locate('claude', configuredBin).bin) {
+    version = ''
+    auth = null
+    lastError = NOT_INSTALLED()
+    return false
+  }
   try {
     const { stdout } = await exec(resolveBin(), ['--version'], { timeout: 15_000, env: childEnv() })
     version = stdout.trim()

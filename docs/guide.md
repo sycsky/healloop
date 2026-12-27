@@ -196,6 +196,10 @@ PR 合并后需要让事件关闭，复发时才能新建：配置[合并 Webhoo
 
 支持 [OpenCode](https://opencode.ai) 或 [Claude Code](https://claude.com/claude-code)，可复用本机登录，也可单独配置 API Key。
 
+服务器上装了就直接用装好的。没装的话，在概览或「设置 → 编码引擎」点「安装」，healloop 会从 npm 下载一份，放在数据目录的 `engines/` 里：不需要管理员权限，也不影响系统里的其他版本。Claude Code 约占 310 MB，OpenCode 约 410 MB。
+
+healloop 装的这份不会自己更新，要更新就在「设置 → 编码引擎」点「更新到最新版」。之后你自己在服务器上装了，healloop 会改用你装的那份。
+
 默认直接在服务器上运行。用 Claude Code 时，可以改成在 [Docker 沙箱](#docker-沙箱)里运行。
 
 ### 护栏
@@ -368,7 +372,7 @@ WantedBy=multi-user.target
 
 - `User` 换成运行 healloop 的用户，编码引擎要在这个用户下登录。
 - `ExecStart` 换成 `which healloop` 打印的路径。
-- `PATH` 要包含 `node`、`git` 和 `claude` / `opencode` 所在的目录，用 `which` 查。用 nvm 装的 Node.js 不在默认路径里，容易漏。
+- `PATH` 要包含 `node` 和 `git` 所在的目录；`claude` / `opencode` 是你自己装的，也要包含它们的目录，用 `which` 查。用 nvm 装的 Node.js 不在默认路径里，容易漏。
 
 ```bash
 sudo systemctl daemon-reload
@@ -467,7 +471,7 @@ USER node
 2. 在仓库配置的「沙箱」一栏填好镜像和装依赖的命令，点「测试环境」试跑。它只装依赖、跑验证命令，不调用模型。
 3. 在「设置 → 沙箱」打开「在沙箱里修复」。有问题没解决时打不开，页面会写明原因。有事件正在处理时不能切换。
 
-用 Claude 订阅账号的，还要在服务器上运行 `claude setup-token`，把生成的令牌填进「订阅令牌」，网页登录的凭据进不了沙箱。用 API Key 的不用填。
+用 Claude 订阅账号的，还要在服务器上运行 `claude setup-token`，把生成的令牌填进「订阅令牌」，网页登录的凭据进不了沙箱。Claude Code 是 healloop 装的，命令要写全路径，页面上会直接给出。用 API Key 的不用填。
 
 打开时「允许 AI 助手执行命令」会一起关掉：助手不在沙箱里，又会读到外面来的报错内容。需要的话可以再手动打开。
 

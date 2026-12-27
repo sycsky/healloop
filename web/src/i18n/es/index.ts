@@ -5,6 +5,7 @@ import access from './access'
 import assistant from './assistant'
 import common from './common'
 import core from './core'
+import engine from './engine'
 import incidents from './incidents'
 import layout from './layout'
 import overview from './overview'
@@ -18,6 +19,7 @@ export const messages: Messages = {
   ...access,
   ...common,
   ...core,
+  ...engine,
   ...layout,
   ...overview,
   ...incidents,

@@ -196,6 +196,10 @@ Triage also looks at earlier incidents for the same repository and excludes dupl
 
 [OpenCode](https://opencode.ai) or [Claude Code](https://claude.com/claude-code), using your local login or a separate API key.
 
+If one is already installed on the server, healloop uses it. If not, click **Install** on the Overview page or under Settings → Coding engine. healloop downloads a copy from npm into `engines/` in its data directory, so it needs no admin rights and doesn't affect other versions on the system. Claude Code takes about 310 MB, OpenCode about 410 MB.
+
+A copy installed by healloop doesn't update itself. To update it, click **Update to latest** under Settings → Coding engine. If you later install the engine on the server yourself, healloop switches to yours.
+
 The engine runs directly on the server by default. With Claude Code, you can run it in a [Docker sandbox](#docker-sandbox) instead.
 
 ### Guardrails
@@ -368,7 +372,7 @@ WantedBy=multi-user.target
 
 - Set `User` to the user that runs healloop. The coding engine must be signed in as that user.
 - Set `ExecStart` to the path printed by `which healloop`.
-- `PATH` must include the directories of `node`, `git` and `claude` / `opencode`; find them with `which`. Node.js installed with nvm is not on the default path, which is easy to miss.
+- `PATH` must include the directories of `node` and `git`, and of `claude` / `opencode` if you installed them yourself; find them with `which`. Node.js installed with nvm is not on the default path, which is easy to miss.
 
 ```bash
 sudo systemctl daemon-reload
@@ -467,7 +471,7 @@ In steps that only look at code, such as triage, review and learning conventions
 2. In the repository's settings, fill in the image and install command under **Sandbox**, then click **Test environment**. It only installs dependencies and runs the check commands; no model is called.
 3. Turn on **Fix in the sandbox** under Settings → Sandbox. If something still has to be solved, it stays off and the page tells you why. You can't switch it while incidents are being processed.
 
-With a Claude subscription, also run `claude setup-token` on the server and paste the token into **Subscription token**, because the browser sign-in can't be used inside the sandbox. You don't need this with an API key.
+With a Claude subscription, also run `claude setup-token` on the server and paste the token into **Subscription token**, because the browser sign-in can't be used inside the sandbox. If healloop installed Claude Code, the command needs its full path, which the page shows. You don't need this with an API key.
 
 Turning the sandbox on also turns off **Let the assistant run commands**: the assistant is outside the sandbox and reads error reports that come from outside. You can turn it back on yourself.
 

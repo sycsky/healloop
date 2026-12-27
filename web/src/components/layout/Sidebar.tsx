@@ -4,6 +4,7 @@ import { GitBranch, Inbox, Info, LayoutDashboard, LogOut, Plug, Settings2 } from
 import { useHealth, useStats, useUpgrade } from '@/lib/queries'
 import { cn } from '@/lib/utils'
 import { t } from '@/i18n'
+import { ENGINE_LABEL, engineProblem } from '@/features/settings/EngineInstall'
 import type { SettingsSection } from '@/features/settings/SettingsPage'
 import { Logo } from './Logo'
 import { logout, PrefsMenu } from './PrefsMenu'
@@ -51,11 +52,15 @@ export function Sidebar() {
   const attention = stats?.attention ?? 0
 
   const engine = health?.engine
-  const engineName = engine?.name === 'claude' ? 'Claude Code' : 'OpenCode'
+  const engineName = ENGINE_LABEL[engine?.name ?? 'opencode']
+  const problem = health && engineProblem(health)
   const engineState: [Parameters<typeof StatusRow>[0]['ok'], string] = !engine ? ['muted', t('检测中')]
-    : engine.name === 'claude'
-      ? (!engine.running ? ['bad', t('未检测到')] : engine.needsLogin ? ['warn', t('需要登录')] : ['ok', t('可用')])
-      : (engine.running ? ['ok', t('运行中')] : ['muted', t('首次修复时启动')])
+    : problem === 'missing' ? ['bad', t('没安装')]
+    : problem === 'installing' ? ['muted', t('正在安装…')]
+    : problem === 'broken' ? ['bad', t('启动不了')]
+    : problem === 'login' ? ['warn', t('需要登录')]
+    : engine.name === 'claude' ? ['ok', t('可用')]
+    : engine.running ? ['ok', t('运行中')] : ['muted', t('首次修复时启动')]
   const decision = { engine: t('编码引擎@@short'), llm: 'LLM', jev: 'Jev' }[health?.decisionProvider ?? 'engine']
 
   return (

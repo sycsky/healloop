@@ -10,6 +10,10 @@ export default {
   '当前密码不对': 'La contraseña actual no es correcta',
   '新密码和现在的一样': 'La contraseña nueva es igual a la actual',
   '只能由用户自己操作': 'Esto solo puede hacerlo una persona',
+  '服务器上已经装了，healloop 直接用它': 'Ya está instalado en este servidor; healloop usa esa copia',
+  '正在安装': 'Ya se está instalando',
+  '编码引擎正在安装，请等它完成': 'Se está instalando el motor de código. Espera a que termine.',
+  '正在升级 healloop，请等它完成': 'healloop se está actualizando. Espera a que termine.',
   '当前状态不可修复或未绑定仓库': 'Este incidente no se puede corregir en su estado actual o no tiene repositorio',
   '当前状态不可跳过': 'Este incidente no se puede omitir en su estado actual',
   '没有可以重新推送的提交，请重新修复': 'No hay ningún commit que volver a subir. Corrige el incidente de nuevo.',
@@ -178,8 +182,6 @@ export default {
     'El sandbox necesita la versión nativa de Claude Code, pero este servidor tiene la antigua versión de script de npm. Actualiza Claude Code.',
   'Claude Code 还没有填 API Key，沙箱里无法调用模型': 'Claude Code aún no tiene API Key, así que el sandbox no puede llamar al modelo',
   '沙箱暂不支持通过 Bedrock、Vertex 或 Foundry 调用 Claude': 'El sandbox aún no permite usar Claude a través de Bedrock, Vertex o Foundry',
-  '网页登录的 Claude 凭据进不了沙箱。请在服务器上运行 claude setup-token，把生成的令牌填到设置的「沙箱」里；或者改用 API Key':
-    'El inicio de sesión web de Claude no funciona en el sandbox. Ejecuta claude setup-token en el servidor y pega el token en Ajustes → Sandbox, o usa una API Key.',
   'healloop 正以 root 身份运行，容器里的程序也会是 root。建议换成普通用户运行':
     'healloop se ejecuta como root, así que los programas del contenedor también. Es más seguro usar un usuario normal.',
   '这次修复的 AI 会话记录已经不在了，没法接着改，请重新修复': 'La sesión de IA de esta corrección ya no existe y no se puede continuar. Vuelve a ejecutar la corrección.',
@@ -190,6 +192,8 @@ export default {
 
 // 带变量的后端文字：按整句匹配，正则和 ../en/server.ts 一致
 export const patterns: Pattern[] = [
+  [/^网页登录的 Claude 凭据进不了沙箱。请在服务器上运行 (\S+) setup-token，把生成的令牌填到设置的「沙箱」里；或者改用 API Key$/, (m) => `El inicio de sesión web de Claude no funciona en el sandbox. Ejecuta ${m[1]} setup-token en el servidor y pega el token en Ajustes → Sandbox, o usa una API Key.`],
+  [/^服务器上没有 (Claude Code|OpenCode)。在「设置 → 编码引擎」里点「安装 \1」就能装好$/, (m) => `${m[1]} no está instalado en este servidor. Ve a Ajustes → Motor de código y pulsa «Instalar ${m[1]}».`],
   [/^尝试次数过多，请 (\d+) 分钟后再试$/, (m) => `Demasiados intentos. Vuelve a intentarlo en ${m[1]} minuto${m[1] === '1' ? '' : 's'}.`],
   [/^密码至少 (\d+) 位$/, (m) => `La contraseña debe tener al menos ${m[1]} caracteres`],
   [/^(飞书|钉钉|企业微信|Slack|Discord) 返回错误: ([\s\S]*)$/, (m) => `${CHANNEL[m[1]] ?? m[1]} devolvió un error: ${m[2]}`],

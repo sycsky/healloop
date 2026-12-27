@@ -11,6 +11,10 @@ export default {
   '当前密码不对': 'The current password is wrong',
   '新密码和现在的一样': 'The new password is the same as the current one',
   '只能由用户自己操作': 'Only a person can do this',
+  '服务器上已经装了，healloop 直接用它': 'healloop just uses the one already installed on this server',
+  '正在安装': 'Already installing',
+  '编码引擎正在安装，请等它完成': 'The coding engine is being installed. Wait for it to finish.',
+  '正在升级 healloop，请等它完成': 'healloop is being upgraded. Wait for it to finish.',
   '当前状态不可修复或未绑定仓库': 'This incident can’t be fixed in its current state, or it has no repository',
   '当前状态不可跳过': 'This incident can’t be skipped in its current state',
   '没有可以重新推送的提交，请重新修复': 'There’s no commit to push again. Fix it again instead.',
@@ -179,8 +183,6 @@ export default {
     'The sandbox needs the native build of Claude Code, but this server has the older npm script version. Please upgrade Claude Code.',
   'Claude Code 还没有填 API Key，沙箱里无法调用模型': 'Claude Code has no API key yet, so the sandbox can’t call the model',
   '沙箱暂不支持通过 Bedrock、Vertex 或 Foundry 调用 Claude': 'The sandbox doesn’t support calling Claude through Bedrock, Vertex or Foundry yet',
-  '网页登录的 Claude 凭据进不了沙箱。请在服务器上运行 claude setup-token，把生成的令牌填到设置的「沙箱」里；或者改用 API Key':
-    'A Claude web login can’t be used in the sandbox. Run claude setup-token on the server and paste the token into Settings → Sandbox, or use an API key instead.',
   'healloop 正以 root 身份运行，容器里的程序也会是 root。建议换成普通用户运行':
     'healloop is running as root, so programs in the container run as root too. Running it as a regular user is safer.',
   '这次修复的 AI 会话记录已经不在了，没法接着改，请重新修复': 'The AI session of this fix is gone, so it can’t be continued. Run the fix again.',
@@ -190,6 +192,8 @@ export default {
 
 // 带变量的后端文字：按整句匹配，括号里的部分原样带进英文
 export const patterns: Pattern[] = [
+  [/^网页登录的 Claude 凭据进不了沙箱。请在服务器上运行 (\S+) setup-token，把生成的令牌填到设置的「沙箱」里；或者改用 API Key$/, (m) => `A Claude web login can’t be used in the sandbox. Run ${m[1]} setup-token on the server and paste the token into Settings → Sandbox, or use an API key instead.`],
+  [/^服务器上没有 (Claude Code|OpenCode)。在「设置 → 编码引擎」里点「安装 \1」就能装好$/, (m) => `${m[1]} isn’t installed on this server. Go to Settings → Coding engine and click “Install ${m[1]}”`],
   [/^尝试次数过多，请 (\d+) 分钟后再试$/, (m) => `Too many attempts. Try again in ${m[1]} minute${m[1] === '1' ? '' : 's'}.`],
   [/^密码至少 (\d+) 位$/, (m) => `Use at least ${m[1]} characters`],
   [/^(飞书|钉钉|企业微信|Slack|Discord) 返回错误: ([\s\S]*)$/, (m) => `${CHANNEL[m[1]] ?? m[1]} returned an error: ${m[2]}`],

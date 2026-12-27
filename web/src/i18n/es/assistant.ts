@@ -15,7 +15,6 @@ export default {
   '给 {repo} 仓库加个查生产日志的技能，地址从环境变量 LOG_URL 读': 'Añade al repositorio {repo} una habilidad que consulte los logs de producción y lea la dirección de la variable de entorno LOG_URL',
 
   'Claude Code 要重新登录，AI 助手和修复都用不了。': 'Claude Code necesita que vuelvas a iniciar sesión. Hasta entonces no funcionarán ni el asistente ni las correcciones.',
-  '没找到 claude 命令，AI 助手和修复都用不了。': 'No se encontró el comando claude. Hasta que se instale no funcionarán ni el asistente ni las correcciones.',
   '发送失败': 'No se pudo enviar',
   '删除失败': 'No se pudo eliminar',
   '新会话': 'Nueva conversación',

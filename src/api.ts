@@ -16,12 +16,12 @@ import {
 } from './db.js'
 import { authMiddleware, changePassword, INSTANCE_ID, INTERNAL_ENV, login, loginLockedMinutes, logout, recordLoginFailure, setup, signOutOthers } from './auth.js'
 import { inContainer, VERSION } from './config.js'
-import { startUpgrade, upgradeInfo } from './upgrade.js'
+import { inProgress, startUpgrade, upgradeInfo, upgrading } from './upgrade.js'
 import { bus, emitIncident, runLogBuffer } from './bus.js'
 import { fingerprint, now, uid } from './util.js'
 import { checkTicketMapping, ISSUE_DEFAULTS, lastRequest, noteRequest, parseSource, rejectNote, SOURCE_KINDS, verifySource, type LogItem } from './sources.js'
 import { gitVersion } from './git.js'
-import { engineStatus, restartEngine, testEngine } from './engine.js'
+import { engineInstalls, engineStatus, restartEngine, startInstall, testEngine } from './engine.js'
 import { cancelClaudeLogin, checkClaudeAuth, claudeAuthInfo, startClaudeLogin, submitClaudeLoginCode } from './claude.js'
 import { isChatRunning, startChat, stopChat } from './chat.js'
 import { callTool, decideAction, initAssistant, toolList } from './assistant.js'
@@ -131,6 +131,7 @@ export function createApp(cfg: AppConfig): Hono {
       version: VERSION,
       git: await gitVersion(),
       engine: await engineStatus(),
+      engines: engineInstalls(),
       decisionProvider: decisionProvider(),
       llmConfigured: decisionConfigured(),
       killSwitch: getSetting('kill_switch') === '1'
@@ -445,6 +446,19 @@ export function createApp(cfg: AppConfig): Hono {
     } catch (e) {
       return c.json({ error: e instanceof Error ? e.message : String(e) }, 500)
     }
+  })
+  // 服务器上没有引擎时由 healloop 安装；装过的再调一次就是更新到最新版
+  app.post('/api/engine/install', async c => {
+    if (c.env === INTERNAL_ENV) return c.json({ error: '只能由用户自己操作' }, 403)
+    const b = await c.req.json().catch(() => ({})) as { engine?: unknown }
+    if (b.engine !== 'claude' && b.engine !== 'opencode') return c.json({ error: 'engine 必填' }, 400)
+    const now = engineInstalls()[b.engine]
+    if (now.installed && !now.managed) return c.json({ error: '服务器上已经装了，healloop 直接用它' }, 409)
+    // 更新会换掉正在用的程序；升级 healloop 会重启，装到一半会断
+    const blocked = () => now.managed ? inProgress() : ''
+    const reason = upgrading() ? '正在升级 healloop，请等它完成' : blocked()
+    if (reason) return c.json({ error: reason }, 409)
+    return startInstall(b.engine, blocked) ? c.json({ ok: true }) : c.json({ error: '正在安装' }, 409)
   })
   app.post('/api/engine/test', async c => {
     return c.json(await testEngine())

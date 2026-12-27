@@ -5,15 +5,26 @@ import { useHealth, useRepos, useSelftest, useSources, useStartSelftest } from '
 import { cn } from '@/lib/utils'
 import { t, tServer } from '@/i18n'
 import { Button } from '@/components/ui/button'
+import { ENGINE_LABEL, engineProblem, InstallButton } from '@/features/settings/EngineInstall'
 import type { SettingsSection } from '@/features/settings/SettingsPage'
 
 type StepKey = 'engine' | 'decision' | 'repo' | 'source' | 'selftest'
 interface Step { key: StepKey; label: string; done: boolean; hint: string; to?: '/settings' | '/repos' | '/sources/new'; section?: SettingsSection; action: string }
 
 function engineHint(h: Health): string {
-  if (h.engine.name !== 'claude') return ''
-  if (!h.engine.running) return t('没检测到 claude 命令：先在服务器上安装 Claude Code，或在设置里改用 OpenCode。')
-  return t('Claude Code 还没登录：在下面「系统」里点登录。')
+  const name = ENGINE_LABEL[h.engine.name]
+  switch (engineProblem(h)) {
+    case '': return ''
+    case 'login': return t('Claude Code 还没登录：在下面「系统」里点登录。')
+    case 'broken': return t('{name} 启动不了，在设置里点「测试连接」看原因。', { name })
+    case 'installing': return t('正在安装 {name}，装好后会自动显示下一步。', { name })
+  }
+  const { error } = h.engines[h.engine.name]
+  if (error) return t('安装失败：{error}', { error })
+  const other = h.engine.name === 'claude' ? 'opencode' : 'claude'
+  return h.engines[other].installed
+    ? t('服务器上没有 {name}，点一下就能装好。已经有 {other} 了，也可以在设置里改用它。', { name, other: ENGINE_LABEL[other] })
+    : t('服务器上没有 {name}，点一下就能装好。想用 {other}，先在设置里改。', { name, other: ENGINE_LABEL[other] })
 }
 
 export function useSetupSteps(): { steps: Step[]; loading: boolean; selftest: Selftest | null | undefined } {
@@ -22,13 +33,11 @@ export function useSetupSteps(): { steps: Step[]; loading: boolean; selftest: Se
   const sources = useSources().data
   const selftest = useSelftest().data
   if (!health || !repos || !sources) return { steps: [], loading: true, selftest }
-  // OpenCode 在第一次修复时自动拉起，装没装好由链路自检来验证
-  const engineOk = health.engine.name === 'claude' ? health.engine.running && !health.engine.needsLogin : true
   return {
     loading: false,
     selftest,
     steps: [
-      { key: 'engine', label: t('编码引擎'), done: engineOk, hint: engineHint(health), to: '/settings', section: 'engine', action: t('去设置') },
+      { key: 'engine', label: t('编码引擎'), done: !engineProblem(health), hint: engineHint(health), to: '/settings', section: 'engine', action: t('去设置') },
       { key: 'decision', label: t('决策模型'), done: health.llmConfigured, hint: t('配置决策模型，AI 才能自己判断要不要修；没配置时事件都会转人工。'), to: '/settings', section: 'decision', action: t('去设置') },
       { key: 'repo', label: t('仓库@@one'), done: repos.some(r => r.id !== SELFTEST_REPO_ID), hint: t('添加要自动修复的仓库，填好验证命令。'), to: '/repos', action: t('添加仓库') },
       { key: 'source', label: t('日志源@@one'), done: sources.length > 0, hint: t('创建日志源，把接入地址填到 Sentry、Alertmanager 或你的服务里。'), to: '/sources/new', action: t('接入日志源') },
@@ -63,6 +72,7 @@ export function SelftestSteps({ test }: { test: Selftest }) {
 
 export function Onboarding() {
   const { steps, loading, selftest } = useSetupSteps()
+  const health = useHealth().data
   const start = useStartSelftest()
   if (loading) return null
   const done = steps.filter(s => s.done).length
@@ -70,6 +80,7 @@ export function Onboarding() {
   // 全部就绪就收起；自检进行中也要显示进度
   if (done === steps.length && !running) return null
   const next = steps.find(s => !s.done)
+  const install = next?.key === 'engine' && health && ['missing', 'installing'].includes(engineProblem(health)) ? health.engine.name : null
   const showSteps = !!selftest && (running || selftest.ok === false)
 
   return (
@@ -93,6 +104,7 @@ export function Onboarding() {
           ? <Button variant="primary" disabled={running || start.isPending} onClick={() => start.mutate()}>
               {running ? <LoaderCircle className="motion-safe:animate-spin" /> : <Play />}{running ? t('自检中…') : selftest ? t('重新自检') : next.action}
             </Button>
+          : install ? <InstallButton engine={install} />
           : next.to && <Button asChild variant="primary"><Link to={next.to} search={next.to === '/settings' ? { section: next.section } : undefined}>{next.action}</Link></Button>)}
       </div>
       {showSteps && (

@@ -6,7 +6,8 @@ import { anyChatRunning } from './chat.js'
 import { restartArgs } from './cli.js'
 import { dataDir, inContainer, VERSION } from './config.js'
 import { listIncidents } from './db.js'
-import { stopEngines } from './engine.js'
+import { installing, stopEngines } from './engine.js'
+import { npm, npmCli, npmError } from './npm.js'
 import { getSelftest } from './selftest.js'
 import { say, warn } from './term.js'
 import { exec, tail } from './util.js'
@@ -104,15 +105,6 @@ export async function detectRuntime(): Promise<Runtime> {
   return yes('直接运行', 'respawn')
 }
 
-async function npm(args: string[], timeout: number): Promise<string> {
-  // 守护进程的 PATH 里未必有 npm，优先用和当前 node 配套的那份
-  const cli = npmCli()
-  const r = cli
-    ? await exec(process.execPath, [cli, ...args], { timeout })
-    : await exec('npm', args, { timeout })
-  return r.stdout.trim()
-}
-
 let latest = { version: '', at: 0 }
 
 // 走 npm view，沿用服务器上配置的镜像源
@@ -137,7 +129,8 @@ export async function upgradeInfo(force = false) {
   return { current: VERSION, latest: version, available: !!version && newer(version, VERSION), ...runtime, ...state }
 }
 
-function busy(): string {
+// 有没有活在干，没有就是空。换掉正在用的程序前要先看它
+export function inProgress(): string {
   if (getSelftest()?.running) return '链路自检正在进行'
   if (anyChatRunning()) return 'AI 助手正在回复，请等它完成或先停止'
   const active = ['triaging', ...ACTIVE_STATUSES].some(s => listIncidents(s, 1).length)
@@ -171,11 +164,6 @@ const wait = setInterval(() => {
 }, 300)
 `
 
-function npmCli(): string | undefined {
-  const bin = dirname(process.execPath)
-  return [join(bin, 'node_modules/npm/bin/npm-cli.js'), join(bin, '../lib/node_modules/npm/bin/npm-cli.js')].find(p => existsSync(p))
-}
-
 function restart(kind: Restart, prefix: string, previous: string): void {
   stopEngines()
   if (kind === 'respawn') {
@@ -196,7 +184,7 @@ export async function startUpgrade(): Promise<{ ok: boolean; error?: string }> {
   if (!info.restart) return { ok: false, error: info.reason }
   if (!info.available) return { ok: false, error: info.latest ? '已经是最新版本' : '查询不到最新版本，请检查服务器能否访问 npm' }
   if (!/^\d+\.\d+\.\d+$/.test(info.latest)) return { ok: false, error: `版本号异常: ${info.latest}` }
-  const blocked = busy()
+  const blocked = installing() ? '编码引擎正在安装，请等它完成' : inProgress()
   if (blocked) return { ok: false, error: blocked }
 
   // 置位后流水线不再领取新事件
@@ -212,11 +200,8 @@ export async function startUpgrade(): Promise<{ ok: boolean; error?: string }> {
       if (stdout.trim() !== target) throw new Error(`新版本自检输出异常: ${tail(stdout, 200)}`)
       say(`已安装 ${target}，正在重启`, `Installed ${target}, restarting`)
       restart(kind, prefix, VERSION)
-    } catch (e: any) {
-      // 优先挑出报错行，否则只能看到一截堆栈
-      const output = String(e?.stderr || e?.message || e)
-      const errors = output.split('\n').filter(l => /^(\w*Error\b|npm (error|ERR!))/.test(l.trim()))
-      const message = errors.length ? errors.slice(0, 6).join('\n').slice(0, 600) : tail(output, 600)
+    } catch (e) {
+      const message = npmError(e)
       await install(prefix, VERSION).catch(() => {})
       warn(`升级到 ${target} 失败: ${message}`, `Upgrade to ${target} failed: ${message}`)
       state = { running: false, error: `升级到 ${target} 失败，仍运行 ${VERSION}：${message}` }

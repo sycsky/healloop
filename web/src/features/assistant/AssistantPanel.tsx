@@ -6,6 +6,7 @@ import { del, post } from '@/api'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/menu'
 import { t } from '@/i18n'
+import { ENGINE_LABEL, engineProblem } from '@/features/settings/EngineInstall'
 import { useChatSession, useChatSessions, useHealth, useRepos } from '@/lib/queries'
 import { relativeTime } from '@/lib/time'
 import { cn, errorText, isTouch } from '@/lib/utils'
@@ -30,13 +31,18 @@ function suggestions(ctx: PageContext | null, firstRepo: string): string[] {
 
 // 编码引擎没准备好时助手也用不了：和修复用的是同一个引擎
 function EngineWarning() {
-  const e = useHealth().data?.engine
-  if (!e || e.name !== 'claude' || (e.running && !e.needsLogin)) return null
+  const health = useHealth().data
+  const problem = health && engineProblem(health)
+  if (!problem) return null
+  const name = ENGINE_LABEL[health.engine.name]
   return (
     <div className="mx-4 mt-3 flex gap-2.5 rounded-lg border border-warn/30 bg-warn/[0.06] px-3 py-2.5 text-xs leading-relaxed text-warn-fg">
       <AlertTriangle className="mt-px size-3.5 shrink-0" />
       <div>
-        {e.running ? t('Claude Code 要重新登录，AI 助手和修复都用不了。') : t('没找到 claude 命令，AI 助手和修复都用不了。')}
+        {problem === 'login' ? t('Claude Code 要重新登录，AI 助手和修复都用不了。')
+          : problem === 'installing' ? t('正在安装 {name}，装好后 AI 助手和修复就能用。', { name })
+          : problem === 'missing' ? t('服务器上没有 {name}，AI 助手和修复都用不了。', { name })
+          : t('{name} 启动不了，AI 助手和修复都用不了。', { name })}
         <Link to="/settings" search={{ section: 'engine' }} className="ml-1 text-warn-fg underline">{t('去设置')}</Link>
       </div>
     </div>
