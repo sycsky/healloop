@@ -64,17 +64,18 @@ export default {
 
   // 匿名使用统计
   '匿名使用统计': 'Anonymous usage statistics',
-  '愿意分享匿名使用统计吗？': 'Share anonymous usage statistics?',
-  '每天最多发一次，只有版本、系统、安装方式、自检结果和用量区间，不含代码、日志、报错内容和仓库信息。你同意之前不会发，以后可以在「设置 → 版本」里改。':
-    'Sent at most once a day: version, operating system, install method, self-test result and usage ranges. Never code, logs, error contents or repository details. Nothing is sent until you agree, and you can change this in Settings → Version.',
-  '同意': 'Agree',
-  '不同意': 'Decline',
+  '匿名使用统计默认开启': 'Anonymous usage statistics are on by default',
+  '每天最多发一次，只有版本、系统、安装方式、自检结果和用量区间，不含代码、日志、报错内容和仓库信息。从你第一次看到这条提示算起，满 24 小时才会开始发，在那之前关掉就什么都不会发。以后可以在「设置 → 版本」里改。':
+    'Sent at most once a day: version, operating system, install method, self-test result and usage ranges. Never code, logs, error contents or repository details. Nothing goes out until 24 hours after you first see this notice; turn it off before then and nothing is ever sent. You can change this later in Settings → Version.',
+  '知道了': 'Got it',
+  '关闭统计': 'Turn off',
   '看看会发什么': 'See what would be sent',
-  'id 在同意后随机生成，和你的机器、账号无关，关闭后删除。服务器不保存 IP。':
-    'The id is random, created when you agree and deleted when you turn this off. It isn’t tied to your machine or account. The server doesn’t store IP addresses.',
+  'id 随机生成，和你的机器、账号无关，关闭后删除。统计不保存 IP，托管商 Cloudflare 会短期保留请求记录，见{link}。':
+    'The id is random, isn’t tied to your machine or account, and is deleted when you turn this off. The statistics don’t store IP addresses. Our host, Cloudflare, keeps request records for a short time; see {link}.',
+  '隐私说明': 'Privacy',
   '每天最多发一次到 healloop.dev，帮我们了解有多少人在用、用的是哪些版本。不含代码、日志、报错内容和仓库信息。':
     'Sent to healloop.dev at most once a day, to show us how many people use healloop and which versions they run. Never includes code, logs, error contents or repository details.',
   '环境变量 {name} 已设置，统计保持关闭。': 'The environment variable {name} is set, so statistics stay off.',
   '已开启匿名统计': 'Anonymous statistics are on',
-  '匿名统计保持关闭': 'Anonymous statistics stay off',
+  '匿名统计已关闭': 'Anonymous statistics are off',
 } satisfies Record<string, Entry>

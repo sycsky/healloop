@@ -130,8 +130,8 @@ export interface UpgradeInfo {
 }
 
 export interface TelemetryInfo {
-  // 空：还没选过。blocked：设了 DO_NOT_TRACK
-  choice: '' | 'on' | 'off'; blocked: boolean
+  // 空：还没表态，按开启算。blocked：设了 DO_NOT_TRACK。noticed：控制台显示过告知
+  choice: '' | 'on' | 'off'; blocked: boolean; noticed: boolean
   sample: Record<string, string | number>
 }
 

@@ -67,17 +67,18 @@ export default {
 
   // 匿名使用统计
   '匿名使用统计': 'Estadísticas de uso anónimas',
-  '愿意分享匿名使用统计吗？': '¿Quieres compartir estadísticas de uso anónimas?',
-  '每天最多发一次，只有版本、系统、安装方式、自检结果和用量区间，不含代码、日志、报错内容和仓库信息。你同意之前不会发，以后可以在「设置 → 版本」里改。':
-    'Se envían como máximo una vez al día: versión, sistema operativo, método de instalación, resultado de la autoprueba y rangos de uso. Nunca código, registros, contenido de errores ni datos del repositorio. No se envía nada hasta que aceptes, y puedes cambiarlo en Ajustes → Versión.',
-  '同意': 'Aceptar',
-  '不同意': 'No aceptar',
+  '匿名使用统计默认开启': 'Las estadísticas de uso anónimas están activadas por defecto',
+  '每天最多发一次，只有版本、系统、安装方式、自检结果和用量区间，不含代码、日志、报错内容和仓库信息。从你第一次看到这条提示算起，满 24 小时才会开始发，在那之前关掉就什么都不会发。以后可以在「设置 → 版本」里改。':
+    'Se envían como máximo una vez al día: versión, sistema operativo, método de instalación, resultado de la autoprueba y rangos de uso. Nunca código, registros, contenido de errores ni datos del repositorio. No se envía nada hasta 24 horas después de que veas este aviso por primera vez; si las desactivas antes, no se enviará nada. Puedes cambiarlo más adelante en Ajustes → Versión.',
+  '知道了': 'Entendido',
+  '关闭统计': 'Desactivar',
   '看看会发什么': 'Ver qué se enviaría',
-  'id 在同意后随机生成，和你的机器、账号无关，关闭后删除。服务器不保存 IP。':
-    'El id es aleatorio, se crea cuando aceptas y se borra al desactivarlo. No está vinculado a tu equipo ni a tu cuenta. El servidor no guarda direcciones IP.',
+  'id 随机生成，和你的机器、账号无关，关闭后删除。统计不保存 IP，托管商 Cloudflare 会短期保留请求记录，见{link}。':
+    'El id es aleatorio, no está vinculado a tu equipo ni a tu cuenta y se borra al desactivar las estadísticas. Las estadísticas no guardan direcciones IP. Nuestro proveedor de alojamiento, Cloudflare, conserva los registros de solicitudes durante un tiempo breve; consulta {link}.',
+  '隐私说明': 'Privacidad',
   '每天最多发一次到 healloop.dev，帮我们了解有多少人在用、用的是哪些版本。不含代码、日志、报错内容和仓库信息。':
     'Se envían a healloop.dev como máximo una vez al día para saber cuántas personas usan healloop y qué versiones. Nunca incluyen código, registros, contenido de errores ni datos del repositorio.',
   '环境变量 {name} 已设置，统计保持关闭。': 'La variable de entorno {name} está definida, así que las estadísticas siguen desactivadas.',
   '已开启匿名统计': 'Estadísticas anónimas activadas',
-  '匿名统计保持关闭': 'Las estadísticas anónimas siguen desactivadas',
+  '匿名统计已关闭': 'Estadísticas anónimas desactivadas',
 } satisfies Messages

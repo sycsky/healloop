@@ -529,23 +529,25 @@ The new version must load before the switch, otherwise the old one is reinstalle
 
 ### Anonymous usage statistics
 
-Off by default. The overview page asks once when you first open the console, and nothing is sent until you agree. You can turn it on or off at any time in Settings → Version.
+On by default. The overview page shows a notice first, and nothing is sent until 24 hours after it first appears. Turn it off before then and nothing is ever sent. You can turn it on or off at any time in Settings → Version.
 
-Once you agree, healloop sends one request to `https://healloop.dev/api/v1/telemetry` at most once per UTC day. If it fails, healloop waits until the next day; nothing else is affected. This is everything it sends:
+In 0.1.27 and 0.1.28 it was off until you agreed. When you upgrade from either, it stays off if you declined. If you never chose, it is now on by default, with the same notice and 24-hour wait.
+
+While it is on, healloop sends one request to `https://healloop.dev/api/v1/telemetry` at most once per UTC day. If it fails, healloop waits until the next day; nothing else is affected. This is everything it sends:
 
 | Field | Content |
 |---|---|
 | `schema` | Format version, currently `1` |
-| `id` | A random install ID created when you agree, not tied to your machine or account. Deleted when you turn this off; turning it on again creates a new one |
+| `id` | A random install ID, not tied to your machine or account. Deleted when you turn this off; turning it on again creates a new one |
 | `version` | healloop version |
 | `os`, `node` | Operating system family and Node.js major version |
 | `install` | Install method: `npm`, `npx`, `docker` or `source` |
 | `selftest` | Result of the latest self-test: `passed`, `failed` or `never` |
 | `incidents`, `prs` | Total incidents and pull requests, as a range such as `10-99` |
 
-It never includes code, logs, error contents, repository names, domains or hostnames, and the server doesn't store IP addresses. "See what would be sent" in the console shows the actual content. The AI assistant can't turn it on for you.
+It never includes code, logs, error contents, repository names, domains or hostnames, and our statistics don't store IP addresses. Our host, Cloudflare, keeps request records for a short time; see [Privacy](https://healloop.dev/privacy/). "See what would be sent" in the console shows the actual content. The AI assistant can't change this setting.
 
-Setting the environment variable `DO_NOT_TRACK=1` forces it off, and the console no longer asks.
+Setting the environment variable `DO_NOT_TRACK=1` forces it off, and the console no longer shows the notice.
 
 ### Environment variables
 

@@ -4,27 +4,32 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { dataDir, inContainer, VERSION } from './config.js'
 import { usageTotals } from './db.js'
+import { say } from './term.js'
 
-// 匿名使用统计。用户在控制台同意之后才发，每个 UTC 自然日最多一次，失败就等第二天。
-// 发出去的每一项都在控制台、README 和手册里向用户列明了：加字段要一起改，并重新征求同意
+// 匿名使用统计。默认开启，但要等用户在控制台看到告知满一天后才发第一次；每个 UTC 自然日最多一次，失败就等第二天。
+// 发出去的每一项都在控制台、README 和手册里向用户列明了：加字段要一起改，并重新告知
 
 const ENDPOINT = 'https://healloop.dev/api/v1/telemetry'
 const HOUR = 3600_000
-// 还没同意时，预览里用它占位
+// 看到告知后留给用户关闭的时间
+const GRACE = 24 * HOUR
+// 还没生成 id 时，预览里用它占位
 const NO_ID = '00000000-0000-4000-8000-000000000000'
 
 type SelftestResult = 'passed' | 'failed' | 'never'
 
 interface State {
-  // 空：还没问过，按不同意处理
+  // 空：用户还没表态，按开启处理
   choice: '' | 'on' | 'off'
   id: string
+  // 控制台第一次显示告知的时间，空就是还没显示过
+  noticed: string
   // 上次尝试上报的 UTC 日期
   last: string
   selftest: SelftestResult
 }
 
-const EMPTY: State = { choice: '', id: '', last: '', selftest: 'never' }
+const EMPTY: State = { choice: '', id: '', noticed: '', last: '', selftest: 'never' }
 
 let cached: State | null = null
 const file = () => join(dataDir(), 'telemetry.json')
@@ -34,8 +39,8 @@ function state(): State {
   try {
     cached = existsSync(file()) ? { ...EMPTY, ...JSON.parse(readFileSync(file(), 'utf8')) as Partial<State> } : EMPTY
   } catch {
-    // 读不出来当作没选过，不会发
-    cached = EMPTY
+    // 读不出来就当作已关闭：用户可能关过，不能因为文件坏了又打开
+    cached = { ...EMPTY, choice: 'off' }
   }
   return cached
 }
@@ -80,9 +85,16 @@ function payload() {
   }
 }
 
+// 旧版里点过同意的人没有告知时间，照常发
+function allowed(): boolean {
+  const { choice, noticed } = state()
+  if (doNotTrack() || choice === 'off') return false
+  return noticed ? Date.now() - Date.parse(noticed) >= GRACE : choice === 'on'
+}
+
 async function report(): Promise<void> {
   const today = new Date().toISOString().slice(0, 10)
-  if (doNotTrack() || state().choice !== 'on' || !state().id || state().last === today) return
+  if (!allowed() || !state().id || state().last === today) return
   try {
     // 先记日期再发：记不下来就不发，保证一天最多一次
     save({ last: today })
@@ -98,11 +110,21 @@ async function report(): Promise<void> {
 }
 
 export function initTelemetry(): void {
+  if (!doNotTrack() && !state().choice && !state().last) {
+    say('匿名使用统计默认开启，你在控制台看到说明满 24 小时后才会第一次发送。不想发，在「设置 → 版本」里关掉，或设置环境变量 DO_NOT_TRACK=1',
+      'Anonymous usage statistics are on by default. The first report goes out no sooner than 24 hours after the console shows you the details. To opt out, turn them off in Settings → Version or set DO_NOT_TRACK=1')
+  }
   setTimeout(() => void report(), 60_000).unref()
   setInterval(() => void report(), HOUR).unref()
 }
 
-export const telemetryInfo = () => ({ choice: state().choice, blocked: doNotTrack(), sample: payload() })
+export const telemetryInfo = () => ({ choice: state().choice, blocked: doNotTrack(), noticed: state().noticed !== '', sample: payload() })
+
+// 控制台显示了告知，从这时起算一天
+export function noteNotice(): void {
+  if (doNotTrack() || state().choice || state().noticed) return
+  save({ noticed: new Date().toISOString(), id: state().id || randomUUID() })
+}
 
 export function setTelemetry(on: boolean): void {
   if (!on) return save({ choice: 'off', id: '' })
