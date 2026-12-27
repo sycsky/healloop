@@ -302,6 +302,8 @@ export default {
     'After you save, new content uses this language. Existing incident records and PRs stay as they are.',
   '你的界面是{ui}，AI 和通知写的内容是{content}。要统一的话，在这里或下面改其中一个。':
     'Your interface is in {ui}, but AI-written text and notifications are in {content}. To match them, change one of them here.',
+  'AI 和通知写的内容目前只有中文和英文。': 'AI-written text and notifications are only available in Chinese and English for now.',
+  '跟随浏览器（{name}）': 'Browser language ({name})',
   '界面语言': 'Interface language',
   '只影响这个浏览器，切换后页面会刷新。':
     'Applies only to this browser. The page reloads when you switch.',

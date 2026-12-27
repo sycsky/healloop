@@ -9,7 +9,7 @@ import { Code } from '@/components/ui/card'
 import { Chip } from '@/components/ui/chip'
 import { CopyField, Field, RadioCards } from '@/components/ui/form'
 import { ConfirmDialog } from '@/components/ui/menu'
-import { lang, setLang, t, tr, tServer, type Lang } from '@/i18n'
+import { htmlLang, isChinese, lang, langPref, LANGS, setLang, t, tr, tServer, type Lang } from '@/i18n'
 import { useHealth, useStats, useUpgrade } from '@/lib/queries'
 import { BUSY } from '@/lib/status'
 import { cn, errorText } from '@/lib/utils'
@@ -286,26 +286,33 @@ export function AssistantSection() {
 
 // ---- 语言
 
-// 语言名用各自的文字写，不翻译：看不懂当前语言的人也认得出自己的
-const LANG_NAMES: Record<Lang, string> = { zh: '中文', en: 'English' }
+// 内容语言只有这两种，和后端 src/i18n.ts 一致
+type ContentLang = 'zh' | 'en'
+const CONTENT_LANGS: Record<ContentLang, string> = { zh: '中文', en: 'English' }
+
+const langName = (id: Lang) => LANGS.find(l => l.id === id)!.name
 
 export function LanguageSection() {
   const s = useSettingsForm()
-  const content = (s.form.language || 'zh') as Lang
-  const saved = (s.base.language || 'zh') as Lang
+  const content = (s.form.language || 'zh') as ContentLang
+  const saved = (s.base.language || 'zh') as ContentLang
   return (
     <>
       <Block title={t('内容语言')}
         description={t('AI 写的说明、提问和复盘，以及 PR、提交信息、通知和事件记录，都用这种语言。对所有人生效。')}>
         <RadioCards label={t('内容语言')} value={content} onChange={v => s.set('language', v)} className="sm:grid-cols-2"
-          options={(['zh', 'en'] as Lang[]).map(v => ({ value: v, title: <span lang={v === 'zh' ? 'zh-CN' : 'en'}>{LANG_NAMES[v]}</span> }))} />
+          options={(['zh', 'en'] as const).map(v => ({ value: v, title: <span lang={htmlLang(v)}>{CONTENT_LANGS[v]}</span> }))} />
         {content !== saved
           ? <Note>{t('保存后，新写的内容改用这种语言；已有的事件记录和 PR 不会改写。')}</Note>
-          : content !== lang && <Note>{t('你的界面是{ui}，AI 和通知写的内容是{content}。要统一的话，在这里或下面改其中一个。', { ui: LANG_NAMES[lang], content: LANG_NAMES[content] })}</Note>}
+          : !isChinese && lang !== 'en' ? <Note>{t('AI 和通知写的内容目前只有中文和英文。')}</Note>
+            : (content === 'zh') !== isChinese && <Note>{t('你的界面是{ui}，AI 和通知写的内容是{content}。要统一的话，在这里或下面改其中一个。', { ui: langName(lang), content: CONTENT_LANGS[content] })}</Note>}
       </Block>
       <Block title={t('界面语言')} description={t('只影响这个浏览器，切换后页面会刷新。')}>
-        <RadioCards label={t('界面语言')} value={lang} onChange={v => setLang(v)} className="sm:grid-cols-2"
-          options={(['zh', 'en'] as Lang[]).map(v => ({ value: v, title: <span lang={v === 'zh' ? 'zh-CN' : 'en'}>{LANG_NAMES[v]}</span> }))} />
+        <RadioCards label={t('界面语言')} value={langPref} onChange={setLang} className="sm:grid-cols-2"
+          options={[
+            { value: 'auto', title: langPref === 'auto' ? t('跟随浏览器（{name}）', { name: langName(lang) }) : t('跟随浏览器') },
+            ...LANGS.map(l => ({ value: l.id, title: <span lang={htmlLang(l.id)}>{l.name}</span> }))
+          ]} />
       </Block>
     </>
   )

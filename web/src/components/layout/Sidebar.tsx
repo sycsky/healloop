@@ -56,7 +56,7 @@ export function Sidebar() {
     : engine.name === 'claude'
       ? (!engine.running ? ['bad', t('未检测到')] : engine.needsLogin ? ['warn', t('需要登录')] : ['ok', t('可用')])
       : (engine.running ? ['ok', t('运行中')] : ['muted', t('首次修复时启动')])
-  const decision = { engine: t('编码引擎'), llm: 'LLM', jev: 'Jev' }[health?.decisionProvider ?? 'engine']
+  const decision = { engine: t('编码引擎@@short'), llm: 'LLM', jev: 'Jev' }[health?.decisionProvider ?? 'engine']
 
   return (
     <aside className="sticky top-0 hidden h-screen w-[232px] shrink-0 flex-col gap-5 overflow-y-auto border-r border-surface-3 bg-sidebar px-3 py-4 md:flex">

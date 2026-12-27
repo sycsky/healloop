@@ -167,6 +167,9 @@ export interface Overview {
   active: { incident: IncidentListItem; since: string }[]
   running: number
   maxConcurrent: number
+  // 最近交付的改动：at 是开出 PR 或推送的时间；landed 是进了主分支还是人工关闭的，还没有时为空
+  recent: { incident: IncidentListItem; at: string; landed: Landing['kind'] | null; recurred: number }[]
+  toMerge: number
   config: { repro: boolean; attack: boolean; review: boolean; mergeWebhook: boolean }
 }
 

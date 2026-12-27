@@ -4,13 +4,13 @@ import { toast } from 'sonner'
 import { Languages, X } from 'lucide-react'
 import { put } from '@/api'
 import { Button } from '@/components/ui/button'
-import { lang, t } from '@/i18n'
+import { isChinese, t } from '@/i18n'
 import { useSettings } from '@/lib/queries'
 import { errorText } from '@/lib/utils'
 
 const DISMISS_KEY = 'hl-content-lang-hint'
 
-// 界面是英文、内容语言还是中文时提示一次：AI 的说明、通知、复盘都会是中文，看着像没翻译完
+// 界面不是中文、内容语言还是中文时提示一次：AI 的说明、通知、复盘都会是中文，看着像没翻译完
 export function ContentLangHint() {
   const settings = useSettings().data
   const qc = useQueryClient()
@@ -25,7 +25,7 @@ export function ContentLangHint() {
     },
     onError: e => toast.error(errorText(e))
   })
-  if (lang !== 'en' || dismissed || !settings || (settings.language || 'zh') === 'en') return null
+  if (isChinese || dismissed || !settings || (settings.language || 'zh') === 'en') return null
 
   const dismiss = () => {
     try { localStorage.setItem(DISMISS_KEY, '1') } catch { /* 忽略 */ }

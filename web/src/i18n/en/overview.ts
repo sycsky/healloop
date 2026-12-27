@@ -92,6 +92,10 @@ export default {
   '待人工': 'Needs a human',
   '失败@@outcome': 'Failed',
   '跳过@@outcome': 'Skipped',
+  '最近的改动': 'Recent changes',
+  '{n} 个待合并': '{n} to merge',
+  '开出 PR 或推送的修复会列在这里。': 'Fixes that opened a PR or were pushed show up here.',
+  '又出现 {n} 次': (v) => plural(v.count ?? v.n, 'Came back {n} time', 'Came back {n} times'),
   '{day}：{n} 个问题': (v) => plural(v.count ?? v.n, '{day}: {n} issue', '{day}: {n} issues'),
   '共 {n}': 'Total {n}',
   '图例': 'Legend',
@@ -103,7 +107,7 @@ export default {
   '近 {n} 天每天新问题的处理结果': 'Outcomes of new issues per day, last {n} days',
   '近 {n} 天没有新问题。': 'No new issues in the last {n} days.',
   '近 {n} 天共 {all} 个问题：{list}': (v) => plural(v.count ?? v.all, '{all} issue in the last {n} days: {list}', '{all} issues in the last {n} days: {list}'),
-  // 内容语言提示（只在英文界面出现）
+  // 内容语言提示（中文界面不出现）
   'AI 写的说明、通知和复盘现在是中文。要改成英文吗？对所有人生效。':
     'AI-written text, notifications and postmortems are in Chinese. Switch them to English? This applies to everyone.',
   '改成英文': 'Switch to English',

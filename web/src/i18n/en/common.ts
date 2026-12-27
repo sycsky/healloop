@@ -54,6 +54,7 @@ export default {
   '外观与语言': 'Appearance & language',
   '主题': 'Theme',
   '跟随系统': 'System',
+  '跟随浏览器': 'Browser language',
   '浅色': 'Light',
   '深色': 'Dark',
   '语言': 'Language',

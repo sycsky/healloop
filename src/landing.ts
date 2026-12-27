@@ -19,7 +19,7 @@ export interface Landing {
 type Audit = { kind: string; detail: string; created_at: string }
 
 // runs 按开始时间倒序，audits 按时间正序
-export function landingOf(inc: Incident, runs: Run[], audits: Audit[]): Landing | null {
+export function landingOf(inc: Incident, runs: Pick<Run, 'started_at'>[], audits: Audit[]): Landing | null {
   const run = runs[0]
   if (!run) return null
   // 重新修复过的，之前那次的合并不算

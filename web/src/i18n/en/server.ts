@@ -1,3 +1,4 @@
+import type { Pattern } from '../index'
 import type { Entry } from './index'
 
 // 后端返回、界面原样显示的中文报错和说明（服务端代码在 ../../../../src）。
@@ -151,7 +152,7 @@ export default {
 } satisfies Record<string, Entry>
 
 // 带变量的后端文字：按整句匹配，括号里的部分原样带进英文
-export const patterns: [RegExp, (m: RegExpMatchArray) => string][] = [
+export const patterns: Pattern[] = [
   [/^尝试次数过多，请 (\d+) 分钟后再试$/, (m) => `Too many attempts. Try again in ${m[1]} minute${m[1] === '1' ? '' : 's'}.`],
   [/^(飞书|钉钉|企业微信|Slack|Discord) 返回错误: ([\s\S]*)$/, (m) => `${CHANNEL[m[1]] ?? m[1]} returned an error: ${m[2]}`],
   [/^(飞书|钉钉|企业微信)返回错误: ([\s\S]*)$/, (m) => `${CHANNEL[m[1]] ?? m[1]} returned an error: ${m[2]}`],

@@ -15,13 +15,13 @@ import { Select } from '@/components/ui/menu'
 import { TabCount, Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { NewTaskDialog } from './NewTaskDialog'
 import { rowProgress, rowVerdicts, TOTAL_STEPS } from './progress'
-import { lang, t } from '@/i18n'
+import { isChinese, t } from '@/i18n'
 
 export interface InboxSearch { tab: IncidentGroup; q: string; service: string; repo: string; page: number }
 
 const GROUP_KEYS = GROUPS.map(g => g.key) as string[]
-// 英文的状态名和「yesterday 14:56」比中文长，这两列按语言给宽度，中文界面不留多余空白
-const COL = lang === 'en' ? { status: 'w-[156px]', updated: 'w-[132px]' } : { status: 'w-[120px]', updated: 'w-[112px]' }
+// 其他语言的状态名和「yesterday 14:56」比中文长，这两列按语言给宽度，中文界面不留多余空白
+const COL = isChinese ? { status: 'w-[120px]', updated: 'w-[112px]' } : { status: 'w-[156px]', updated: 'w-[132px]' }
 
 // 等于默认值的参数不写进地址栏
 export const INBOX_DEFAULTS: InboxSearch = { tab: 'all', q: '', service: '', repo: '', page: 1 }

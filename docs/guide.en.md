@@ -255,6 +255,8 @@ Once a change is handed over, the overview on the incident page starts with a �
 
 After a merge, a direct push or a manual close, the card counts how many times the same error came in again and links to the latest incident. healloop doesn't know when you deploy, so it counts from the merge (push, close); an error right after merging may just mean the fix isn't deployed yet. The merge time comes from the [merge webhook](#closing-incidents-when-a-pr-is-merged).
 
+"Recent changes" on the home page lists the latest PRs and pushed fixes, with whether each was merged and whether the same error came back. It makes room when three or more incidents need you, and isn't shown on phones.
+
 ### Requirements
 
 File one with "New requirement" on the incidents page, or have the assistant help you pin it down and file it. Requirements skip triage and go through the same pipeline: code and tests, checks, adversarial tests, review, then a PR for you to merge. They never push to the default branch. Connect healloop's own repository and you can use it to improve healloop itself.
@@ -391,7 +393,7 @@ Upgrading from the old name `agent-devops`: an existing `~/.agent-devops` direct
 
 ### UI and language
 
-The web UI is available in English and Chinese: it follows your browser language, and you can switch it (and the light/dark theme) from the sidebar footer (on a phone, the account menu at the top right) or the ⌘K command palette. It also works in a phone browser, with the main navigation at the bottom of the screen. What healloop writes for you (prompts to the AI and the text it writes back, questions, postmortems, PRs, commit messages and chat notifications) follows the content language under Settings → Language. It defaults to Chinese; switch it to English there, or from the hint on the overview page.
+The web UI is available in English, Simplified Chinese, Traditional Chinese, Japanese, Korean and Spanish. Until you pick a language, it uses the first one in your browser's language preferences that it supports, or English if there is none. Once you pick one in the sidebar footer (on a phone, the account menu at the top right), under Settings → Language or in the ⌘K command palette, this browser keeps using it; choose “Browser language” to go back. The sidebar footer also switches between the light and dark themes. It also works in a phone browser, with the main navigation at the bottom of the screen. What healloop writes for you (prompts to the AI and the text it writes back, questions, postmortems, PRs, commit messages and chat notifications) follows the content language under Settings → Language. It defaults to Chinese; switch it to English there, or from the hint on the overview page.
 
 ### Security
 

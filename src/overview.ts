@@ -1,8 +1,9 @@
-import { clicksForTicket, costToday, countAttention, db, getQuestion, getSetting, queryIncidents, ticketForIncident, type IncidentListItem } from './db.js'
+import { auditForIncident, clicksForTicket, costToday, countAttention, db, getQuestion, getSetting, queryIncidents, recentDelivered, ticketForIncident, type IncidentListItem } from './db.js'
+import { landingOf, type Landing } from './landing.js'
 import { ACTIVE_STATUSES, SELFTEST_REPO_ID } from './types.js'
 import type { Incident } from './types.js'
 
-// 概览页：近 N 天的处理结果趋势、几个关键指标，以及现在要人处理和正在跑的事件。
+// 概览页：近 N 天的处理结果趋势、几个关键指标，以及现在要人处理、正在跑和最近交付的事件。
 // 天按看页面的人所在时区切分（tz 是 UTC 偏移的分钟数）；链路自检的事件不计入统计。
 
 export type Outcome = 'fixed' | 'active' | 'attention' | 'failed' | 'skipped'
@@ -34,6 +35,10 @@ export interface Overview {
   active: { incident: IncidentListItem; since: string }[]
   running: number
   maxConcurrent: number
+  // 最近交付的改动：at 是开出 PR 或推送的时间；landed 是进了主分支还是人工关闭的，还没有时为空
+  recent: { incident: IncidentListItem; at: string; landed: Landing['kind'] | null; recurred: number }[]
+  // 等着合并的 PR 和分支
+  toMerge: number
   config: { repro: boolean; attack: boolean; review: boolean; mergeWebhook: boolean }
 }
 
@@ -136,12 +141,19 @@ export function buildOverview(days: number, tzMinutes: number): Overview {
     .slice(0, 5)
     .map(incident => ({ incident, reason: reasonOf(incident) }))
 
-  const activeItems = queryIncidents({ q: '', service: '', repo: '' }, 'active', 20, 0).items
+  const { items: activeItems, counts } = queryIncidents({ q: '', service: '', repo: '' }, 'active', 20, 0)
   const sinceStmt = db.prepare('SELECT started_at FROM runs WHERE incident_id = ? ORDER BY started_at DESC LIMIT 1')
   const active = activeItems.map(i => ({
     incident: i,
     since: (sinceStmt.get(i.id) as { started_at: string } | undefined)?.started_at ?? i.created_at
   }))
+
+  const recent = recentDelivered(10).map(({ incident, at, run_at }) => {
+    const landing = landingOf(incident, run_at ? [{ started_at: run_at }] : [], auditForIncident(incident.id))
+    // 需求、工单和 Issue 没有「同样的报错」，和事件详情的交付结论口径一致
+    const plain = incident.kind !== 'task' && !incident.ticket && !incident.issue_url
+    return { incident, at, landed: landing?.kind ?? null, recurred: plain ? landing?.recurred ?? 0 : 0 }
+  })
 
   return {
     days,
@@ -156,6 +168,8 @@ export function buildOverview(days: number, tzMinutes: number): Overview {
     active,
     running: activeItems.filter(i => (ACTIVE_STATUSES as string[]).includes(i.status)).length,
     maxConcurrent: Math.max(1, Number(getSetting('max_concurrent')) || 2),
+    recent,
+    toMerge: counts.review ?? 0,
     config: {
       repro: getSetting('repro_enabled') === '1',
       attack: getSetting('attack_enabled') === '1',

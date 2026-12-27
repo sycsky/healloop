@@ -477,6 +477,17 @@ export function queryIncidents(f: IncidentFilter, group: string, limit: number, 
   return { items: summarize(rows.map(rowToIncident)), total, counts: { ...counts }, services }
 }
 
+// 最近开出 PR、推送过修复的事件，按最后一次开出的时间倒序；重新在修、修坏了的不算
+export function recentDelivered(limit: number): { incident: IncidentListItem; at: string; run_at: string }[] {
+  const rows = db.prepare(`SELECT i.*, MAX(a.created_at) AS at,
+      (SELECT MAX(started_at) FROM runs WHERE incident_id = i.id) AS run_at
+    FROM incidents i JOIN audit a ON a.incident_id = i.id AND a.kind IN ('status_pr_opened', 'status_pushed')
+    WHERE i.repo_id IS NOT ? AND i.status IN ('pr_opened', 'pushed', 'resolved')
+    GROUP BY i.id ORDER BY at DESC LIMIT ?`).all(SELFTEST_REPO_ID, limit) as any[]
+  return summarize(rows.map(({ at: _at, run_at: _run, ...r }) => rowToIncident(r)))
+    .map((incident, i) => ({ incident, at: rows[i].at, run_at: rows[i].run_at ?? '' }))
+}
+
 export function insertIncident(inc: Incident): void {
   db.prepare(`INSERT INTO incidents(id,fingerprint,service,repo_id,title,kind,description,status,severity,decision,event_count,pr_url,branch,issue_url,created_at,updated_at)
     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)

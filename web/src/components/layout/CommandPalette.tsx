@@ -9,7 +9,7 @@ import { useHealth, useRepos, useSources } from '@/lib/queries'
 import { GROUPS } from '@/lib/status'
 import { shortId } from '@/lib/utils'
 import { SECTIONS, type SettingsSection } from '@/features/settings/SettingsPage'
-import { lang, setLang, t } from '@/i18n'
+import { htmlLang, lang, LANGS, setLang, t, type Lang } from '@/i18n'
 import { setThemePref, useTheme } from '@/lib/theme'
 import { useShell } from './shell'
 import { KillSwitchConfirm } from './Topbar'
@@ -49,6 +49,14 @@ const INBOX_KEYWORDS: Record<IncidentGroup, string[]> = {
   review: ['incidents', 'pr', 'review', 'shijian', '合并'],
   done: ['incidents', 'done', 'shijian', '已修复', '跳过'],
   all: ['incidents', 'shijian']
+}
+const LANG_KEYWORDS: Record<Lang, string[]> = {
+  zh: ['chinese', 'simplified', '中文', 'zhongwen'],
+  'zh-TW': ['chinese', 'traditional', '中文', '繁体', 'zhongwen'],
+  en: ['english', '英文', '英语', 'yingwen'],
+  ja: ['japanese', '日语', '日文', 'riyu'],
+  ko: ['korean', '韩语', '韩文', 'hanyu'],
+  es: ['spanish', 'espanol', '西班牙语', 'xibanya']
 }
 const SECTION_KEYWORDS: Record<string, string[]> = {
   engine: ['settings', 'shezhi', 'engine', 'opencode', 'claude', 'model', '模型'],
@@ -165,10 +173,13 @@ function Body({ close, onKillSwitch }: { close: () => void; onKillSwitch: () => 
             icon={light ? <Moon /> : <Sun />} onSelect={() => go(() => setThemePref(light ? 'dark' : 'light'))}>
             {light ? t('切换到深色主题') : t('切换到浅色主题')}
           </Item>
-          <Item value="language" keywords={['language', 'english', 'chinese', '语言', '中文', '英文', 'yuyan']} icon={<Languages />}
-            onSelect={() => setLang(lang === 'zh' ? 'en' : 'zh')}>
-            {lang === 'zh' ? 'Switch to English' : '切换到中文'}
-          </Item>
+          {/* 语言多，搜的时候才列；没搜时上面「设置 · 语言」就能进 */}
+          {typing && LANGS.filter(l => l.id !== lang).map(l => (
+            <Item key={l.id} value={l.switchTo} keywords={['language', '语言', 'yuyan', t('语言'), l.name, ...LANG_KEYWORDS[l.id]]} icon={<Languages />}
+              onSelect={() => setLang(l.id)}>
+              <span lang={htmlLang(l.id)}>{l.switchTo}</span>
+            </Item>
+          ))}
         </Command.Group>
       </Command.List>
       <div className="hidden items-center gap-4 border-t border-line px-4 py-2 text-[11px] text-fg-3 md:flex">

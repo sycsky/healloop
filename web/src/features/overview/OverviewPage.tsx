@@ -7,7 +7,7 @@ import { cn, errorText, money } from '@/lib/utils'
 import { t } from '@/i18n'
 import { Button } from '@/components/ui/button'
 import { Card, Skeleton } from '@/components/ui/card'
-import { ActivePanel, AttentionPanel, SystemCard } from './NowPanels'
+import { ActivePanel, AttentionPanel, RecentPanel, SystemCard } from './NowPanels'
 import { Onboarding } from './Onboarding'
 import { ContentLangHint } from './ContentLangHint'
 import { createdToday, OutcomeChart, OUTCOMES } from './OutcomeChart'
@@ -109,12 +109,16 @@ export function OverviewPage() {
 
       {d && (
         <>
-          {/* 现在的状态 */}
-          <div className="grid grid-cols-1 items-start gap-5 @3xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
-            <AttentionPanel data={d} className="max-md:hidden" />
-            <div className={cn('flex min-w-0 flex-col gap-5', !d.active.length && 'max-md:hidden')}>
-              <ActivePanel data={d} />
-              <SystemCard data={d} className="max-md:hidden" />
+          {/* 现在的状态：两栏一样高，每栏最后一张卡补齐差的高度；窄屏排成一栏，正在处理的排在最近的改动前面 */}
+          <div className="grid grid-cols-1 gap-5 @3xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
+            <div className="contents min-w-0 flex-col gap-5 @3xl:flex">
+              <AttentionPanel data={d} className="last:flex-1 max-md:hidden" />
+              {/* 等人处理的多时，左栏已经够高，再加就超出右栏了 */}
+              {d.attention.length < 3 && <RecentPanel data={d} className="order-1 flex-1 max-md:hidden @3xl:order-none" />}
+            </div>
+            <div className="contents min-w-0 flex-col gap-5 @3xl:flex">
+              <ActivePanel data={d} className={cn(!d.active.length && 'max-md:hidden')} />
+              <SystemCard data={d} className="order-2 flex-1 max-md:hidden @3xl:order-none" />
             </div>
           </div>
 

@@ -1,12 +1,9 @@
 import { Check, CircleUserRound, Languages, LogOut, Monitor, Moon, Sun } from 'lucide-react'
 import { post } from '@/api'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/menu'
-import { lang, setLang, t, type Lang } from '@/i18n'
+import { htmlLang, langPref, LANGS, setLang, t } from '@/i18n'
 import { setThemePref, useTheme, type ThemePref } from '@/lib/theme'
 import { cn } from '@/lib/utils'
-
-// 语言名用各自的文字写，不翻译：看不懂当前语言的人也认得出自己的
-const LANGS: [Lang, string][] = [['zh', '中文'], ['en', 'English']]
 
 export const logout = async () => {
   await post('/api/logout').catch(() => {})
@@ -41,9 +38,12 @@ export function PrefsMenu({ className, side = 'top', account }: { className?: st
         ))}
         <DropdownMenuSeparator />
         <div className={label}>{t('语言')}</div>
-        {LANGS.map(([v, name]) => (
-          <DropdownMenuItem key={v} onSelect={() => setLang(v)} lang={v === 'zh' ? 'zh-CN' : 'en'}>
-            <Languages />{name}{lang === v && <Check className="ml-auto !text-accent-fg" />}
+        <DropdownMenuItem onSelect={() => setLang('auto')}>
+          <Monitor />{t('跟随浏览器')}{langPref === 'auto' && <Check className="ml-auto !text-accent-fg" />}
+        </DropdownMenuItem>
+        {LANGS.map(({ id, name }) => (
+          <DropdownMenuItem key={id} onSelect={() => setLang(id)} lang={htmlLang(id)}>
+            <Languages />{name}{langPref === id && <Check className="ml-auto !text-accent-fg" />}
           </DropdownMenuItem>
         ))}
         {account && <><DropdownMenuSeparator /><DropdownMenuItem onSelect={() => void logout()}><LogOut />{t('退出登录')}</DropdownMenuItem></>}

@@ -249,7 +249,7 @@ Chat to look up incidents, re-run fixes, change repositories and log sources, or
 </tr>
 </table>
 
-Also: a ⌘K command palette · Chinese and English UI · light and dark themes · sign Claude Code back in from the browser · one-click upgrades from the dashboard.
+Also: a ⌘K command palette · UI in English, Simplified and Traditional Chinese, Japanese, Korean and Spanish · light and dark themes · sign Claude Code back in from the browser · one-click upgrades from the dashboard.
 
 ## Security
 

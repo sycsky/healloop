@@ -1,14 +1,14 @@
 import { Link } from '@tanstack/react-router'
-import { ArrowRight, LoaderCircle, Play } from 'lucide-react'
+import { ArrowRight, GitPullRequest, LoaderCircle, Play } from 'lucide-react'
 import type { Overview } from '@/api'
 import { useHealth, useSelftest, useStartSelftest } from '@/lib/queries'
-import { useNow } from '@/lib/hooks'
+import { useFitRows, useNow } from '@/lib/hooks'
 import { duration, relativeTime } from '@/lib/time'
-import { cn } from '@/lib/utils'
+import { cn, prNumber } from '@/lib/utils'
 import { t, tServer } from '@/i18n'
 import { Button } from '@/components/ui/button'
 import { Card, CardHeader } from '@/components/ui/card'
-import { Chip, RowStatus } from '@/components/ui/chip'
+import { Chip, RowStatus, StatusChip } from '@/components/ui/chip'
 import { ClaudeAccountStatus } from '@/features/settings/ClaudeLogin'
 import { rowProgress, TOTAL_STEPS } from '@/features/incidents/progress'
 import { TICKET_TODO } from '@/lib/status'
@@ -40,15 +40,68 @@ export function AttentionPanel({ data, className }: { data: Overview; className?
   )
 }
 
-export function ActivePanel({ data }: { data: Overview }) {
+// 改动现在在哪：同样的报错又来了的最该先看到
+function LandedChip({ item: { incident: inc, landed, recurred } }: { item: Overview['recent'][number] }) {
+  if (recurred) return <Chip tone="warn" dot>{t('又出现 {n} 次', { n: recurred })}</Chip>
+  if (landed === 'merged') return <Chip tone="ok" dot>{t('已合并')}</Chip>
+  if (landed === 'closed') return <Chip dot>{t('已关闭')}</Chip>
+  return <StatusChip status={inc.status} direct={landed === 'direct'} />
+}
+
+const RECENT_ROW = 52
+
+// 填满「需要你处理」下面剩的高度，放得下几行就显示几行，左右两栏才能对齐
+export function RecentPanel({ data, className }: { data: Overview; className?: string }) {
+  const [ref, rows] = useFitRows<HTMLDivElement>(RECENT_ROW)
+  return (
+    <Card className={cn('flex flex-col gap-3 p-5', className)}>
+      <CardHeader title={t('最近的改动')} extra={data.toMerge > 0 && (
+        <Link to="/incidents" search={{ tab: 'review' }} className="text-[13px] text-accent-fg">{t('{n} 个待合并', { n: data.toMerge })}</Link>
+      )} />
+      {data.recent.length === 0 ? (
+        <p className="m-0 flex flex-1 items-center justify-center rounded-lg border border-dashed border-line-strong px-4 py-8 text-center text-[13px] text-fg-3">{t('开出 PR 或推送的修复会列在这里。')}</p>
+      ) : (
+        <div ref={ref} className="relative min-h-[260px] flex-1 @3xl:min-h-[104px]">
+          <ul className="absolute inset-0 m-0 flex list-none flex-col p-0">
+            {data.recent.slice(0, rows).map(item => {
+              const { incident: inc, at } = item
+              const num = prNumber(inc.pr_url)
+              return (
+                <li key={inc.id} className="flex max-h-16 min-h-[52px] flex-1 items-center gap-3 border-t border-surface-3 first:border-t-0">
+                  <Link to="/incidents/$id" params={{ id: inc.id }} className="group flex min-w-0 flex-1 items-center gap-3 text-fg no-underline">
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-mono text-[13px] font-medium group-hover:underline">{inc.title}</span>
+                      <span className="block truncate text-xs text-fg-3">{inc.service} · {relativeTime(at)}</span>
+                    </span>
+                    <LandedChip item={item} />
+                  </Link>
+                  {/* 没有 PR 的也占位，状态才能对齐 */}
+                  <span className="w-14 shrink-0 text-right">
+                    {inc.pr_url && (
+                      <a href={inc.pr_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-mono text-xs text-accent-fg no-underline hover:underline">
+                        <GitPullRequest className="size-3.5" aria-hidden />{num ? `#${num}` : 'PR'}
+                      </a>
+                    )}
+                  </span>
+                </li>
+              )
+            })}
+          </ul>
+        </div>
+      )}
+    </Card>
+  )
+}
+
+export function ActivePanel({ data, className }: { data: Overview; className?: string }) {
   const now = useNow(data.active.length ? 1000 : null)
   return (
-    <Card className="flex flex-col p-5 max-md:p-4">
+    <Card className={cn('flex flex-col p-5 max-md:p-4', className)}>
       <CardHeader title={t('正在处理')} extra={<span className="text-xs text-fg-3" title={t('同时修复的事件数 / 设置里的并发上限')}>{t('并发 {a} / {b}', { a: data.running, b: data.maxConcurrent })}</span>} />
       {data.active.length === 0 && (
         <p className="m-0 mt-3 rounded-lg border border-dashed border-line-strong px-4 py-8 text-center text-[13px] text-fg-3">{t('现在没有正在处理的事件。')}</p>
       )}
-      <ul className="m-0 mt-1 list-none p-0">
+      {data.active.length > 0 && <ul className="m-0 mt-1 list-none p-0">
         {data.active.map(({ incident: inc, since }) => {
           const p = rowProgress(inc)
           return (
@@ -69,7 +122,7 @@ export function ActivePanel({ data }: { data: Overview }) {
             </li>
           )
         })}
-      </ul>
+      </ul>}
     </Card>
   )
 }

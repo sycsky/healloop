@@ -1,0 +1,27 @@
+// 日文词典：按功能区拆成几个文件，这里合并。只在日文界面按需加载（见 ../index.ts 的 loadLocale）
+import type { Messages } from '../en'
+import assistant from './assistant'
+import common from './common'
+import core from './core'
+import incidents from './incidents'
+import layout from './layout'
+import overview from './overview'
+import repos from './repos'
+import server, { patterns as serverPatterns } from './server'
+import settings from './settings'
+import sources from './sources'
+
+export const messages: Messages = {
+  ...common,
+  ...core,
+  ...layout,
+  ...overview,
+  ...incidents,
+  ...repos,
+  ...sources,
+  ...settings,
+  ...assistant,
+  ...server,
+}
+
+export { serverPatterns }

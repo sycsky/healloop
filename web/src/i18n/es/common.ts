@@ -1,0 +1,63 @@
+import type { Messages } from '../en'
+
+// 西班牙文词典，和 ../en/common.ts 一一对应
+export default {
+  'healloop 自动修复': 'healloop · corrección automática',
+  '自动修复 Agent': 'Corrección automática',
+
+  // 导航与核心名词
+  '概览': 'Resumen',
+  '事件': 'Incidentes',
+  '仓库': 'Repositorios',
+  '日志源': 'Fuentes de logs',
+  '设置': 'Ajustes',
+  '工作台': 'Panel',
+  '接入': 'Conexiones',
+  '系统': 'Sistema',
+  '编码引擎': 'Motor de código',
+  '决策模型': 'Modelo de triaje',
+  '代码平台': 'Plataforma de código',
+  '接入日志源': 'Conectar una fuente de logs',
+  '添加仓库': 'Añadir repositorio',
+  '链路自检': 'Autoprueba del pipeline',
+  '问 AI': 'Chat IA',
+  '停机': 'Pausar',
+  '服务': 'Servicio',
+  '模型': 'Modelo',
+  '名称': 'Nombre',
+  '今天': 'Hoy',
+
+  // 通用按钮与状态词
+  '保存': 'Guardar',
+  '保存中…': 'Guardando…',
+  '已保存': 'Guardado',
+  '取消': 'Cancelar',
+  '删除': 'Eliminar',
+  '编辑': 'Editar',
+  '关闭': 'Cerrar',
+  '确认': 'Confirmar',
+  '重试': 'Reintentar',
+  '复制': 'Copiar',
+  '已复制': 'Copiado',
+  '复制失败': 'No se pudo copiar',
+  '撤销': 'Deshacer',
+  '全部': 'Todos',
+  '已启用': 'Activado',
+  '已停用': 'Desactivado',
+  '已配置': 'Configurado',
+  '检测中': 'Comprobando',
+  '加载中…': 'Cargando…',
+  '更多操作': 'Más acciones',
+  '去设置': 'Abrir ajustes',
+
+  // 外观与语言
+  '外观与语言': 'Apariencia e idioma',
+  '主题': 'Tema',
+  '跟随系统': 'Sistema',
+  '跟随浏览器': 'Idioma del navegador',
+  '浅色': 'Claro',
+  '深色': 'Oscuro',
+  '语言': 'Idioma',
+  '切换到浅色主题': 'Cambiar al tema claro',
+  '切换到深色主题': 'Cambiar al tema oscuro',
+} satisfies Messages

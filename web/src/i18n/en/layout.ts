@@ -37,6 +37,7 @@ export default {
   '未检测到': 'Not found',
   '需要登录': 'Sign-in needed',
   '可用': 'Ready',
+  '编码引擎@@short': 'Coding engine',
   '首次修复时启动': 'Starts on first fix',
   '未配置': 'Not configured',
   '可升级 v{v}': 'Update to v{v}',

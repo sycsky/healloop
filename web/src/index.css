@@ -124,6 +124,19 @@
   *, ::before, ::after { border-color: var(--color-line); }
   html { color-scheme: dark; }
   html[data-theme='light'] { color-scheme: light; }
+  /* 汉字在各语言里字形不同，按界面语言换字体，否则日文、繁体会显示成简体字形 */
+  html:lang(zh-TW) {
+    --font-sans: 'Inter Variable', 'PingFang TC', 'Microsoft JhengHei', 'Noto Sans TC', system-ui, sans-serif;
+    --font-mono: 'JetBrains Mono Variable', ui-monospace, 'SF Mono', Menlo, Consolas, 'PingFang TC', 'Microsoft JhengHei', monospace;
+  }
+  html:lang(ja) {
+    --font-sans: 'Inter Variable', 'Hiragino Sans', 'Yu Gothic UI', Meiryo, 'Noto Sans JP', system-ui, sans-serif;
+    --font-mono: 'JetBrains Mono Variable', ui-monospace, 'SF Mono', Menlo, Consolas, 'Hiragino Sans', 'Yu Gothic UI', monospace;
+  }
+  html:lang(ko) {
+    --font-sans: 'Inter Variable', 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', system-ui, sans-serif;
+    --font-mono: 'JetBrains Mono Variable', ui-monospace, 'SF Mono', Menlo, Consolas, 'Apple SD Gothic Neo', 'Malgun Gothic', monospace;
+  }
   body {
     background: var(--color-bg);
     color: var(--color-fg);
